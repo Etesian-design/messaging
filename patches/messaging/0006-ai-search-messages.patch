@@ -1,0 +1,77 @@
+diff --git a/src/com/android/messaging/BugleApplication.java b/src/com/android/messaging/BugleApplication.java
+index 829d4f5..693df84 100644
+--- a/src/com/android/messaging/BugleApplication.java
++++ b/src/com/android/messaging/BugleApplication.java
+@@ -57,6 +57,10 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
+         super.onCreate();
+ 
+         FactoryImpl.register(getApplicationContext(), this);
++        // Etesian: the assistant's search_messages tool reads Messaging's own search in this process, whichever of
++        // the app's screens or providers starts first (nothing is read or opened here)
++        com.bompotis.etesian.messaging.ai.Ai.INSTANCE.setMessages(
++                new com.android.messaging.etesian.search.AiMessageSearch(this));
+ 
+         sSystemUncaughtExceptionHandler = Thread.getDefaultUncaughtExceptionHandler();
+         Thread.setDefaultUncaughtExceptionHandler(this);
+diff --git a/src/com/android/messaging/etesian/search/AiMessageSearch.kt b/src/com/android/messaging/etesian/search/AiMessageSearch.kt
+new file mode 100644
+index 0000000..767a6f4
+--- /dev/null
++++ b/src/com/android/messaging/etesian/search/AiMessageSearch.kt
+@@ -0,0 +1,26 @@
++/*
++ * Etesian: the assistant's search_messages tool (etesian-messaging-ai's PhoneTools) reads Messaging's own search here, in
++ * this process: the same messages, words and order as the search API gives other apps (SearchProvider.find), with no
++ * provider call and no permission in between. A result opens as the search API's do (SearchOpenActivity).
++ */
++package com.android.messaging.etesian.search
++
++import android.content.Context
++import android.content.Intent
++import com.bompotis.etesian.messaging.ai.FoundMessage
++import com.bompotis.etesian.messaging.ai.MessageSearch
++
++class AiMessageSearch(ctx: Context) : MessageSearch {
++    private val app = ctx.applicationContext
++    private val provider = SearchProvider()
++
++    override fun search(query: String, limit: Int): List<FoundMessage> {
++        val words = SearchApi.words(query)
++        return provider.find(app, words, 0L, SearchApi.limit(limit.toString())).map { h ->
++            FoundMessage(h.conversation, h.message, h.name, h.address, SearchApi.snippet(h.text, words), h.timestamp, h.incoming, h.protocol)
++        }
++    }
++
++    override fun open(m: FoundMessage): Intent = Intent(SearchApi.ACTION_OPEN).setPackage(app.packageName)
++        .putExtra(SearchApi.EXTRA_CONVERSATION, m.conversation).putExtra(SearchApi.EXTRA_MESSAGE, m.message)
++}
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+index 3e012d1..949e613 100644
+--- a/src/com/android/messaging/etesian/search/SearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -32,9 +32,7 @@ class SearchProvider : ContentProvider() {
+                 val words = SearchApi.words(uri.getQueryParameter(SearchApi.PARAM_QUERY))
+                 val since = SearchApi.since(uri.getQueryParameter(SearchApi.PARAM_SINCE))
+                 val out = MatrixCursor(SearchApi.SEARCH_COLUMNS)
+-                if (words.isNotEmpty()) SearchApi.merge(texts(SearchApi.textSearch(words, since, limit)),
+-                    chats(ctx, SearchApi.chatSearch(words, since, limit), true), limit)
+-                    .forEachIndexed { n, h -> out.addRow(SearchApi.searchRow(n, h, words, ctx.packageName)) }
++                find(ctx, words, since, limit).forEachIndexed { n, h -> out.addRow(SearchApi.searchRow(n, h, words, ctx.packageName)) }
+                 out
+             }
+             SearchApi.PATH_CONVERSATIONS -> {
+@@ -47,6 +45,14 @@ class SearchProvider : ContentProvider() {
+         }
+     }
+ 
++    /**
++     * The messages that hold every one of [words], texts and chats together, newest first: what the search query
++     * answers with, and what the assistant's search_messages tool reads in this process (AiMessageSearch).
++     */
++    fun find(ctx: Context, words: List<String>, since: Long, limit: Int): List<SearchApi.Hit> =
++        if (words.isEmpty()) emptyList()
++        else SearchApi.merge(texts(SearchApi.textSearch(words, since, limit)), chats(ctx, SearchApi.chatSearch(words, since, limit), true), limit)
++
+     private fun texts(q: SearchApi.Sql): List<SearchApi.Hit> = read("texts") {
+         DataModel.get().database.rawQuery(q.sql, q.args)?.use { c ->
+             buildList {

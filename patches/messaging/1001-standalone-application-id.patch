@@ -1,5 +1,5 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 30e244b..39ba6c1 100644
+index 5c2e176..ab5a200 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -19,10 +19,6 @@
@@ -13,7 +13,7 @@ index 30e244b..39ba6c1 100644
      <!-- Application holds CPU wakelock while working in background -->
      <uses-permission android:name="android.permission.WAKE_LOCK" />
      <!-- Application needs SMS/MMS permissions -->
-@@ -302,20 +298,20 @@
+@@ -311,20 +307,20 @@
  
          <provider
              android:name=".datamodel.MessagingContentProvider"
@@ -37,7 +37,16 @@ index 30e244b..39ba6c1 100644
              android:exported="false"
              android:grantUriPermissions="true" />
  
-@@ -343,7 +339,7 @@
+@@ -352,7 +348,7 @@
+              permission. The authority is the app's id and ".agents". -->
+         <provider
+             android:name="com.bompotis.etesian.messaging.ai.AgentsProvider"
+-            android:authorities="com.android.messaging.agents"
++            android:authorities="${applicationId}.agents"
+             android:exported="true"
+             android:permission="com.bompotis.etesian.permission.AGENTS" />
+         <!-- Etesian: the assistant's settings pages (backends, keys, MCP servers), from Settings. -->
+@@ -369,7 +365,7 @@
               authority is the app's id and ".search". -->
          <provider
              android:name=".etesian.search.SearchProvider"

@@ -1,10 +1,10 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 8dec3f4..30e244b 100644
+index c347ed1..5c2e176 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -59,6 +59,11 @@
-         <provider android:authorities="com.bompotis.etesian.glance.ai.chats" />
-     </queries>
+@@ -68,6 +68,11 @@
+         android:name="com.bompotis.etesian.permission.AGENTS"
+         android:protectionLevel="signature" />
  
 +    <!-- Etesian: messages for other Etesian apps' search (etesian/search). Signature: apps signed as this one is -->
 +    <permission
@@ -14,10 +14,10 @@ index 8dec3f4..30e244b 100644
      <!--  Optional features -->
      <uses-feature
          android:name="android.hardware.camera"
-@@ -334,6 +339,27 @@
-                 <category android:name="android.intent.category.DEFAULT" />
-             </intent-filter>
-         </activity>
+@@ -360,6 +365,27 @@
+             android:screenOrientation="user"
+             android:theme="@style/BugleTheme.SettingsActivity"
+             android:windowSoftInputMode="adjustResize" />
 +        <!-- Etesian: the search API (etesian/search/SearchApi): read-only, for holders of the search permission. The
 +             authority is the app's id and ".search". -->
 +        <provider
