@@ -27,7 +27,7 @@ class Call {
 
 /**
  * What talks to a model. HTTP for every preset now; a model on the phone is another
- * implementation ([Client.local]), picked by [Client.engine].
+ * implementation ([Local]), picked by [Client.engine].
  */
 interface Engine {
     /**
@@ -44,19 +44,7 @@ object Client {
     /** A model at home may think long before its first word. */
     var readTimeoutMs = 120_000
 
-    /**
-     * The engine for models that run on the phone ([ApiStyle.ON_DEVICE]). Messaging ships none yet: the seam is kept so a
-     * runtime can be set here later, and until then the "On this phone" preset is not offered.
-     */
-    @Volatile var local: Engine? = null
-
-    private object NoLocal : Engine {
-        private fun no(): Nothing = throw AiException("This build of Messaging cannot run models on the phone")
-        override fun chat(b: Backend, messages: List<Message>, model: String, call: Call, tools: List<ToolSpec>, onText: (String) -> Unit): Reply = no()
-        override fun models(b: Backend, call: Call): List<Requests.Model> = no()
-    }
-
-    fun engine(b: Backend): Engine = if (b.preset.style == ApiStyle.ON_DEVICE) local ?: NoLocal else Http
+    fun engine(b: Backend): Engine = if (b.preset.style == ApiStyle.ON_DEVICE) Local else Http
 
     fun chat(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), onText: (String) -> Unit = {}): String =
         engine(b).chat(b, messages, model, call, emptyList(), onText).text

@@ -1,5 +1,7 @@
 [versions]
 agp = "9.4.1"
+# AGP's built-in Kotlin compiles with this plugin when it is on the classpath; LiteRT-LM needs 2.4
+kotlin = "2.4.21"
 activity = "1.9.3"
 annotation = "1.9.1"
 appcompat = "1.7.0"
@@ -20,6 +22,8 @@ libphonenumber = "9.0.24"
 # Etesian's shared UI libraries (github.com/Etesian-design/android-ui)
 etesianUi = "0.1.0"
 junit = "4.13.2"
+# Google AI Edge's on-device runtime (Apache-2.0): Gradle builds only, see ai/src/litert
+litertlm = "0.21.0"
 json = "20240303"
 
 [libraries]
@@ -42,6 +46,7 @@ guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumber", version.ref = "libphonenumber" }
 etesian-ui-toolbar = { group = "com.bompotis.etesian", name = "ui-toolbar", version.ref = "etesianUi" }
 etesian-ui-theme = { group = "com.bompotis.etesian", name = "ui-theme", version.ref = "etesianUi" }
+litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # The JVM unit tests of ai/ run its parsers without Android: this stands in for the platform's own org.json.
 json = { group = "org.json", name = "json", version.ref = "json" }
@@ -49,3 +54,4 @@ json = { group = "org.json", name = "json", version.ref = "json" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

@@ -59,6 +59,7 @@ object Ai {
     fun init(ctx: Context) {
         val app = ctx.applicationContext
         CloudCompanion.init(app)
+        Local.init(app)
         if (phone == null) phone = GlancePhoneSearch(app)
     }
 
@@ -158,7 +159,7 @@ class OwnAiConfig(private val ctx: Context) : AiConfig {
 }
 
 /**
- * The AI settings kept by Etesian Settings (Etesian Glance's docs/ai-settings-contract.md), read only. Etesian Settings offers them
+ * The AI settings kept by Etesian Settings (docs/ai-settings-contract.md), read only. Etesian Settings offers them
  * through a ContentProvider:
  *
  * - authority [AUTHORITY], guarded by the signature permission [PERMISSION] (read);

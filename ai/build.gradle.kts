@@ -17,6 +17,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // The on-device model runtime (LiteRT-LM): its own source folder, so Soong (ai/Android.bp builds src/main only)
+    // leaves it out until the ROM carries the library; the engine finds it by name (Local.kt).
+    sourceSets { getByName("main") { kotlin.directories.add("src/litert/java") } }
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
@@ -26,6 +29,7 @@ dependencies {
     implementation(project(":companion-client"))
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.preference)
+    implementation(libs.litertlm.android)
     testImplementation(libs.junit)
     // The JVM unit tests run the parsers and the agent without Android: this stands in for the platform's own.
     testImplementation(libs.json)

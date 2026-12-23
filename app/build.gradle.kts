@@ -25,6 +25,18 @@ android {
         }
     }
 
+    packaging {
+        // LiteRT-LM (the assistant's models run on the phone, ai/src/litert) comes for arm64-v8a and x86_64 only: a
+        // 32-bit phone gets Messaging without it. Its GPU accelerator is left out: models run on the CPU (LiteRtRuntime),
+        // so it is never loaded.
+        jniLibs {
+            excludes += "**/libLiteRtClGlAccelerator.so"
+            // the half of LiteRT that does come for 32-bit ARM runs nothing without the rest
+            excludes += listOf("**/armeabi-v7a/libLiteRt.so", "**/armeabi-v7a/liblitert_jni.so")
+            useLegacyPackaging = true
+        }
+    }
+
     sourceSets {
         getByName("main") {
             manifest.srcFile("../work/messaging/AndroidManifest.xml")

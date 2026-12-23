@@ -4,7 +4,7 @@ package com.bompotis.etesian.messaging.ai
  * How a backend is spoken to. Most servers speak OpenAI's chat completions; Anthropic has its own Messages API.
  * A backend that is not HTTP at all (a model on the phone, later) gets a style of its own and its own [Engine].
  */
-enum class ApiStyle { OPENAI_CHAT, ANTHROPIC_MESSAGES, /** A model file run on the phone ([Client.local]). */ ON_DEVICE }
+enum class ApiStyle { OPENAI_CHAT, ANTHROPIC_MESSAGES, /** A model file run on the phone ([Local]). */ ON_DEVICE }
 
 /** How the key goes with each request. */
 enum class Auth { NONE, BEARER, X_API_KEY }
@@ -19,7 +19,7 @@ enum class ModelListing {
     OLLAMA_TAGS,
     /** Open WebUI's GET <server>/api/models: {"data": [{"id", "name"}]}, its workspace models included. */
     OPEN_WEBUI_MODELS,
-    /** The model files on the phone (the on-device engine lists them). */
+    /** The model files on the phone ([ModelStore]). */
     ON_DEVICE_FILES,
 }
 

@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 /**
  * The assistant's settings, as pages of Messaging's settings (preference screens, as its other pages are): the backends
  * (add one from the presets, its name, address, key, model, system prompt, tools, test, default, remove), Cloud
- * Companion's own page part, and the MCP servers. The pages and what each row does are Etesian Glance's
+ * Companion's own page part, the models run on the phone ("On this phone": download, add a file, try), and the MCP servers. The pages and what each row does are Etesian Glance's
  * (SettingsActivity: ai, aiAdd, aiBackend, cloudCompanion, aiMcp); only the rows' looks are Messaging's. Shown
  * read-only when Etesian Settings manages the AI settings ([EtesianAiConfig]).
  *
@@ -41,9 +41,16 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         build()
     }
 
-    override fun onResume() { super.onResume(); build() }
+    override fun onResume() { super.onResume(); ModelJob.listen(modelsChanged); build() }
+
+    override fun onPause() { super.onPause(); ModelJob.unlisten(modelsChanged) }
 
     override fun onDestroy() { super.onDestroy(); main.removeCallbacksAndMessages(null); io.shutdown() }
+
+    /** A model's download started, moved on, ended or failed: an on-device backend's page shows it. */
+    private val modelsChanged: () -> Unit = {
+        main.post { if (isAdded && isResumed && Ai.config(requireContext()).backend(page.substringAfter(':', ""))?.preset?.style == ApiStyle.ON_DEVICE) build() }
+    }
 
     private fun s(id: Int, vararg a: Any): String = getString(id, *a)
     private fun toast(t: String) { context?.let { Toast.makeText(it, t, Toast.LENGTH_SHORT).show() } }
@@ -135,7 +142,8 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         if (all.isEmpty()) backends.note(s(R.string.ai_no_backends))
         val def = config.default()?.id
         all.forEach { b ->
-            val sum = listOfNotNull(Providers.of(b.provider).name, b.model.ifEmpty { null }, s(R.string.ai_default).takeIf { b.id == def }).joinToString(" · ")
+            val model = LocalCatalogue.of(b.model)?.name ?: b.model
+            val sum = listOfNotNull(Providers.of(b.provider).name, model.ifEmpty { null }, s(R.string.ai_default).takeIf { b.id == def }).joinToString(" · ")
             backends.row(b.label, sum, key = "backend_${b.id}") { open("ai_backend:${b.id}") }
         }
         if (own != null) backends.row(s(R.string.ai_add), s(R.string.ai_add_summary), key = "ai_add") { open("ai_add") }
@@ -152,10 +160,12 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
     /** Every preset Messaging can run: picking one sets up a backend with its defaults and opens it. */
     private fun aiAdd(screen: PreferenceGroup) {
         val own = Ai.config(requireContext()) as? OwnAiConfig ?: return
-        // a model on the phone needs a runtime Messaging does not carry yet: not offered
-        Providers.all.filter { it.style != ApiStyle.ON_DEVICE || Client.local != null }.forEach { p ->
+        Providers.all.forEach { p ->
+            val local = p.style == ApiStyle.ON_DEVICE
+            // a build without the runtime (the ROM's, until it carries LiteRT-LM) says so instead of offering it
+            if (local && !Local.available()) { screen.row(p.name, s(R.string.ai_local_unavailable), tap = null); return@forEach }
             screen.row(p.name, p.notes, key = "preset_${p.id}") {
-                val b = Backend(Ai.newId(), p.id, p.name, if (p.ownServer) "" else p.defaultUrl, "")
+                val b = Backend(Ai.newId(), p.id, p.name, if (p.ownServer || local) "" else p.defaultUrl, "", tools = !local)
                 own.save(b)
                 if (own.backends().size == 1) own.setDefault(b.id)
                 parentFragmentManager.popBackStack()
@@ -171,6 +181,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         val p = b.preset
         fun edit(f: (Backend) -> Backend) { own?.backend(id)?.let { own.save(f(it)) } }
         screen.note(p.name + (if (p.notes.isEmpty()) "" else " · " + p.notes))
+        if (p.style == ApiStyle.ON_DEVICE) { localBackend(screen, b, own, ::edit); return }
         if (p.id == Providers.CLOUD_COMPANION) cloudCompanion(screen, b, own)
         screen.field("label", s(R.string.ai_label), b.label, enabled = own != null) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
         // a server of the user's own starts empty: the preset's address is only an example (a hint)
@@ -217,6 +228,121 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         screen.row(s(R.string.ai_remove), key = "remove") {
             confirm(s(R.string.ai_remove_q), s(R.string.ai_delete)) { own.remove(id); back() }
         }
+    }
+
+    private fun menu(title: String, items: List<Pair<String, () -> Unit>>) {
+        if (items.isEmpty()) return
+        AlertDialog.Builder(requireContext()).setTitle(title).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun progressLine(): String = ModelJob.status.entries.joinToString("\n") { (mid, st) ->
+        val name = LocalCatalogue.all.firstOrNull { it.id == mid }?.name ?: mid
+        when {
+            st.error != null -> s(R.string.ai_local_failed, name, st.error)
+            st.waiting -> s(if (ModelJob.wifiOnly(requireContext())) R.string.ai_local_waiting_wifi else R.string.ai_local_waiting, name)
+            else -> s(R.string.ai_local_progress, name, if (st.total > 0) (st.done * 100 / st.total).toInt() else 0,
+                ModelStore.mb(st.done), ModelStore.mb(st.total))
+        }
+    }
+
+    /**
+     * An "On this phone" backend: the models to download (the catalogue) with each one's state, the files the user
+     * added, adding a file, Wi-Fi only, and trying the chosen model. Model files stay in Messaging's own storage.
+     */
+    private fun localBackend(screen: PreferenceGroup, b: Backend, own: OwnAiConfig?, edit: ((Backend) -> Backend) -> Unit) {
+        val c = requireContext()
+        val store = ModelStore(c)
+        screen.field("label", s(R.string.ai_label), b.label, enabled = own != null) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
+        val models = screen.header(s(R.string.ai_local_models))
+        if (!Local.available()) models.note(s(R.string.ai_local_unavailable))
+        progressLine().takeIf { it.isNotEmpty() }?.let { models.note(it) }
+        fun use(file: String) {
+            // a catalogue model says whether it can call tools; a picked file is left as the user set it
+            edit { old -> old.copy(model = file, tools = LocalCatalogue.of(file)?.tools ?: old.tools) }; build()
+        }
+        fun delete(file: String) = confirm(s(R.string.ai_local_delete_q), s(R.string.ai_delete)) {
+            if (b.model == file) { Local.release(); edit { it.copy(model = "") } }
+            store.delete(file); build()
+        }
+        LocalCatalogue.all.forEach { m ->
+            val have = store.has(m.file)
+            val st = ModelJob.status[m.id]
+            val state = when {
+                b.model == m.file && have -> s(R.string.ai_local_in_use)
+                have -> s(R.string.ai_local_on_phone)
+                st != null && st.error == null -> s(R.string.ai_local_downloading)
+                else -> s(R.string.ai_local_size, ModelStore.mb(m.bytes))
+            }
+            models.row(m.name, listOf(state, m.licence, m.notes).joinToString(" · "), key = "model_${m.id}") {
+                if (own == null) return@row
+                menu(m.name, when {
+                    have -> listOfNotNull((s(R.string.ai_local_use) to { use(m.file) }).takeIf { b.model != m.file }, s(R.string.ai_delete) to { delete(m.file) })
+                    st != null && st.error == null -> listOf(s(R.string.ai_local_stop) to { ModelJob.cancel(c, m) })
+                    else -> listOf(s(R.string.ai_local_download, ModelStore.mb(m.bytes)) to {
+                        when {
+                            !store.room(m.bytes) -> toast(s(R.string.ai_local_no_room, ModelStore.mb(m.bytes)))
+                            !ModelJob.start(c, m) -> toast(s(R.string.ai_local_refused))
+                        }
+                    })
+                })
+            }
+        }
+        // files the user added themselves
+        store.installed().filter { LocalCatalogue.of(it.name) == null }.forEach { f ->
+            models.row(f.name, listOf(s(if (b.model == f.name) R.string.ai_local_in_use else R.string.ai_local_on_phone),
+                s(R.string.ai_local_size, ModelStore.mb(f.length()))).joinToString(" · "), key = "file_${f.name}") {
+                if (own == null) return@row
+                menu(f.name, listOfNotNull((s(R.string.ai_local_use) to { use(f.name) }).takeIf { b.model != f.name }, s(R.string.ai_delete) to { delete(f.name) }))
+            }
+        }
+        if (own != null) models.row(s(R.string.ai_local_add_file), s(R.string.ai_local_add_file_summary), key = "add_file") {
+            importFor = b.id; pickModel.launch(arrayOf("*/*"))
+        }
+        screen.switch(s(R.string.ai_local_wifi), s(R.string.ai_local_wifi_summary), ModelJob.wifiOnly(c), enabled = own != null) { on -> ModelJob.setWifiOnly(c, on) }
+        screen.field("system_prompt", s(R.string.ai_system_prompt), b.systemPrompt, enabled = own != null, lines = true) { v -> edit { it.copy(systemPrompt = v) } }
+        screen.switch(s(R.string.ai_use_tools), s(R.string.ai_local_tools_summary), b.tools, enabled = own != null) { on -> edit { it.copy(tools = on) } }
+        screen.row(s(R.string.ai_local_try), key = "local_try") {
+            val now = Ai.config(c).backend(b.id) ?: return@row
+            if (now.model.isEmpty()) { toast(s(R.string.ai_local_choose)); return@row }
+            toast(s(R.string.ai_local_trying))
+            val prompt = s(R.string.ai_local_try_prompt)
+            io.execute {
+                val r = runCatching { Client.chat(now, listOf(Message(Message.USER, prompt))) }
+                main.post { if (isAdded) toast(r.fold({ s(R.string.ai_local_try_ok, it.trim().take(120)) }, { it.message.orEmpty() })) }
+            }
+        }
+        if (own == null) return
+        if (Ai.config(c).default()?.id == b.id) screen.row(s(R.string.ai_is_default), tap = null)
+        else screen.row(s(R.string.ai_make_default), key = "make_default") { own.setDefault(b.id); build() }
+        screen.row(s(R.string.ai_remove), key = "remove") {
+            confirm(s(R.string.ai_remove_q), s(R.string.ai_delete)) { own.remove(b.id); back() }
+        }
+    }
+
+    /** The backend a file is being picked for: kept over the picker (the page may be made again meanwhile). */
+    private var importFor: String? = null
+
+    /** A model file the user picked: copied into Messaging's storage, then used by the backend it was picked for. */
+    private val pickModel = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        val id = importFor ?: page.substringAfter(':', "")
+        if (uri == null) return@registerForActivityResult
+        val ctx = requireContext().applicationContext
+        var name = "model.litertlm"; var size = -1L
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cur ->
+            if (cur.moveToFirst()) { name = cur.getString(0) ?: name; size = if (cur.isNull(1)) -1 else cur.getLong(1) }
+        }
+        toast(s(R.string.ai_local_copying, name))
+        val copied = getString(R.string.ai_local_copied)
+        Thread({
+            val r = runCatching { ModelStore(ctx).import(name, size, ctx.contentResolver.openInputStream(uri)!!) }
+            main.post {
+                r.onFailure { Toast.makeText(ctx, it.message.orEmpty(), Toast.LENGTH_SHORT).show() }.onSuccess { file ->
+                    (Ai.config(ctx) as? OwnAiConfig)?.let { own -> own.backend(id)?.let { own.save(it.copy(model = file)) } }
+                    Toast.makeText(ctx, String.format(copied, file), Toast.LENGTH_SHORT).show()
+                    if (isAdded) build()
+                }
+            }
+        }, "messaging-model-import").start()
     }
 
     /**

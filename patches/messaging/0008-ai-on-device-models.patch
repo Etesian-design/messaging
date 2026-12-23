@@ -1,0 +1,69 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 5df36dc..a4bf7c7 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -48,6 +48,8 @@
+     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <!-- Etesian: downloading an on-device model the user asked for (the assistant's ModelJob): a user-initiated job. -->
++    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+     <!-- Etesian: Cloud Companion through the Companion app's bridge -->
+     <uses-permission android:name="com.bompotis.etesian.companion.permission.BRIDGE" />
+     <queries>
+@@ -375,7 +377,11 @@
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
+         </activity>
+-
++        <!-- Etesian: downloads a model the user asked for, to run on the phone (etesian-messaging-ai's ModelJob). -->
++        <service
++            android:name="com.bompotis.etesian.messaging.ai.ModelJob"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE" />
+         <!-- Etesian: the search API (etesian/search/SearchApi): read-only, for holders of the search permission. The
+              authority is the app's id and ".search". -->
+         <provider
+diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
+index 512407e..ca3ae16 100644
+--- a/src/com/android/messaging/etesian/AiChatActivity.kt
++++ b/src/com/android/messaging/etesian/AiChatActivity.kt
+@@ -159,7 +159,11 @@ class AiChatActivity : BugleActionBarActivity() {
+         super.onPause()
+     }
+ 
+-    override fun onDestroy() { super.onDestroy(); io.shutdown() }
++    override fun onDestroy() {
++        super.onDestroy(); io.shutdown()
++        // a model run on the phone leaves memory with its chat's screen, unless it is still answering
++        if (chat <= 0 || !ChatEngine.busy(chat)) com.bompotis.etesian.messaging.ai.Local.release()
++    }
+ 
+     /** Reads the chat (one read at a time; a change during it reads again). */
+     private fun load() {
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index 6442d05..1c5653d 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -190,7 +190,7 @@ object AiChats {
+                     cols[14] -> if (ch.lastRole == "user") MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE
+                     else -> null
+                 }
+-            }.toTypedArray())
++            }.toTypedArray<Any?>())
+         }
+         return Sorted(MergeCursor(arrayOf(base, rows)), 4)
+     }
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index a74e7d6..cc321d8 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -316,7 +316,7 @@ object CompanionChat {
+                     cols[14] -> if (cv.lastDir == "out") MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE
+                     else -> null
+                 }
+-            }.toTypedArray())
++            }.toTypedArray<Any?>())
+         }
+         return Sorted(MergeCursor(arrayOf(base, rows)), cols.indexOf(cols[4]))
+     }
