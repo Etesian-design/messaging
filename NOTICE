@@ -13,5 +13,6 @@ Third-party code under its own licence:
 Fetched at build time and not stored here (upstream.lock names each source and commit): LineageOS Messaging and the
 Android Open Source Project's chips, photoviewer and vCard libraries (Apache-2.0), giflib (MIT), and Etesian's Cloud
 Companion client library (AGPL-3.0-only, as above). The app also includes AndroidX and Material Components, Guava and
-libphonenumber (Apache-2.0), and Etesian's shared UI libraries (AGPL-3.0-only, as above).
+libphonenumber (Apache-2.0), LiteRT-LM for models that run on the phone (Apache-2.0), and Etesian's shared UI
+libraries (AGPL-3.0-only, as above).
 No Nokia fonts, icons, wallpapers or sounds are included.

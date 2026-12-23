@@ -10,6 +10,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 
 ## Using it on a phone that is not Etesian
 
+- Download the latest `EtesianMessaging-<version>.apk` from
+  [Releases](https://github.com/Etesian-design/messaging/releases) and open it. Each release lists the APK's SHA-256.
 - Open the app and make it the phone's SMS app when it asks. Android gives texts to one app only.
 - The buttons for a new message and the menu are in the app's own pages. On Etesian they are on the system's toolbar
   at the bottom of the screen.
@@ -66,6 +68,7 @@ patch that no longer applies.
 ## Commits
 
 [Conventional Commits](https://www.conventionalcommits.org), checked by a git hook after `npm install` and by CI.
+`feat` and `fix` commits make a release.
 
 ## Licence
 
