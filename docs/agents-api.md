@@ -37,7 +37,7 @@ All are `ContentResolver.call(authority, method, arg, extras)` and return a `Bun
 
 | Method | In | Out |
 |---|---|---|
-| `enabled` | | `enabled` (boolean): a backend is set up. Then also `backend` (the default backend's id), `backend_label` (its name, for "Ask …" rows) and `model` |
+| `enabled` | | `enabled` (boolean): a backend is set up. Then also `backend` (the default backend's id), `backend_label` (its name, for "Ask …" rows), `model`, and `on_phone` (boolean): that backend runs a model on the phone itself, which takes seconds to load: do not ask it at every pause in typing |
 | `answer` | extras `text`; optional `backend`, `model` | `request` (an id), `stream` (a content URI, see below), `backend`, `backend_label`, `model`. Or `error` (words for a person) |
 | `cancel` | arg: a `request` id | `cancelled` (boolean): false when it had ended already |
 | `ask` | extras `text`; optional `backend`, `model` | `chat` (its id; 0 when it could not start) and `open` (below). A new chat is made and the model starts answering in it, with its tools |
@@ -112,9 +112,19 @@ Or build the intent: action `com.bompotis.etesian.messaging.AI_CHAT`, the packag
 
 The caller needs the `AGENTS` permission to start it.
 
+## Opening the settings
+
+Start action `com.bompotis.etesian.messaging.AI_SETTINGS` with the package set to Messaging's: its "AI assistants"
+page (backends, keys, models, MCP servers). The caller needs the `AGENTS` permission. A caller declares the action in
+its `<queries>`, with `AI_CHAT`, to be allowed to start them.
+
 ## What comes over from Etesian Glance
 
 The assistant used to be in Etesian Glance. When Glance is installed and still holds chats or backends, Messaging
 copies them once, the first time the assistant is used: the backends with their keys, the MCP servers, and every chat.
-Nothing is removed from Glance. What was already copied is never copied again, and backends for models that ran on the
-phone itself are left out.
+Nothing is removed from Glance. What was already copied is never copied again. Until the copy has completed once,
+Messaging tries again whenever the assistant is used after Glance was installed or updated (so the order the two apps
+are installed in does not matter); once it has, it never asks Glance again.
+
+Backends for models that ran on the phone itself are left out: a model file cannot be moved from one app to another.
+Add "On this phone" in Messaging's AI assistants and download the model there, or add its file.
