@@ -1,0 +1,100 @@
+# Search API
+
+Other Etesian apps read messages through Etesian Messaging instead of holding the phone's SMS permissions. Etesian
+Glance uses it for the messages in its search. The API is read-only: a content provider with two queries, and an intent
+that opens a conversation. It comes from `patches/messaging/0005-search-api.patch`
+(`src/com/android/messaging/etesian/search/`).
+
+## Who may use it
+
+Apps holding `com.bompotis.etesian.permission.SEARCH_MESSAGES`. Messaging defines it with protection level
+`signature`, so Android grants it only to apps signed with the key Messaging is signed with: the Etesian app key for
+the standalone apps, the ROM's key in the Etesian ROM (there an app signed with the platform key holds it too).
+Every other app gets a `SecurityException`.
+
+A caller declares:
+
+```xml
+<uses-permission android:name="com.bompotis.etesian.permission.SEARCH_MESSAGES" />
+<queries>
+    <provider android:authorities="com.bompotis.etesian.messaging.search" />
+    <provider android:authorities="com.android.messaging.search" />
+</queries>
+```
+
+Only Messaging defines the permission. A caller must not define it as well: two apps signed with different keys that
+define one permission cannot be installed together. Android grants the permission whichever of the two apps is
+installed first.
+
+## Finding Messaging
+
+The provider's authority is Messaging's application id followed by `.search`:
+
+| Messaging | Authority |
+|---|---|
+| The standalone app | `com.bompotis.etesian.messaging.search` |
+| The Etesian ROM's | `com.android.messaging.search` |
+
+Resolve both with `PackageManager.resolveContentProvider`; the one that resolves is installed. When both do, use the
+phone's SMS app. A caller that shows the results should also check that the provider's package is signed as the
+caller is (`PackageManager.checkSignatures`) or is part of the system.
+
+## Queries
+
+The caller gives the parameters below and nothing else: the projection, selection, selection arguments and sort order
+of `ContentResolver.query` are ignored. Query off the main thread.
+
+### `content://<authority>/search?q=<text>&limit=<n>&since=<ms>`
+
+Messages that hold every word of `q` (words are split at spaces; at most 8) in their text, in the conversation's name
+or in the other side's address, newest first. Case is ignored for ASCII letters. `%` and `_` are plain characters.
+A `q` under two characters gives no rows.
+
+| Parameter | |
+|---|---|
+| `q` | the text to find |
+| `limit` | most rows wanted: 1 to 100, 20 when left out |
+| `since` | only messages at or after this time, in milliseconds since 1970; all when left out |
+
+| Column | |
+|---|---|
+| `_id` | the row's number in this result |
+| `conversation_id` | the conversation, as text |
+| `message_id` | the message in it, as text |
+| `name` | the conversation's name: the contact, the group's members, or the address when it is no contact |
+| `address` | the other side's normalised address (a phone number in international form); empty for a group |
+| `snippet` | the message's text on one line, at most 140 characters, cut around the first word found |
+| `timestamp` | when it was received or sent, milliseconds since 1970 |
+| `direction` | `in` or `out` |
+| `protocol` | `sms`, `mms`, or for a chat from another network through Cloud Companion the network: `irc`, `xmpp`, `matrix`, `signal`, `telegram`, `nctalk`, `sip` |
+| `unread` | 1 for a received message not read yet, else 0. A chat's messages have no mark of their own: 1 for a received one while its conversation has unread messages |
+| `open` | an intent URI that opens the conversation at this message (see below) |
+
+Drafts are not searched. Chats from other networks are searched only while they show in Messaging (Cloud Companion
+connected and chats allowed). Chats with AI models are not here: Glance keeps those.
+
+### `content://<authority>/conversations?limit=<n>`
+
+The conversations with the latest messages, newest first; archived ones are left out.
+
+| Column | |
+|---|---|
+| `_id` | the row's number in this result |
+| `conversation_id`, `name`, `address`, `protocol` | as above |
+| `snippet` | the latest message's text |
+| `timestamp` | the latest message's time |
+| `direction` | the latest message's, `in` or `out` |
+| `unread` | how many received messages are not read |
+| `open` | an intent URI that opens the conversation |
+
+## Opening a conversation
+
+Start an activity with action `com.bompotis.etesian.messaging.OPEN_CONVERSATION`, the package set to Messaging's, and
+the string extras `conversation_id` and, to scroll to a message, `message_id`. The starting app needs the permission.
+A row's `open` column is that intent, ready for `Intent.parseUri(open, Intent.URI_INTENT_SCHEME)`:
+
+```
+intent:#Intent;action=com.bompotis.etesian.messaging.OPEN_CONVERSATION;package=com.bompotis.etesian.messaging;S.conversation_id=7;S.message_id=42;end
+```
+
+A conversation that is gone opens the conversation list. A chat from another network opens at its end.

@@ -1,5 +1,5 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 8dec3f4..8ae3371 100644
+index 30e244b..39ba6c1 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -19,10 +19,6 @@
@@ -13,7 +13,7 @@ index 8dec3f4..8ae3371 100644
      <!-- Application holds CPU wakelock while working in background -->
      <uses-permission android:name="android.permission.WAKE_LOCK" />
      <!-- Application needs SMS/MMS permissions -->
-@@ -297,20 +293,20 @@
+@@ -302,20 +298,20 @@
  
          <provider
              android:name=".datamodel.MessagingContentProvider"
@@ -37,6 +37,15 @@ index 8dec3f4..8ae3371 100644
              android:exported="false"
              android:grantUriPermissions="true" />
  
+@@ -343,7 +339,7 @@
+              authority is the app's id and ".search". -->
+         <provider
+             android:name=".etesian.search.SearchProvider"
+-            android:authorities="com.android.messaging.search"
++            android:authorities="${applicationId}.search"
+             android:exported="true"
+             android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES" />
+         <!-- Etesian: opens a conversation the search API found, at the message. -->
 diff --git a/src/com/android/messaging/datamodel/MediaScratchFileProvider.java b/src/com/android/messaging/datamodel/MediaScratchFileProvider.java
 index c55362f..4e02a1f 100644
 --- a/src/com/android/messaging/datamodel/MediaScratchFileProvider.java

@@ -15,6 +15,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   at the bottom of the screen.
 - Chats from other networks and chats with AI models come from other Etesian apps (Cloud Companion and Glance). They
   are not available on other phones yet.
+- With [Etesian Glance](https://github.com/Etesian-design/glance) installed too, Glance's search finds your
+  messages through this app, and needs no SMS permission of its own.
 
 ## Building
 
@@ -37,14 +39,18 @@ Etesian's shared UI libraries come from GitHub Packages, which wants a token eve
 | `upstream.lock` | Each upstream source and the commit it is taken at |
 | `patches/<source>/` | The changes to that source, applied in file-name order. `0xxx` are Etesian's, the same as in the ROM. `1xxx-standalone-*` are needed only to build the app outside the ROM |
 | `tools/fetch.sh` | Fetches the sources into `work/` and applies the patches. `--check` only says whether every patch applies |
+| `tools/regen.sh` | Writes one patch again from the files in `work/` |
+| `docs/search-api.md` | How other Etesian apps search the messages (Etesian Glance does) |
 | `app/`, `chips/`, `photoviewer/`, `vcard/`, `companion-client/` | The build of each part. The sources are in `work/` |
 
 ## Changing the app
 
 Run `tools/fetch.sh`, change the files in `work/<source>`, and save the change as a patch:
-`git -C work/<source> diff > patches/<source>/<number>-<name>.patch` gives every change to that source since
-upstream, so keep the part that is new. `tools/fetch.sh` puts `work/` back to upstream plus the patches each time it
-runs: a change that is not in a patch is lost.
+`tools/regen.sh <source> <number>-<name>.patch` writes that patch as the difference between the patches before it and
+`work/<source>` without the patches after it. A new file name makes a new patch. `tools/fetch.sh` puts `work/` back to
+upstream plus the patches each time it runs: a change that is not in a patch is lost.
+
+The parts of Etesian's code that need no Android have unit tests in `app/src/test`: `./gradlew :app:testDebugUnitTest`.
 
 To move to a newer upstream, change the commit in `upstream.lock` and run `tools/fetch.sh`. It stops at the first
 patch that no longer applies.

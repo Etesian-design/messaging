@@ -1,0 +1,401 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 8dec3f4..30e244b 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -59,6 +59,11 @@
+         <provider android:authorities="com.bompotis.etesian.glance.ai.chats" />
+     </queries>
+ 
++    <!-- Etesian: messages for other Etesian apps' search (etesian/search). Signature: apps signed as this one is -->
++    <permission
++        android:name="com.bompotis.etesian.permission.SEARCH_MESSAGES"
++        android:protectionLevel="signature" />
++
+     <!--  Optional features -->
+     <uses-feature
+         android:name="android.hardware.camera"
+@@ -334,6 +339,27 @@
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
+         </activity>
++        <!-- Etesian: the search API (etesian/search/SearchApi): read-only, for holders of the search permission. The
++             authority is the app's id and ".search". -->
++        <provider
++            android:name=".etesian.search.SearchProvider"
++            android:authorities="com.android.messaging.search"
++            android:exported="true"
++            android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES" />
++        <!-- Etesian: opens a conversation the search API found, at the message. -->
++        <activity
++            android:name=".etesian.search.SearchOpenActivity"
++            android:excludeFromRecents="true"
++            android:exported="true"
++            android:noHistory="true"
++            android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.OPEN_CONVERSATION" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity>
+         <!-- Etesian: a conversation from another network, through Cloud Companion (etesian/CompanionChat). -->
+         <activity
+             android:name=".etesian.ChatActivity"
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index c29bead..a74e7d6 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -267,6 +267,12 @@ object CompanionChat {
+ 
+     fun conv(conn: String, peer: String) = convs().firstOrNull { it.conn == conn && it.peer == peer }
+ 
++    /** For the search API (search/SearchProvider): its own fixed queries on the chats kept here; null while chats do not show. */
++    fun query(ctx: Context, sql: String, args: Array<String>): Cursor? {
++        init(ctx)
++        return if (shown(ctx)) db().readableDatabase.rawQuery(sql, args) else null
++    }
++
+     /** The messages of a conversation, oldest first; those written here and not yet taken last. */
+     fun messages(conn: String, peer: String): List<Msg> =
+         db().readableDatabase.query("msg", null, "conn=? AND peer=?", arrayOf(conn, peer), null, null,
+diff --git a/src/com/android/messaging/etesian/search/SearchApi.kt b/src/com/android/messaging/etesian/search/SearchApi.kt
+new file mode 100644
+index 0000000..82dc45c
+--- /dev/null
++++ b/src/com/android/messaging/etesian/search/SearchApi.kt
+@@ -0,0 +1,167 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.search
++
++/**
++ * Etesian: the search API other Etesian apps (Glance) read messages through, in place of the phone's SMS permissions
++ * (docs/search-api.md in the Etesian Messaging repository). This file is the contract's names and everything about it
++ * that needs no Android: what a caller's query becomes (the callers give words and numbers, never SQL) and what a row
++ * holds. [SearchProvider] runs it.
++ */
++object SearchApi {
++    /** Signature permission: apps signed as this Messaging is (the ROM's key, or the Etesian app key). */
++    const val PERMISSION = "com.bompotis.etesian.permission.SEARCH_MESSAGES"
++    /** The provider's authority is the app's id and this (the id differs between the ROM and the standalone app). */
++    const val AUTHORITY_SUFFIX = ".search"
++    const val PATH_SEARCH = "search"
++    const val PATH_CONVERSATIONS = "conversations"
++    const val PARAM_QUERY = "q"
++    const val PARAM_LIMIT = "limit"
++    const val PARAM_SINCE = "since"
++
++    const val ACTION_OPEN = "com.bompotis.etesian.messaging.OPEN_CONVERSATION"
++    const val EXTRA_CONVERSATION = "conversation_id"
++    const val EXTRA_MESSAGE = "message_id"
++
++    val SEARCH_COLUMNS = arrayOf("_id", "conversation_id", "message_id", "name", "address", "snippet", "timestamp",
++        "direction", "protocol", "unread", "open")
++    val CONVERSATION_COLUMNS = arrayOf("_id", "conversation_id", "name", "address", "snippet", "timestamp",
++        "direction", "protocol", "unread", "open")
++
++    const val DEFAULT_LIMIT = 20
++    const val MAX_LIMIT = 100
++    const val SNIPPET_LENGTH = 140
++    private const val MAX_WORDS = 8
++    private const val MAX_WORD_LENGTH = 64
++    private const val ESCAPE = " ESCAPE '\\'"
++
++    class Sql(val sql: String, val args: Array<String>)
++
++    /** A message found, or a conversation's latest; [unread] is 0/1 for a message and a count for a conversation. */
++    data class Hit(val conversation: String, val message: String, val name: String, val address: String,
++                   val text: String, val timestamp: Long, val incoming: Boolean, val protocol: String, val unread: Int)
++
++    // ---- what the caller asked ----
++
++    /** The words every result must hold; none for a query too short to search (under two characters). */
++    fun words(query: String?): List<String> {
++        val q = query?.trim().orEmpty()
++        if (q.length < 2) return emptyList()
++        return q.split(Regex("\\s+")).filter { it.isNotEmpty() }.take(MAX_WORDS).map { it.take(MAX_WORD_LENGTH) }
++    }
++
++    fun limit(param: String?) = (param?.trim()?.toIntOrNull() ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
++
++    /** Milliseconds since 1970; anything else is "from the start". */
++    fun since(param: String?) = (param?.trim()?.toLongOrNull() ?: 0L).coerceAtLeast(0L)
++
++    /** A word as a LIKE pattern that holds it anywhere: its own %, _ and \ are letters, not wildcards. */
++    fun like(word: String) = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
++
++    private fun where(words: List<String>, columns: List<String>) =
++        words.joinToString("") { " AND (" + columns.joinToString(" OR ") { "$it LIKE ?$ESCAPE" } + ")" }
++
++    private fun args(first: Long, words: List<String>, columns: Int) =
++        (listOf(first.toString()) + words.flatMap { w -> List(columns) { like(w) } }).toTypedArray()
++
++    // ---- texts: Messaging's own database (datamodel/DatabaseHelper), which mirrors the phone's SMS and MMS ----
++
++    /** Messages whose text, conversation name or number holds every word; newest first. Drafts are left out. */
++    fun textSearch(words: List<String>, since: Long, limit: Int) = Sql(
++        "SELECT m._id, m.conversation_id, c.name, c.participant_normalized_destination, p.text, m.received_timestamp," +
++            " m.message_status, m.message_protocol, m.read" +
++            " FROM parts p JOIN messages m ON m._id=p.message_id JOIN conversations c ON c._id=m.conversation_id" +
++            " WHERE p.content_type='text/plain' AND p.text IS NOT NULL AND m.message_status<>3 AND m.received_timestamp>=?" +
++            where(words, listOf("p.text", "c.name", "c.participant_normalized_destination")) +
++            " ORDER BY m.received_timestamp DESC LIMIT ${limit.coerceIn(1, MAX_LIMIT)}",
++        args(since, words, 3))
++
++    /** The latest conversations that are not archived, each with how many of its messages are unread. */
++    fun recentTexts(limit: Int) = Sql(
++        "SELECT c._id, c.name, c.participant_normalized_destination, c.snippet_text, c.sort_timestamp," +
++            " l.message_status, l.message_protocol," +
++            " (SELECT COUNT(*) FROM messages u WHERE u.conversation_id=c._id AND u.read=0 AND u.message_status>=100)" +
++            " FROM conversations c LEFT JOIN messages l ON l._id=c.latest_message_id" +
++            " WHERE c.archive_status=0 AND c.sort_timestamp>0" +
++            " ORDER BY c.sort_timestamp DESC LIMIT ${limit.coerceIn(1, MAX_LIMIT)}",
++        emptyArray())
++
++    /** Where a message is in its conversation's list (oldest first, drafts left out), for scrolling to it. */
++    fun textPosition() = "SELECT COUNT(*) FROM messages a JOIN messages t ON t._id=? AND a.conversation_id=t.conversation_id" +
++        " WHERE a.conversation_id=? AND a.message_status<>3 AND a.received_timestamp<t.received_timestamp"
++
++    fun textHit(id: Long, conversation: Long, name: String?, address: String?, text: String?, timestamp: Long,
++                status: Int, protocol: Int, read: Int): Hit {
++        val incoming = status >= 100
++        return Hit(conversation.toString(), id.toString(), name.orEmpty(), address.orEmpty(), text.orEmpty(), timestamp,
++            incoming, textProtocol(protocol), if (incoming && read == 0) 1 else 0)
++    }
++
++    fun textProtocol(protocol: Int) = if (protocol == 1 || protocol == 2) "mms" else "sms"
++
++    // ---- chats from other networks through Cloud Companion (etesian/CompanionChat's own database; seconds there) ----
++
++    fun chatSearch(words: List<String>, since: Long, limit: Int) = Sql(
++        "SELECT m.seq, m.conn, m.peer, c.name, m.body, m.ts, m.dir, c.unread" +
++            " FROM msg m JOIN conv c ON c.conn=m.conn AND c.peer=m.peer" +
++            " WHERE m.ts>=?" + where(words, listOf("m.body", "c.name", "m.peer")) +
++            " ORDER BY m.ts DESC LIMIT ${limit.coerceIn(1, MAX_LIMIT)}",
++        args(since / 1000, words, 3))
++
++    fun recentChats(limit: Int) = Sql(
++        "SELECT conn, peer, name, last, ts, last_dir, unread FROM conv ORDER BY ts DESC LIMIT ${limit.coerceIn(1, MAX_LIMIT)}",
++        emptyArray())
++
++    /** [conversation] is the chat's id in Messaging's list (CompanionChat.id). A chat message has no read mark of its own. */
++    fun chatHit(conversation: String, seq: Long?, conn: String, peer: String, name: String?, text: String?, seconds: Long,
++                dir: String?, unread: Int): Hit {
++        val incoming = dir != "out"
++        return Hit(conversation, seq?.toString().orEmpty(), name.orEmpty().ifEmpty { peer }, peer, text.orEmpty(),
++            seconds * 1000, incoming, conn.substringBefore(':'), if (seq == null) unread else if (incoming && unread > 0) 1 else 0)
++    }
++
++    // ---- rows ----
++
++    /** Both kinds together, newest first. */
++    fun merge(a: List<Hit>, b: List<Hit>, limit: Int) = (a + b).sortedByDescending { it.timestamp }.take(limit)
++
++    fun searchRow(n: Int, h: Hit, words: List<String>, pkg: String): Array<Any?> = arrayOf(n.toLong(), h.conversation,
++        h.message, h.name, h.address, snippet(h.text, words), h.timestamp, if (h.incoming) "in" else "out", h.protocol,
++        h.unread, openUri(pkg, h.conversation, h.message))
++
++    fun conversationRow(n: Int, h: Hit, pkg: String): Array<Any?> = arrayOf(n.toLong(), h.conversation, h.name, h.address,
++        snippet(h.text, emptyList()), h.timestamp, if (h.incoming) "in" else "out", h.protocol, h.unread,
++        openUri(pkg, h.conversation, ""))
++
++    /** The text on one line, cut to [max] around the first word found in it. */
++    fun snippet(text: String, words: List<String>, max: Int = SNIPPET_LENGTH): String {
++        val flat = text.replace(Regex("\\s+"), " ").trim()
++        if (flat.length <= max) return flat
++        val low = flat.lowercase()
++        val at = words.map { low.indexOf(it.lowercase()) }.filter { it >= 0 }.minOrNull() ?: 0
++        if (at < max - 20) return flat.take(max - 1).trimEnd() + "…"
++        val start = (at - 30).coerceAtMost(flat.length - (max - 2)).coerceAtLeast(0)
++        val end = (start + max - 2).coerceAtMost(flat.length)
++        return "…" + flat.substring(start, end).trim() + if (end < flat.length) "…" else ""
++    }
++
++    /**
++     * The intent that opens the conversation (at the message when one is named), as android.content.Intent.parseUri
++     * reads it with URI_INTENT_SCHEME. The caller needs [PERMISSION] to start it.
++     */
++    fun openUri(pkg: String, conversation: String, message: String) = "intent:#Intent;action=$ACTION_OPEN;package=$pkg;" +
++        "S.$EXTRA_CONVERSATION=${encode(conversation)};" + (if (message.isEmpty()) "" else "S.$EXTRA_MESSAGE=${encode(message)};") + "end"
++
++    /** As android.net.Uri.encode. */
++    fun encode(s: String): String {
++        val out = StringBuilder()
++        for (b in s.toByteArray(Charsets.UTF_8)) {
++            val c = b.toInt().toChar()
++            if (b >= 0 && (c.isLetterOrDigit() || c in "_-!.~'()*")) out.append(c)
++            else out.append('%').append("0123456789ABCDEF"[(b.toInt() shr 4) and 15]).append("0123456789ABCDEF"[b.toInt() and 15])
++        }
++        return out.toString()
++    }
++}
+diff --git a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+new file mode 100644
+index 0000000..e4cdc51
+--- /dev/null
++++ b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+@@ -0,0 +1,62 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.search
++
++import android.app.Activity
++import android.content.Intent
++import android.os.Bundle
++import android.util.Log
++import com.android.messaging.datamodel.DataModel
++import com.android.messaging.etesian.ChatActivity
++import com.android.messaging.etesian.CompanionChat
++import com.android.messaging.ui.UIIntents
++
++/**
++ * Etesian: opens a conversation found through the search API, scrolled to the message when one is named
++ * ([SearchApi.ACTION_OPEN]; extras conversation_id and message_id, both strings as the provider's rows give them).
++ * Only apps holding the search permission may start it (the manifest). Shows nothing itself.
++ */
++class SearchOpenActivity : Activity() {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val conversation = intent?.getStringExtra(SearchApi.EXTRA_CONVERSATION)
++        val message = intent?.getStringExtra(SearchApi.EXTRA_MESSAGE)?.toLongOrNull()
++        if (conversation.isNullOrEmpty()) { open(null); return }
++        if (CompanionChat.isChat(conversation)) {
++            open(ChatActivity.intent(this, CompanionChat.connOf(conversation), CompanionChat.peerOf(conversation)))
++            return
++        }
++        val id = conversation.toLongOrNull()
++        if (id == null) { open(null); return }
++        // The database is never read on the main thread.
++        Thread {
++            val position = runCatching {
++                val db = DataModel.get().database
++                val there = db.rawQuery("SELECT 1 FROM conversations WHERE _id=?", arrayOf(id.toString())).use { it.moveToFirst() }
++                if (!there) null
++                else if (message == null) -1
++                else db.rawQuery(SearchApi.textPosition(), arrayOf(message.toString(), id.toString())).use { if (it.moveToFirst()) it.getInt(0) else -1 }
++            }.onFailure { Log.w(TAG, "open: $it") }.getOrNull()
++            runOnUiThread {
++                open(position?.let { p ->
++                    UIIntents.get().getIntentForConversationActivity(this, id.toString(), null).apply {
++                        if (p >= 0) putExtra(UIIntents.UI_INTENT_EXTRA_MESSAGE_POSITION, p)
++                    }
++                })
++            }
++        }.start()
++    }
++
++    /** [target], or the conversation list when the conversation is not there any more. */
++    private fun open(target: Intent?) {
++        if (!isFinishing && !isDestroyed) runCatching {
++            if (target != null) startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++            else UIIntents.get().launchConversationListActivity(this)
++        }.onFailure { Log.w(TAG, "open: $it") }
++        finish()
++    }
++
++    private companion object { const val TAG = "EtesianSearch" }
++}
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+new file mode 100644
+index 0000000..3e012d1
+--- /dev/null
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -0,0 +1,93 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.search
++
++import android.content.ContentProvider
++import android.content.ContentValues
++import android.content.Context
++import android.database.Cursor
++import android.database.MatrixCursor
++import android.net.Uri
++import android.util.Log
++import com.android.messaging.datamodel.DataModel
++import com.android.messaging.etesian.CompanionChat
++
++/**
++ * Etesian: messages for other Etesian apps' search (Glance), read-only: content://<app id>.search/search?q=… and
++ * /conversations ([SearchApi], docs/search-api.md). Only apps holding the signature permission get in (the manifest).
++ * A caller gives words, a limit and a time; its projection, selection and sort order are not used. Queries run on the
++ * binder thread that brought them, never the main one.
++ */
++class SearchProvider : ContentProvider() {
++    override fun onCreate() = true
++
++    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?,
++                       sortOrder: String?): Cursor? {
++        val ctx = context ?: return null
++        val limit = SearchApi.limit(uri.getQueryParameter(SearchApi.PARAM_LIMIT))
++        return when (uri.pathSegments.singleOrNull()) {
++            SearchApi.PATH_SEARCH -> {
++                val words = SearchApi.words(uri.getQueryParameter(SearchApi.PARAM_QUERY))
++                val since = SearchApi.since(uri.getQueryParameter(SearchApi.PARAM_SINCE))
++                val out = MatrixCursor(SearchApi.SEARCH_COLUMNS)
++                if (words.isNotEmpty()) SearchApi.merge(texts(SearchApi.textSearch(words, since, limit)),
++                    chats(ctx, SearchApi.chatSearch(words, since, limit), true), limit)
++                    .forEachIndexed { n, h -> out.addRow(SearchApi.searchRow(n, h, words, ctx.packageName)) }
++                out
++            }
++            SearchApi.PATH_CONVERSATIONS -> {
++                val out = MatrixCursor(SearchApi.CONVERSATION_COLUMNS)
++                SearchApi.merge(recentTexts(SearchApi.recentTexts(limit)), chats(ctx, SearchApi.recentChats(limit), false), limit)
++                    .forEachIndexed { n, h -> out.addRow(SearchApi.conversationRow(n, h, ctx.packageName)) }
++                out
++            }
++            else -> throw IllegalArgumentException("Unknown URI $uri")
++        }
++    }
++
++    private fun texts(q: SearchApi.Sql): List<SearchApi.Hit> = read("texts") {
++        DataModel.get().database.rawQuery(q.sql, q.args)?.use { c ->
++            buildList {
++                while (c.moveToNext()) add(SearchApi.textHit(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3),
++                    c.getString(4), c.getLong(5), c.getInt(6), c.getInt(7), c.getInt(8)))
++            }
++        }
++    }
++
++    private fun recentTexts(q: SearchApi.Sql): List<SearchApi.Hit> = read("conversations") {
++        DataModel.get().database.rawQuery(q.sql, q.args)?.use { c ->
++            buildList {
++                while (c.moveToNext()) add(SearchApi.Hit(c.getLong(0).toString(), "", c.getString(1).orEmpty(),
++                    c.getString(2).orEmpty(), c.getString(3).orEmpty(), c.getLong(4), c.isNull(5) || c.getInt(5) >= 100,
++                    SearchApi.textProtocol(c.getInt(6)), c.getInt(7)))
++            }
++        }
++    }
++
++    /** Chats from other networks, while Cloud Companion's chats show in Messaging; [messages]: rows of chatSearch. */
++    private fun chats(ctx: Context, q: SearchApi.Sql, messages: Boolean): List<SearchApi.Hit> = read("chats") {
++        CompanionChat.query(ctx, q.sql, q.args)?.use { c ->
++            buildList {
++                while (c.moveToNext()) add(
++                    if (messages) SearchApi.chatHit(CompanionChat.id(c.getString(1), c.getString(2)), c.getLong(0), c.getString(1),
++                        c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getString(6), c.getInt(7))
++                    else SearchApi.chatHit(CompanionChat.id(c.getString(0), c.getString(1)), null, c.getString(0), c.getString(1),
++                        c.getString(2), c.getString(3), c.getLong(4), c.getString(5), c.getInt(6)))
++            }
++        }
++    }
++
++    /** One store failing (a database not made yet) leaves the other's results. */
++    private fun read(what: String, block: () -> List<SearchApi.Hit>?): List<SearchApi.Hit> =
++        runCatching { block() }.onFailure { Log.w(TAG, "$what: $it") }.getOrNull().orEmpty()
++
++    override fun getType(uri: Uri): String? = null
++    override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException("read-only")
++    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException("read-only")
++    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
++        throw UnsupportedOperationException("read-only")
++
++    private companion object { const val TAG = "EtesianSearch" }
++}
