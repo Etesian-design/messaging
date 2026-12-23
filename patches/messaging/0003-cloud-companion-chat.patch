@@ -1,0 +1,1110 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 27e4e97..5b773fc 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -313,6 +313,15 @@
+         <!-- Action Services -->
+         <!-- Etesian: bound by the Companion app while the phone is paired with Cloud Companion (texts synced and sent
+              through this phone, as switched on in its account settings). -->
++        <!-- Etesian: a conversation from another network, through Cloud Companion (etesian/CompanionChat). -->
++        <activity
++            android:name=".etesian.ChatActivity"
++            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
++            android:exported="false"
++            android:parentActivityName="com.android.messaging.ui.conversationlist.ConversationListActivity"
++            android:screenOrientation="user"
++            android:theme="@style/BugleTheme.ConversationActivity"
++            android:windowSoftInputMode="stateHidden|adjustResize" />
+         <service
+             android:name=".etesian.CompanionService"
+             android:exported="true"
+diff --git a/res/drawable/n9_cloud_companion.xml b/res/drawable/n9_cloud_companion.xml
+new file mode 100644
+index 0000000..b6dc7bb
+--- /dev/null
++++ b/res/drawable/n9_cloud_companion.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Cloud Companion's mark, from its brand (blue squircle, white cloud), in the N9 squircle: a conversation that comes
++     through Cloud Companion rather than straight from its service. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="28dp" android:height="28dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF0B5CAD" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M6.9,14.4a3.1,3.1 0 0,1 0.3,-6.2a4.1,4.1 0 0,1 7.9,1a2.6,2.6 0 0,1 0,5.2z" />
++</vector>
+diff --git a/res/drawable/n9_service_chat.xml b/res/drawable/n9_service_chat.xml
+new file mode 100644
+index 0000000..0b6bfdd
+--- /dev/null
++++ b/res/drawable/n9_service_chat.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Chat service icon (another network, through Cloud Companion): the SMS squircle in N9 blue, with two speech bubbles. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="@color/n9_blue"
++        android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M4.5,5.5h9v5.5h-5l-2.5,2v-2h-1.5z" />
++    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.75" android:pathData="M14.5,8.5h3v5.5h-1.5v2l-2.5,-2h-4.5v-2h5.5z" />
++</vector>
+diff --git a/res/drawable/n9_service_irc.xml b/res/drawable/n9_service_irc.xml
+new file mode 100644
+index 0000000..792cb0e
+--- /dev/null
++++ b/res/drawable/n9_service_irc.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- IRC: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF4A5563" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M8.5,5.5L7.5,16.5M14.5,5.5L13.5,16.5M5.5,9h11.5M5,13h11.5" />
++</vector>
+diff --git a/res/drawable/n9_service_matrix.xml b/res/drawable/n9_service_matrix.xml
+new file mode 100644
+index 0000000..2fffead
+--- /dev/null
++++ b/res/drawable/n9_service_matrix.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Matrix: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF000000" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M6.5,6v10M6.5,6h1.5M6.5,16h1.5M15.5,6v10M15.5,6h-1.5M15.5,16h-1.5" />
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M9,13.5v-4.5M9,10q1,-1.2 2,0v3.5M11,10q1,-1.2 2,0v3.5" />
++</vector>
+diff --git a/res/drawable/n9_service_nctalk.xml b/res/drawable/n9_service_nctalk.xml
+new file mode 100644
+index 0000000..a42a2eb
+--- /dev/null
++++ b/res/drawable/n9_service_nctalk.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Nextcloud Talk: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF0082C9" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M11,5.8a5.2,5.2 0 1,1 -4.3,8.1l-1.2,2.4l2.7,-0.6" />
++</vector>
+diff --git a/res/drawable/n9_service_signal.xml b/res/drawable/n9_service_signal.xml
+new file mode 100644
+index 0000000..e48598d
+--- /dev/null
++++ b/res/drawable/n9_service_signal.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Signal: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF3A76F0" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M11,5.5a5.5,5.5 0 1,1 -4.6,8.5l-0.9,2.5l2.6,-0.8" />
++</vector>
+diff --git a/res/drawable/n9_service_sip.xml b/res/drawable/n9_service_sip.xml
+new file mode 100644
+index 0000000..469e14f
+--- /dev/null
++++ b/res/drawable/n9_service_sip.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- SIP calls and messages: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF7B4FBF" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M7.2,5.5l2.2,2.8l-1.3,1.5q1.2,2.6 3.9,3.9l1.5,-1.3l2.8,2.2l-1.4,1.9q-6.8,-0.6 -9.6,-9.6z" />
++</vector>
+diff --git a/res/drawable/n9_service_telegram.xml b/res/drawable/n9_service_telegram.xml
+new file mode 100644
+index 0000000..7b7ef72
+--- /dev/null
++++ b/res/drawable/n9_service_telegram.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Telegram: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FF2AABEE" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M4.5,10.8L16.8,6L14.8,16L11,13.2L9.2,15L9.3,12.2L14.6,7.6L8,11.6Z" />
++</vector>
+diff --git a/res/drawable/n9_service_xmpp.xml b/res/drawable/n9_service_xmpp.xml
+new file mode 100644
+index 0000000..37c9c10
+--- /dev/null
++++ b/res/drawable/n9_service_xmpp.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- XMPP: the SMS squircle (n9_service_sms) in its own colour, so the composer shows where a conversation goes. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
++    <path android:fillColor="#FFE96D1F" android:pathData="M11,0C19.2,0 22,2.8 22,11C22,19.2 19.2,22 11,22C2.8,22 0,19.2 0,11C0,2.8 2.8,0 11,0Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M5.5,6.5h11v7h-6.5l-3,2.5v-2.5h-1.5z" />
++</vector>
+diff --git a/res/layout/etesian_chat_activity.xml b/res/layout/etesian_chat_activity.xml
+new file mode 100644
+index 0000000..f1e714a
+--- /dev/null
++++ b/res/layout/etesian_chat_activity.xml
+@@ -0,0 +1,95 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: a conversation from another network (CompanionChat), on the N9 conversation background with the N9 composer. -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:orientation="vertical"
++    android:background="@drawable/n9_conversation_background">
++
++    <ListView
++        android:id="@+id/chat_messages"
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:divider="@null"
++        android:dividerHeight="0dp"
++        android:paddingTop="8dp"
++        android:paddingBottom="8dp"
++        android:clipToPadding="false"
++        android:stackFromBottom="true"
++        android:transcriptMode="normal"
++        android:listSelector="@android:color/transparent" />
++
++    <!-- N9 look, as in compose_message_view: the service icon and the text field. -->
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="@drawable/n9_compose_strip"
++        android:paddingTop="4dp"
++        android:paddingBottom="4dp"
++        android:orientation="horizontal"
++        android:baselineAligned="false">
++
++        <ImageView
++            android:id="@+id/n9_service_icon"
++            android:layout_width="22dp"
++            android:layout_height="22dp"
++            android:layout_gravity="center_vertical"
++            android:layout_marginStart="12dp"
++            android:src="@drawable/n9_service_chat"
++            android:importantForAccessibility="no" />
++
++        <com.android.messaging.ui.PlainTextEditText
++            android:id="@+id/compose_message_text"
++            style="@style/ConversationComposeSendText"
++            android:layout_height="wrap_content"
++            android:layout_width="0dp"
++            android:layout_weight="1"
++            android:layout_gravity="center"
++            android:background="@drawable/msg_bubble_input_rounded"
++            android:hint="@string/n9_compose_hint"
++            android:inputType="textShortMessage|textAutoCorrect|textCapSentences|textMultiLine"
++            android:imeOptions="actionSend|flagNoEnterAction|flagNoExtractUi"
++            android:privateImeOptions="etesian.strip=emoticon" />
++    </LinearLayout>
++
++    <!-- N9 look: the strip on top of the keyboard, emoticon on the left and Send on the right (as in compose_message_view). -->
++    <LinearLayout
++        android:id="@+id/n9_ime_strip"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:minHeight="52dp"
++        android:background="#FFFFFFFF"
++        android:paddingStart="8dp"
++        android:paddingEnd="8dp"
++        android:gravity="center_vertical"
++        android:orientation="horizontal"
++        android:visibility="gone">
++
++        <ImageView
++            android:id="@+id/n9_emoticon"
++            android:layout_width="40dp"
++            android:layout_height="40dp"
++            android:scaleType="center"
++            android:src="@drawable/n9_emoticon"
++            android:background="?android:attr/selectableItemBackgroundBorderless"
++            android:clickable="true"
++            android:contentDescription="@string/n9_emoticon" />
++
++        <View
++            android:layout_width="0dp"
++            android:layout_height="1dp"
++            android:layout_weight="1" />
++
++        <ImageButton
++            android:id="@+id/send_message_button"
++            android:layout_width="64dp"
++            android:layout_height="36dp"
++            android:background="@drawable/send_arrow_background"
++            android:contentDescription="@string/sendButtonContentDescription" />
++    </LinearLayout>
++</LinearLayout>
+diff --git a/res/layout/etesian_chat_message.xml b/res/layout/etesian_chat_message.xml
+new file mode 100644
+index 0000000..aaf1fdf
+--- /dev/null
++++ b/res/layout/etesian_chat_message.xml
+@@ -0,0 +1,65 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: one message of a chat (CompanionChat), in the N9 bubbles of conversation_message_view. -->
++<!-- The sender's picture sits on the outer side of a received bubble, top-aligned, as in Messaging's own conversations. -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="horizontal"
++    android:paddingStart="@dimen/message_padding_default"
++    android:paddingEnd="@dimen/message_padding_default"
++    android:paddingTop="@dimen/message_padding_same_author"
++    android:paddingBottom="@dimen/message_padding_same_author">
++
++    <com.android.messaging.ui.ContactIconView
++        android:id="@+id/chat_icon_start"
++        android:layout_width="@dimen/conversation_message_contact_icon_size"
++        android:layout_height="@dimen/conversation_message_contact_icon_size"
++        android:layout_marginEnd="8dp"
++        app:contactIconSize="normal"
++        android:importantForAccessibility="no"
++        android:visibility="gone" />
++
++    <LinearLayout
++        android:id="@+id/chat_bubble"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:orientation="vertical"
++        android:paddingTop="@dimen/message_text_top_padding"
++        android:paddingBottom="@dimen/message_text_bottom_padding">
++
++        <TextView
++            android:id="@+id/chat_sender"
++            style="@style/ConversationMessageTitle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:visibility="gone" />
++
++        <TextView
++            android:id="@+id/message_text"
++            style="@style/ConversationMessage"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:autoLink="web"
++            android:textIsSelectable="false" />
++
++        <TextView
++            android:id="@+id/message_status"
++            style="@style/ConversationMessageStatus"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content" />
++    </LinearLayout>
++
++    <com.android.messaging.ui.ContactIconView
++        android:id="@+id/chat_icon_end"
++        android:layout_width="@dimen/conversation_message_contact_icon_size"
++        android:layout_height="@dimen/conversation_message_contact_icon_size"
++        android:layout_marginStart="8dp"
++        app:contactIconSize="normal"
++        android:importantForAccessibility="no"
++        android:visibility="gone" />
++</LinearLayout>
+diff --git a/res/layout/etesian_chat_title.xml b/res/layout/etesian_chat_title.xml
+new file mode 100644
+index 0000000..6adf8bf
+--- /dev/null
++++ b/res/layout/etesian_chat_title.xml
+@@ -0,0 +1,32 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: action_bar_conversation_name for a chat, with Cloud Companion's squircle at the top right, level with the name:
++     the conversation comes through Cloud Companion, not straight from its service. -->
++<RelativeLayout
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/conversation_title_container"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_gravity="fill_horizontal" >
++
++    <ImageView
++        android:id="@+id/chat_via_cloud_companion"
++        android:layout_width="28dp"
++        android:layout_height="28dp"
++        android:layout_alignParentEnd="true"
++        android:layout_centerVertical="true"
++        android:layout_marginEnd="16dp"
++        android:src="@drawable/n9_cloud_companion"
++        android:contentDescription="@string/etesian_via_cloud_companion" />
++
++    <TextView
++        android:id="@+id/conversation_title"
++        style="@style/ConversationActionBarTitleTextStyle"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_centerVertical="true"
++        android:layout_toStartOf="@id/chat_via_cloud_companion" />
++</RelativeLayout>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 4b29d69..f83d180 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -762,4 +762,6 @@
+     <string name="n9_add_chat_account">Add chat account</string>
+     <string name="n9_emoticon">Emoticon</string>
+     <string name="n9_send">Send</string>
++    <!-- Etesian: the squircle on a conversation that comes through Cloud Companion -->
++    <string name="etesian_via_cloud_companion">Through Cloud Companion</string>
+ </resources>
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+new file mode 100644
+index 0000000..3272eb5
+--- /dev/null
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -0,0 +1,207 @@
++/*
++ * Etesian: a conversation from another network (CompanionChat), looking like Messaging's own N9 conversations: received
++ * messages cyan on the right and what you sent white on the left (in a room, received on the left under the sender's name),
++ * "dd/mm/yy | h:mm" in the bubble, and the N9 composer with Send above the keyboard.
++ */
++package com.android.messaging.etesian
++
++import android.content.Context
++import android.content.Intent
++import android.os.Bundle
++import android.text.Editable
++import android.text.TextWatcher
++import android.text.format.DateFormat
++import android.view.Gravity
++import android.view.KeyEvent
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.view.WindowInsets
++import android.view.inputmethod.EditorInfo
++import android.widget.BaseAdapter
++import android.widget.ImageButton
++import android.widget.LinearLayout
++import android.widget.ListView
++import android.widget.TextView
++import androidx.appcompat.app.ActionBar
++import com.android.messaging.R
++import com.android.messaging.ui.BugleActionBarActivity
++import com.android.messaging.ui.ContactIconView
++import com.android.messaging.util.AvatarUriUtil
++import com.android.messaging.ui.PlainTextEditText
++import com.android.messaging.ui.conversation.ComposeMessageView
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++class ChatActivity : BugleActionBarActivity() {
++    companion object {
++        private const val CONN = "conn"
++        private const val PEER = "peer"
++        fun intent(ctx: Context, conn: String, peer: String): Intent = Intent(ctx, ChatActivity::class.java)
++            .putExtra(CONN, conn).putExtra(PEER, peer)
++            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
++    }
++
++    private lateinit var conn: String
++    private lateinit var peer: String
++    private lateinit var text: PlainTextEditText
++    private lateinit var strip: View
++    private lateinit var send: ImageButton
++    private val adapter = Messages()
++    private val reload = Runnable { load() }
++    private var stripHosted = false // the Etesian keyboard shows the strip itself, one line above its keys
++
++    override fun followsEtesianBackground() = true
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        conn = intent.getStringExtra(CONN) ?: return finish()
++        peer = intent.getStringExtra(PEER) ?: return finish()
++        CompanionChat.init(this)
++        setContentView(R.layout.etesian_chat_activity)
++        findViewById<ListView>(R.id.chat_messages).adapter = adapter
++        text = findViewById(R.id.compose_message_text)
++        strip = findViewById(R.id.n9_ime_strip)
++        send = findViewById(R.id.send_message_button)
++        // the composer shows where this conversation goes: its network's squircle (the SMS one is for texts)
++        findViewById<android.widget.ImageView>(R.id.n9_service_icon).apply {
++            setImageResource(CompanionChat.serviceIcon(conn))
++            contentDescription = CompanionChat.service(conn); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
++        }
++        send.setImageDrawable(ComposeMessageView.N9SendLabel(getString(R.string.n9_send), resources.displayMetrics.scaledDensity))
++        send.setOnClickListener { sendNow() }
++        findViewById<View>(R.id.n9_emoticon).setOnClickListener { emoticon() }
++        text.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { sendNow(); true } else false }
++        text.setPrivateImeCommandListener { action, _ ->
++            when (action) {
++                "etesian.strip_hosted" -> { stripHosted = true; updateStrip(); true }
++                "etesian.strip_released" -> { stripHosted = false; updateStrip(); true }
++                "etesian.emoticon" -> { emoticon(); true }
++                else -> false
++            }
++        }
++        text.addTextChangedListener(object : TextWatcher {
++            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
++            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
++            override fun afterTextChanged(s: Editable?) { send.isEnabled = !s.isNullOrBlank() }
++        })
++        send.isEnabled = false
++        window.decorView.viewTreeObserver.addOnGlobalLayoutListener { updateStrip() }
++    }
++
++    override fun onResume() {
++        super.onResume()
++        CompanionChat.open = CompanionChat.id(conn, peer)
++        CompanionChat.listen(reload)
++        load()
++        CompanionChat.read(conn, peer)
++        CompanionChat.fetch(conn, peer)
++    }
++
++    override fun onPause() {
++        CompanionChat.unlisten(reload)
++        if (CompanionChat.open == CompanionChat.id(conn, peer)) CompanionChat.open = null
++        super.onPause()
++    }
++
++    override fun updateActionBar(actionBar: ActionBar) {
++        super.updateActionBar(actionBar)
++        actionBar.displayOptions = ActionBar.DISPLAY_SHOW_CUSTOM
++        actionBar.setDisplayHomeAsUpEnabled(true)
++        var v = actionBar.customView
++        if (v == null || v.id != R.id.conversation_title_container) {
++            v = LayoutInflater.from(this).inflate(R.layout.etesian_chat_title, null)
++            v.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
++            actionBar.customView = v
++        }
++        val name = name()
++        v!!.findViewById<TextView>(R.id.conversation_title).text = name
++        title = name
++    }
++
++    private fun name() = CompanionChat.conv(conn, peer)?.name ?: peer
++
++    private fun load() {
++        adapter.set(CompanionChat.messages(conn, peer))
++        invalidateActionBar()
++        if (CompanionChat.open == CompanionChat.id(conn, peer) && (CompanionChat.conv(conn, peer)?.unread ?: 0) > 0) CompanionChat.read(conn, peer)
++    }
++
++    private fun sendNow() {
++        val body = text.text?.toString()?.trim().orEmpty()
++        if (body.isEmpty()) return
++        text.setText("")
++        CompanionChat.send(conn, peer, body)
++    }
++
++    private fun emoticon() { text.text?.insert(maxOf(0, text.selectionStart), ":)") }
++
++    /** As the SMS composer: the strip shows while the on-screen keyboard is up, unless the keyboard hosts it. */
++    private fun updateStrip() {
++        val ime = window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
++        val want = if (ime && !stripHosted) View.VISIBLE else View.GONE
++        if (strip.visibility != want) strip.visibility = want
++    }
++
++    private fun stamp(sec: Long): String {
++        val t = if (DateFormat.is24HourFormat(this)) "H:mm" else "h:mm a"
++        val d = Date(sec * 1000)
++        return DateFormat.format("dd/MM/yy", d).toString() + " | " + SimpleDateFormat(t, Locale.getDefault()).format(d)
++    }
++
++    private inner class Messages : BaseAdapter() {
++        private var list: List<CompanionChat.Msg> = emptyList()
++        fun set(l: List<CompanionChat.Msg>) { list = l; notifyDataSetChanged() }
++        override fun getCount() = list.size
++        override fun getItem(p: Int) = list[p]
++        override fun getItemId(p: Int) = list[p].seq
++        override fun hasStableIds() = true
++
++        override fun getView(p: Int, convert: View?, parent: ViewGroup): View {
++            val v = convert ?: LayoutInflater.from(parent.context).inflate(R.layout.etesian_chat_message, parent, false)
++            val m = list[p]
++            val incoming = m.dir == "in"
++            val room = peer.startsWith("#") // an IRC channel: several people, so received on the left under their names
++            val onLeft = if (room) incoming else !incoming
++            val bubble = v.findViewById<LinearLayout>(R.id.chat_bubble)
++            val arrow = resources.getDimensionPixelSize(R.dimen.message_bubble_arrow_width)
++            val side = resources.getDimensionPixelSize(R.dimen.message_text_left_right_padding)
++            bubble.setBackgroundResource(when {
++                incoming && onLeft -> R.drawable.n9_bubble_incoming_left
++                incoming -> R.drawable.n9_bubble_incoming
++                onLeft -> R.drawable.n9_bubble_outgoing
++                else -> R.drawable.n9_bubble_outgoing_right
++            })
++            bubble.setPaddingRelative(side + if (onLeft) arrow else 0, bubble.paddingTop, side + if (onLeft) 0 else arrow, bubble.paddingBottom)
++            (v as LinearLayout).gravity = if (onLeft) Gravity.START else Gravity.END
++            // the sender's picture beside what they wrote (the letter tile of the list, or their own in a room)
++            val who = if (room) m.name.ifEmpty { peer } else name()
++            val start = v.findViewById<ContactIconView>(R.id.chat_icon_start)
++            val end = v.findViewById<ContactIconView>(R.id.chat_icon_end)
++            val icon = if (!incoming) null else if (onLeft) start else end
++            listOf(start, end).forEach { it.visibility = if (it === icon) View.VISIBLE else View.GONE }
++            icon?.setImageResourceUri(AvatarUriUtil.createAvatarUri(null, who, CompanionChat.id(conn, if (room) who else peer), null))
++            val sender = v.findViewById<TextView>(R.id.chat_sender)
++            sender.visibility = if (room && incoming && m.name.isNotEmpty()) View.VISIBLE else View.GONE
++            sender.text = m.name
++            val body = v.findViewById<TextView>(R.id.message_text)
++            body.text = m.body
++            body.setTextColor(getColor(if (incoming) R.color.message_text_color_incoming else R.color.message_text_color_outgoing))
++            val status = v.findViewById<TextView>(R.id.message_status)
++            when (m.state) {
++                "pending", "sent" -> { status.setText(R.string.message_status_sending); status.setTextColor(getColor(R.color.timestamp_text_outgoing)) }
++                "failed" -> {
++                    status.setText(R.string.message_status_send_failed); status.setTextColor(getColor(R.color.timestamp_text_failed))
++                    v.setOnClickListener { CompanionChat.retry(m.seq) }
++                }
++                else -> {
++                    status.text = stamp(m.ts)
++                    status.setTextColor(getColor(if (incoming) R.color.timestamp_text_incoming else R.color.timestamp_text_outgoing))
++                }
++            }
++            if (m.state != "failed") v.setOnClickListener(null)
++            return v
++        }
++    }
++}
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+new file mode 100644
+index 0000000..c29bead
+--- /dev/null
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -0,0 +1,394 @@
++/*
++ * Etesian: conversations from Cloud Companion's other networks (Matrix, XMPP, Signal, Telegram, IRC, Nextcloud Talk) in
++ * Messaging, beside the texts, as the N9's Messaging held every account (2026-11-26). Only with "Messages from other networks"
++ * (sync chat) switched on in the Cloud Companion account settings, and only through the Companion app's bridge.
++ *  - The conversations and their messages are kept here (etesian_chat.db), so they show offline; a text written offline
++ *    waits and goes when the phone is back online.
++ *  - In the conversation list they are rows like any other, "16:03 | Signal" under the text, newest first with the texts.
++ *  - Read here is read on Cloud Companion (and so on every device); read elsewhere is read here.
++ * The server keeps the history (chat frames, docs/nodes.md in cloud-companion); this is its copy.
++ */
++package com.android.messaging.etesian
++
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.ContentValues
++import android.content.Context
++import android.content.Intent
++import android.database.Cursor
++import android.database.CursorWrapper
++import android.database.MatrixCursor
++import android.database.MergeCursor
++import android.database.sqlite.SQLiteDatabase
++import android.database.sqlite.SQLiteOpenHelper
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import androidx.core.app.NotificationCompat
++import com.android.messaging.R
++import com.android.messaging.datamodel.MessagingContentProvider
++import com.android.messaging.datamodel.data.ConversationListItemData
++import com.android.messaging.datamodel.data.MessageData
++import com.android.messaging.util.AvatarUriUtil
++import com.android.messaging.util.NotificationsUtil
++import com.bompotis.etesian.companion.client.Companion
++import com.bompotis.etesian.companion.client.Frame
++import java.util.concurrent.CopyOnWriteArraySet
++
++object CompanionChat {
++    private const val TAG = "EtesianCompanionChat"
++    private const val PREFS = "etesian_companion_chat"
++    /** Conversation ids in the list: this prefix, the connection, a tab, the peer. */
++    const val PREFIX = "etesian-chat:"
++
++    class Conv(val conn: String, val peer: String, val name: String, val label: String, val last: String, val lastDir: String,
++               val ts: Long, val seq: Long, val unread: Int) {
++        val id get() = id(conn, peer)
++        /** The network alone ("IRC", "Signal"), for "16:03 | IRC". */
++        val service get() = service(conn)
++    }
++
++    /** One message; [seq] < 0 is one written here and not yet taken by Cloud Companion ([state] pending or failed). */
++    class Msg(val seq: Long, val dir: String, val body: String, val ts: Long, val name: String, val state: String)
++
++    private var app: Context? = null
++    private var cc: Companion? = null
++    private var h: Handler? = null
++    private val main = Handler(Looper.getMainLooper())
++    private val listeners = CopyOnWriteArraySet<Runnable>()
++    private val sending = HashSet<Long>()
++    @Volatile private var listing = false
++    @Volatile private var listAgain = false
++    /** The conversation on screen: its messages are read as they come and are not notified. */
++    @Volatile var open: String? = null
++
++    fun id(conn: String, peer: String) = "$PREFIX$conn\t$peer"
++    fun isChat(id: String?) = id != null && id.startsWith(PREFIX)
++    fun connOf(id: String) = id.removePrefix(PREFIX).substringBefore('\t')
++    fun peerOf(id: String) = id.removePrefix(PREFIX).substringAfter('\t')
++
++    fun service(conn: String) = when (conn.substringBefore(':')) {
++        "irc" -> "IRC"; "xmpp" -> "XMPP"; "matrix" -> "Matrix"; "signal" -> "Signal"; "telegram" -> "Telegram"
++        "nctalk" -> "Nextcloud Talk"; "sip" -> "SIP"
++        else -> conn.substringBefore(':').replaceFirstChar { it.uppercase() }
++    }
++
++    /** The network's squircle beside the composer (n9_service_*), as the green one is for texts. */
++    fun serviceIcon(conn: String) = when (conn.substringBefore(':')) {
++        "irc" -> R.drawable.n9_service_irc; "xmpp" -> R.drawable.n9_service_xmpp; "matrix" -> R.drawable.n9_service_matrix
++        "signal" -> R.drawable.n9_service_signal; "telegram" -> R.drawable.n9_service_telegram; "nctalk" -> R.drawable.n9_service_nctalk
++        "sip" -> R.drawable.n9_service_sip
++        else -> R.drawable.n9_service_chat
++    }
++
++    // ---- the bridge (from CompanionService, on its worker thread) ----
++
++    fun attach(ctx: Context, c: Companion, handler: Handler) {
++        app = ctx.applicationContext; cc = c; h = handler
++        c.subscribe("chat") { _, kind, data -> handler.post { event(kind, data) } }
++    }
++
++    fun detach() {
++        cc = null
++        prefs()?.edit()?.putBoolean("on", false)?.apply() // signed out (or Companion gone): the list holds texts only
++        changed()
++    }
++
++    /** Online or offline, and what is allowed now; called on the worker thread. */
++    fun state(up: Boolean) {
++        val c = cc ?: return
++        val p = prefs() ?: return
++        val dev = c.device
++        if (dev != null && p.getString("dev", null) != dev) { // paired anew: this is another account's history
++            db().writableDatabase.run { delete("conv", null, null); delete("msg", null, null) }
++            p.edit().clear().putString("dev", dev).apply()
++        }
++        val on = c.allowed.contains("chat")
++        if (p.getBoolean("on", false) != on) { p.edit().putBoolean("on", on).apply(); changed() }
++        Log.w(TAG, "state: up=$up on=$on")
++        if (up && on) { refresh(); flush() }
++    }
++
++    private fun event(kind: String, data: Map<String, Any?>) {
++        val conn = data["conn"] as? String ?: return
++        val peer = data["peer"] as? String ?: return
++        Log.w(TAG, "event $kind")
++        refresh()
++        if (kind == "new" && open == id(conn, peer)) fetch(conn, peer)
++        if (kind == "read") cancelNotification(conn, peer)
++    }
++
++    private fun online() = cc?.let { it.connected && it.allowed.contains("chat") } == true
++
++    /** The conversation list from Cloud Companion replaces the one kept here; new messages in are notified. */
++    private fun refresh() {
++        val c = cc ?: return
++        if (!online()) return
++        if (listing) { listAgain = true; return }
++        listing = true
++        c.request(mapOf("t" to "chat", "op" to "list"), "chatres") { f, err ->
++            h?.post {
++                listing = false
++                if (f == null || f.str("err").isNotEmpty()) { Log.w(TAG, "list: ${err ?: f?.str("err")}"); return@post }
++                val before = convs().associateBy { it.id }
++                val now = f.frames("convs").map {
++                    Conv(it.str("conn"), it.str("peer"), it.str("name").ifEmpty { it.str("peer") }, it.str("label"), it.str("last"),
++                        it.str("last_dir"), it.long("ts"), it.long("seq"), it.int("unread"))
++                }
++                val w = db().writableDatabase
++                w.beginTransaction()
++                try {
++                    w.delete("conv", null, null)
++                    now.forEach { cv ->
++                        w.insert("conv", null, ContentValues().apply {
++                            put("conn", cv.conn); put("peer", cv.peer); put("name", cv.name); put("label", cv.label); put("last", cv.last)
++                            put("last_dir", cv.lastDir); put("ts", cv.ts); put("seq", cv.seq); put("unread", cv.unread)
++                        })
++                    }
++                    w.setTransactionSuccessful()
++                } finally { w.endTransaction() }
++                Log.w(TAG, "list: ${now.size} conversations")
++                now.forEach { cv ->
++                    val was = before[cv.id]
++                    if (cv.unread > 0 && prefs()?.contains("read.${cv.id}") == true) w.update("conv", ContentValues().apply { put("unread", 0) },
++                        "conn=? AND peer=?", arrayOf(cv.conn, cv.peer))                       // read here offline: not unread again
++                    else if (cv.id == open && cv.unread > 0) read(cv.conn, cv.peer)
++                    else if (cv.lastDir == "in" && cv.unread > 0 && (was == null || was.seq < cv.seq)) notify(cv)
++                    else if (cv.unread == 0) cancelNotification(cv.conn, cv.peer)
++                }
++                changed()
++                if (listAgain) { listAgain = false; refresh() }
++            }
++        }
++    }
++
++    /** Messages of one conversation newer than the newest kept here. */
++    fun fetch(conn: String, peer: String) {
++        val c = cc ?: return
++        if (!online()) return
++        val after = db().readableDatabase.rawQuery("SELECT IFNULL(MAX(seq),0) FROM msg WHERE conn=? AND peer=? AND seq>0", arrayOf(conn, peer))
++            .use { if (it.moveToFirst()) it.getLong(0) else 0 }
++        c.request(mapOf("t" to "chat", "op" to "thread", "conn" to conn, "peer" to peer, "after" to after, "limit" to 500), "chatres") { f, err ->
++            h?.post {
++                if (f == null || f.str("err").isNotEmpty()) { Log.w(TAG, "thread: ${err ?: f?.str("err")}"); return@post }
++                val got = f.frames("messages")
++                val w = db().writableDatabase
++                w.beginTransaction()
++                try {
++                    got.forEach { m ->
++                        w.insertWithOnConflict("msg", null, ContentValues().apply {
++                            put("seq", m.long("seq")); put("conn", conn); put("peer", peer); put("dir", m.str("dir")); put("body", m.str("body"))
++                            put("ts", m.long("ts")); put("name", m.str("name")); put("state", "")
++                        }, SQLiteDatabase.CONFLICT_REPLACE)
++                        // what was written here comes back from Cloud Companion as its own message: the waiting copy goes
++                        if (m.str("dir") == "out") w.delete("msg", "conn=? AND peer=? AND seq<0 AND state='sent' AND body=?", arrayOf(conn, peer, m.str("body")))
++                    }
++                    w.setTransactionSuccessful()
++                } finally { w.endTransaction() }
++                changed()
++                if (got.size == 500) fetch(conn, peer)
++            }
++        }
++    }
++
++    /** Writes [body] to the conversation: kept here at once, sent when online. Any thread. */
++    fun send(conn: String, peer: String, body: String) = post {
++        Log.w(TAG, "send: kept, online=${online()}")
++        db().writableDatabase.insert("msg", null, ContentValues().apply {
++            put("seq", -System.currentTimeMillis()); put("conn", conn); put("peer", peer); put("dir", "out"); put("body", body)
++            put("ts", System.currentTimeMillis() / 1000); put("name", ""); put("state", "pending")
++        })
++        changed()
++        flush()
++    }
++
++    /** Sends what waits: conversations read while offline, then messages, oldest first. */
++    private fun flush() {
++        val c = cc ?: return
++        if (!online()) return
++        prefs()?.all?.keys?.filter { it.startsWith("read.") }?.forEach { k ->
++            val id = k.removePrefix("read.")
++            c.request(mapOf("t" to "chat", "op" to "read", "conn" to connOf(id), "peer" to peerOf(id)), "chatres") { f, _ ->
++                if (f != null && f.str("err").isEmpty()) h?.post { prefs()?.edit()?.remove(k)?.apply(); refresh() }
++            }
++        }
++        db().readableDatabase.query("msg", arrayOf("seq", "conn", "peer", "body"), "state='pending'", null, null, null, "seq DESC").use { q ->
++            while (q.moveToNext()) {
++                val seq = q.getLong(0); val conn = q.getString(1); val peer = q.getString(2); val body = q.getString(3)
++                if (!sending.add(seq)) continue
++                c.request(mapOf("t" to "chat", "op" to "send", "conn" to conn, "peer" to peer, "body" to body), "chatres") { f, err ->
++                    h?.post {
++                        sending.remove(seq)
++                        when {
++                            f == null -> Log.w(TAG, "send: $err (kept for later)")      // offline: tried again when online
++                            f.str("err").isNotEmpty() -> mark(seq, "failed").also { Log.w(TAG, "send: ${f.str("err")}") }
++                            else -> { Log.w(TAG, "send: taken"); mark(seq, "sent"); fetch(conn, peer) }           // replaced by Cloud Companion's copy
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    /** A failed message, sent again. */
++    fun retry(seq: Long) = post { mark(seq, "pending"); flush() }
++
++    private fun mark(seq: Long, state: String) {
++        db().writableDatabase.update("msg", ContentValues().apply { put("state", state) }, "seq=?", arrayOf(seq.toString()))
++        changed()
++    }
++
++    /** The conversation is read here: read on Cloud Companion (later, if offline). Any thread. */
++    fun read(conn: String, peer: String) = post {
++        val w = db().writableDatabase
++        val n = w.update("conv", ContentValues().apply { put("unread", 0) }, "conn=? AND peer=? AND unread>0", arrayOf(conn, peer))
++        cancelNotification(conn, peer)
++        if (n > 0) changed()
++        val c = cc ?: return@post
++        if (!online()) { prefs()?.edit()?.putBoolean("read.${id(conn, peer)}", true)?.apply(); return@post }
++        c.request(mapOf("t" to "chat", "op" to "read", "conn" to conn, "peer" to peer), "chatres") { f, err ->
++            if (f == null || f.str("err").isNotEmpty()) Log.w(TAG, "read: ${err ?: f?.str("err")}")
++        }
++    }
++
++    private fun post(r: () -> Unit) { h?.post(r) ?: r() }
++
++    // ---- what the screens read ----
++
++    /** Whether chats show: the switch is on (as last heard from Companion). */
++    fun shown(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", false)
++
++    fun convs(): List<Conv> = db().readableDatabase.query("conv", null, null, null, null, null, "ts DESC").use { q ->
++        val out = ArrayList<Conv>()
++        while (q.moveToNext()) out += Conv(q.str("conn"), q.str("peer"), q.str("name"), q.str("label"), q.str("last"), q.str("last_dir"),
++            q.getLong(q.getColumnIndexOrThrow("ts")), q.getLong(q.getColumnIndexOrThrow("seq")), q.getInt(q.getColumnIndexOrThrow("unread")))
++        out
++    }
++
++    fun conv(conn: String, peer: String) = convs().firstOrNull { it.conn == conn && it.peer == peer }
++
++    /** The messages of a conversation, oldest first; those written here and not yet taken last. */
++    fun messages(conn: String, peer: String): List<Msg> =
++        db().readableDatabase.query("msg", null, "conn=? AND peer=?", arrayOf(conn, peer), null, null,
++            "CASE WHEN seq<0 THEN 1 ELSE 0 END, CASE WHEN seq<0 THEN -seq ELSE seq END").use { q ->
++            val out = ArrayList<Msg>()
++            while (q.moveToNext()) out += Msg(q.getLong(q.getColumnIndexOrThrow("seq")), q.str("dir"), q.str("body"),
++                q.getLong(q.getColumnIndexOrThrow("ts")), q.str("name"), q.str("state"))
++            out
++        }
++
++    /** Called (on the main thread) whenever conversations or messages change. */
++    fun listen(r: Runnable) { listeners += r }
++    fun unlisten(r: Runnable) { listeners -= r }
++
++    private fun changed() {
++        runCatching { MessagingContentProvider.notifyConversationListChanged() }
++        main.post { listeners.forEach { it.run() } }
++    }
++
++    /**
++     * The conversation list with the chats in it, newest first as Messaging sorts it. [base] stays the cursor underneath
++     * (its loader still watches it); the chat rows are read now.
++     */
++    fun merge(ctx: Context, base: Cursor?): Cursor? {
++        if (base == null || !shown(ctx)) return base
++        init(ctx)
++        val list = convs()
++        if (list.isEmpty()) return base
++        val cols = ConversationListItemData.PROJECTION
++        val rows = MatrixCursor(cols, list.size)
++        list.forEach { cv ->
++            rows.addRow(cols.map { col ->
++                when (col) {
++                    cols[0] -> cv.id
++                    cols[1] -> cv.name
++                    cols[2] -> AvatarUriUtil.createAvatarUri(null, cv.name, cv.id, null)?.toString()
++                    cols[3] -> cv.last
++                    cols[4] -> cv.ts * 1000
++                    cols[5] -> if (cv.unread > 0) 0 else 1
++                    cols[11] -> 1
++                    cols[14] -> if (cv.lastDir == "out") MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE
++                    else -> null
++                }
++            }.toTypedArray())
++        }
++        return Sorted(MergeCursor(arrayOf(base, rows)), cols.indexOf(cols[4]))
++    }
++
++    /** A cursor read in another order: newest first by [col]. */
++    private class Sorted(c: Cursor, col: Int) : CursorWrapper(c) {
++        private val order: IntArray
++        private var pos = -1
++        init {
++            val ts = LongArray(c.count) { i -> c.moveToPosition(i); c.getLong(col) }
++            order = (0 until c.count).sortedByDescending { ts[it] }.toIntArray()
++        }
++        override fun getCount() = order.size
++        override fun getPosition() = pos
++        override fun moveToPosition(p: Int): Boolean {
++            pos = p.coerceIn(-1, order.size)
++            return if (p < 0 || p >= order.size) false else super.moveToPosition(order[p])
++        }
++        /** The list asks the id as a number (stable item ids): a chat's is a negative hash of its text id, never Messaging's. */
++        override fun getLong(c: Int): Long {
++            if (c == 0) { val v = getString(0); if (isChat(v)) return -1L - (v.hashCode().toLong() and 0x7fffffffL) }
++            return super.getLong(c)
++        }
++        override fun move(o: Int) = moveToPosition(pos + o)
++        override fun moveToFirst() = moveToPosition(0)
++        override fun moveToLast() = moveToPosition(order.size - 1)
++        override fun moveToNext() = moveToPosition(pos + 1)
++        override fun moveToPrevious() = moveToPosition(pos - 1)
++        override fun isFirst() = pos == 0 && order.isNotEmpty()
++        override fun isLast() = pos == order.size - 1 && order.isNotEmpty()
++        override fun isBeforeFirst() = order.isEmpty() || pos == -1
++        override fun isAfterLast() = order.isEmpty() || pos == order.size
++    }
++
++    // ---- notifications ----
++
++    private fun notify(cv: Conv) {
++        val ctx = app ?: return
++        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
++        // the channel of Messaging's own message notifications: one sound and setting for every message
++        NotificationsUtil.createNotificationChannelGroup(ctx, NotificationsUtil.CONVERSATION_GROUP_NAME, R.string.notification_channel_messages_title)
++        NotificationsUtil.createNotificationChannel(ctx, NotificationsUtil.DEFAULT_CHANNEL_ID,
++            R.string.notification_channel_messages_title, NotificationManager.IMPORTANCE_HIGH, NotificationsUtil.CONVERSATION_GROUP_NAME)
++        val open = PendingIntent.getActivity(ctx, cv.id.hashCode(), ChatActivity.intent(ctx, cv.conn, cv.peer),
++            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
++        nm.notify(TAG, cv.id.hashCode(), NotificationCompat.Builder(ctx, NotificationsUtil.DEFAULT_CHANNEL_ID)
++            .setSmallIcon(R.drawable.ic_sms_light)
++            .setContentTitle(cv.name)
++            .setContentText(cv.last)
++            .setSubText(cv.service)
++            .setWhen(cv.ts * 1000)
++            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
++            .setContentIntent(open)
++            .setAutoCancel(true)
++            .build())
++    }
++
++    private fun cancelNotification(conn: String, peer: String) {
++        app?.getSystemService(NotificationManager::class.java)?.cancel(TAG, id(conn, peer).hashCode())
++    }
++
++    // ---- storage ----
++
++    private fun prefs() = app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++    /** For the screens, which may run before (or without) the bridge. */
++    fun init(ctx: Context) { if (app == null) app = ctx.applicationContext }
++
++    @Volatile private var helper: SQLiteOpenHelper? = null
++    private fun db(): SQLiteOpenHelper = helper ?: synchronized(this) {
++        helper ?: object : SQLiteOpenHelper(app!!, "etesian_chat.db", null, 1) {
++            override fun onCreate(d: SQLiteDatabase) {
++                d.execSQL("CREATE TABLE conv(conn TEXT, peer TEXT, name TEXT, label TEXT, last TEXT, last_dir TEXT, ts INTEGER, seq INTEGER, unread INTEGER, PRIMARY KEY(conn, peer))")
++                d.execSQL("CREATE TABLE msg(seq INTEGER PRIMARY KEY, conn TEXT, peer TEXT, dir TEXT, body TEXT, ts INTEGER, name TEXT, state TEXT)")
++                d.execSQL("CREATE INDEX msg_conv ON msg(conn, peer, seq)")
++            }
++            override fun onUpgrade(d: SQLiteDatabase, from: Int, to: Int) {}
++        }.also { helper = it }
++    }
++
++    private fun Cursor.str(col: String) = getString(getColumnIndexOrThrow(col)) ?: ""
++}
+diff --git a/src/com/android/messaging/etesian/CompanionSms.kt b/src/com/android/messaging/etesian/CompanionSms.kt
+index 6ab19da..12538cc 100644
+--- a/src/com/android/messaging/etesian/CompanionSms.kt
++++ b/src/com/android/messaging/etesian/CompanionSms.kt
+@@ -58,7 +58,8 @@ object CompanionSms {
+         worker = HandlerThread("companion-sms").also { it.start(); h = Handler(it.looper) }
+         val c = Companion(app)
+         cc = c
+-        c.onState = { up -> val dev = c.device; if (up) h.post { pairing(dev); restoreThenSync() } }
++        c.onState = { up -> val dev = c.device; h.post { if (up) { pairing(dev); restoreThenSync() }; CompanionChat.state(up) } }
++        CompanionChat.attach(app, c, h) // the other networks' conversations, through the same bridge
+         c.subscribe("sms") { _, kind, data -> h.post { event(kind, data) } }
+         // work for the command it serves: texts queued for this phone ("pending")
+         c.subscribe("sms.send") { _, kind, data -> h.post { event(kind, data) } }
+@@ -71,6 +72,7 @@ object CompanionSms {
+ 
+     fun stop() {
+         observer?.let { app.contentResolver.unregisterContentObserver(it) }; observer = null
++        CompanionChat.detach()
+         cc?.unbind(); cc = null
+         worker?.quitSafely(); worker = null
+     }
+diff --git a/src/com/android/messaging/ui/conversation/ComposeMessageView.java b/src/com/android/messaging/ui/conversation/ComposeMessageView.java
+index 1f349ad..29b8e30 100644
+--- a/src/com/android/messaging/ui/conversation/ComposeMessageView.java
++++ b/src/com/android/messaging/ui/conversation/ComposeMessageView.java
+@@ -1100,12 +1100,12 @@ public class ComposeMessageView extends LinearLayout
+     }
+ 
+     /** The word "Send" in white, drawn as the send button's image. */
+-    private static final class N9SendLabel extends android.graphics.drawable.Drawable {
++    public static final class N9SendLabel extends android.graphics.drawable.Drawable {
+         private final String mText;
+         private final android.graphics.Paint mPaint =
+                 new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+ 
+-        N9SendLabel(final String text, final float sp) {
++        public N9SendLabel(final String text, final float sp) {
+             mText = text;
+             mPaint.setColor(0xFFFFFFFF);
+             mPaint.setTextSize(15 * sp);
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+index d69a184..5e38d79 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -294,7 +294,9 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+             final Cursor cursor) {
+         mListBinding.ensureBound(data);
+         final boolean firstLoad = mUnfilteredCursor == null;
+-        mUnfilteredCursor = cursor;
++        // Etesian: conversations from Cloud Companion's other networks, among the texts (not archived, nor to forward to)
++        mUnfilteredCursor = mArchiveMode || mForwardMessageMode ? cursor
++                : com.android.messaging.etesian.CompanionChat.INSTANCE.merge(getActivity(), cursor);
+         applySearchFilter();
+         updateEmptyListUi(cursor == null || cursor.getCount() == 0);
+         if (mListState != null && cursor != null && firstLoad) {
+@@ -378,6 +380,16 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+     @Override
+     public void onConversationClicked(final ConversationListItemData conversationListItemData,
+             final boolean isLongClick, final ConversationListItemView conversationView) {
++        final String id = conversationListItemData.getConversationId();
++        if (com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(id)) {
++            // Etesian: a chat opens its own screen; it is not selected, archived or deleted from here
++            if (!isLongClick && !mHost.isSelectionMode()) {
++                startActivity(com.android.messaging.etesian.ChatActivity.Companion.intent(getActivity(),
++                        com.android.messaging.etesian.CompanionChat.INSTANCE.connOf(id),
++                        com.android.messaging.etesian.CompanionChat.INSTANCE.peerOf(id)));
++            }
++            return;
++        }
+         final ConversationListData listData = mListBinding.getData();
+         mHost.onConversationClick(listData, conversationListItemData, isLongClick,
+                 conversationView);
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+index 642eafc..5943e7a 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+@@ -436,6 +436,10 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+             final String formattedTimestamp = mData.getFormattedTimestamp();
+             if (mData.getIsSendRequested()) {
+                 mTimestampTextView.setText(R.string.message_status_sending);
++            } else if (com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId())) {
++                // N9: "16:03 | Signal" for a message from another network (a text has the time alone)
++                mTimestampTextView.setText(formattedTimestamp + " | " + com.android.messaging.etesian.CompanionChat.INSTANCE
++                        .service(com.android.messaging.etesian.CompanionChat.INSTANCE.connOf(mData.getConversationId())));
+             } else {
+                 mTimestampTextView.setText(formattedTimestamp);
+             }
+@@ -521,7 +525,9 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+     }
+ 
+     public boolean isSwipeAnimatable() {
+-        return mHostInterface.isSwipeAnimatable();
++        // Etesian: a chat is not archived by a swipe (it lives on Cloud Companion)
++        return mHostInterface.isSwipeAnimatable()
++                && !com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId());
+     }
+ 
+     public float getSwipeTranslationX() {

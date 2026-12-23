@@ -1,0 +1,10 @@
+# The upstream sources Etesian Messaging is built from, each at one commit. tools/fetch.sh fetches them into work/
+# and applies patches/<name>/*.patch in order. Nothing of upstream is stored in this repository.
+# name         commit                                    url                                                              [only this folder]
+messaging      47eb88d3219eea82905f844baa9240925329ab6f  https://github.com/LineageOS/android_packages_apps_Messaging
+chips          62e43ce168adf3938f77961e856ff8a218ff811c  https://android.googlesource.com/platform/frameworks/opt/chips
+photoviewer    96edd77748fdc5d9e113e464dbc78072ee977edc  https://android.googlesource.com/platform/frameworks/opt/photoviewer
+vcard          e33e498766f7860fb58fca9f2757123ec78c983e  https://android.googlesource.com/platform/frameworks/opt/vcard
+giflib         9fc55623d7fec25b699eab680041798de98f5c86  https://android.googlesource.com/platform/external/giflib
+# Etesian's Cloud Companion client library, from the ROM's vendor repository (no Maven package of it yet).
+companion      f86b6bb61ecb0ef7c2dd92970ca275f027749f89  https://github.com/Etesian-design/android_vendor_etesian          companion/client

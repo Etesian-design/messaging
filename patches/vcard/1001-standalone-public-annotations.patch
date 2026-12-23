@@ -1,0 +1,15 @@
+diff --git a/java/com/android/vcard/PhotoUtils.java b/java/com/android/vcard/PhotoUtils.java
+index 7e9008f..91cada1 100644
+--- a/java/com/android/vcard/PhotoUtils.java
++++ b/java/com/android/vcard/PhotoUtils.java
+@@ -15,8 +15,8 @@
+  */
+ package com.android.vcard;
+ 
+-import android.annotation.NonNull;
+-import android.annotation.Nullable;
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
+ import android.content.ContentResolver;
+ import android.content.res.AssetFileDescriptor;
+ import android.graphics.Bitmap;

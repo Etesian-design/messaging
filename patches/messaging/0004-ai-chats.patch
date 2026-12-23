@@ -1,0 +1,1094 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 5b773fc..8dec3f4 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -53,6 +53,11 @@
+     <queries>
+         <package android:name="com.bompotis.etesian.companion" />
+     </queries>
++    <!-- Etesian: chats with AI models, kept and run by Etesian Glance (etesian/AiChats) -->
++    <uses-permission android:name="com.bompotis.etesian.glance.permission.AI_CHATS" />
++    <queries>
++        <provider android:authorities="com.bompotis.etesian.glance.ai.chats" />
++    </queries>
+ 
+     <!--  Optional features -->
+     <uses-feature
+@@ -313,6 +318,22 @@
+         <!-- Action Services -->
+         <!-- Etesian: bound by the Companion app while the phone is paired with Cloud Companion (texts synced and sent
+              through this phone, as switched on in its account settings). -->
++        <!-- Etesian: a chat with an AI model, run by Etesian Glance (etesian/AiChats). Glance opens it from Ask and search:
++             only an app holding Glance's AI_CHATS permission (the ROM's own) may. -->
++        <activity
++            android:name=".etesian.AiChatActivity"
++            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
++            android:exported="true"
++            android:permission="com.bompotis.etesian.glance.permission.AI_CHATS"
++            android:parentActivityName="com.android.messaging.ui.conversationlist.ConversationListActivity"
++            android:screenOrientation="user"
++            android:theme="@style/BugleTheme.ConversationActivity"
++            android:windowSoftInputMode="stateHidden|adjustResize">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.AI_CHAT" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity>
+         <!-- Etesian: a conversation from another network, through Cloud Companion (etesian/CompanionChat). -->
+         <activity
+             android:name=".etesian.ChatActivity"
+diff --git a/res/drawable/etesian_ai_account_bubble.xml b/res/drawable/etesian_ai_account_bubble.xml
+new file mode 100644
+index 0000000..297b9e0
+--- /dev/null
++++ b/res/drawable/etesian_ai_account_bubble.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: the account bubble of an AI chat, beside the composer and in the title: the backend's name on N9 blue,
++     where another network's chat has its squircle (no icon: the backend's name says it). -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="@color/n9_blue" />
++    <corners android:radius="8dp" />
++</shape>
+diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
+new file mode 100644
+index 0000000..dd49e5f
+--- /dev/null
++++ b/res/layout/etesian_ai_chat_activity.xml
+@@ -0,0 +1,157 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: a chat with an AI model (AiChats), on the N9 conversation background with the N9 composer, as a chat from
++     another network: the backend's bubble where that one has its network's squircle. -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:orientation="vertical"
++    android:background="@drawable/n9_conversation_background">
++
++    <ListView
++        android:id="@+id/chat_messages"
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:divider="@null"
++        android:dividerHeight="0dp"
++        android:paddingTop="8dp"
++        android:paddingBottom="8dp"
++        android:clipToPadding="false"
++        android:stackFromBottom="true"
++        android:transcriptMode="normal"
++        android:listSelector="@android:color/transparent" />
++
++    <!-- what is happening (a tool running), or what the last answer left to say (an error, Stopped) -->
++    <TextView
++        android:id="@+id/ai_status"
++        style="@style/ConversationMessageStatus"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingStart="16dp"
++        android:paddingEnd="16dp"
++        android:paddingBottom="4dp"
++        android:visibility="gone" />
++
++    <!-- a tool that leaves the chat waits for the user's yes -->
++    <LinearLayout
++        android:id="@+id/ai_confirm"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical"
++        android:background="#FFFFFFFF"
++        android:paddingStart="16dp"
++        android:paddingEnd="8dp"
++        android:paddingTop="10dp"
++        android:visibility="gone">
++
++        <TextView
++            android:id="@+id/ai_confirm_text"
++            style="@style/ConversationMessage"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:textColor="@color/message_text_color_outgoing" />
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:gravity="end"
++            android:orientation="horizontal">
++
++            <Button
++                android:id="@+id/ai_deny"
++                style="?android:attr/borderlessButtonStyle"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="@string/etesian_ai_deny" />
++
++            <Button
++                android:id="@+id/ai_allow"
++                style="?android:attr/borderlessButtonStyle"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:textColor="@color/n9_blue"
++                android:text="@string/etesian_ai_allow" />
++        </LinearLayout>
++    </LinearLayout>
++
++    <!-- N9 look, as in compose_message_view: the account bubble and the text field. -->
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="@drawable/n9_compose_strip"
++        android:paddingTop="4dp"
++        android:paddingBottom="4dp"
++        android:orientation="horizontal"
++        android:baselineAligned="false">
++
++        <TextView
++            android:id="@+id/ai_account"
++            android:layout_width="wrap_content"
++            android:layout_height="22dp"
++            android:layout_gravity="center_vertical"
++            android:layout_marginStart="12dp"
++            android:maxWidth="96dp"
++            android:paddingStart="6dp"
++            android:paddingEnd="6dp"
++            android:gravity="center"
++            android:singleLine="true"
++            android:ellipsize="end"
++            android:background="@drawable/etesian_ai_account_bubble"
++            android:textColor="#FFFFFFFF"
++            android:textSize="11sp"
++            android:textStyle="bold" />
++
++        <com.android.messaging.ui.PlainTextEditText
++            android:id="@+id/compose_message_text"
++            style="@style/ConversationComposeSendText"
++            android:layout_height="wrap_content"
++            android:layout_width="0dp"
++            android:layout_weight="1"
++            android:layout_gravity="center"
++            android:background="@drawable/msg_bubble_input_rounded"
++            android:hint="@string/etesian_ai_hint"
++            android:inputType="textShortMessage|textAutoCorrect|textCapSentences|textMultiLine"
++            android:imeOptions="actionSend|flagNoEnterAction|flagNoExtractUi"
++            android:privateImeOptions="etesian.strip=emoticon" />
++    </LinearLayout>
++
++    <!-- N9 look: the strip on top of the keyboard, emoticon on the left and Send (Stop while answering) on the right. -->
++    <LinearLayout
++        android:id="@+id/n9_ime_strip"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:minHeight="52dp"
++        android:background="#FFFFFFFF"
++        android:paddingStart="8dp"
++        android:paddingEnd="8dp"
++        android:gravity="center_vertical"
++        android:orientation="horizontal"
++        android:visibility="gone">
++
++        <ImageView
++            android:id="@+id/n9_emoticon"
++            android:layout_width="40dp"
++            android:layout_height="40dp"
++            android:scaleType="center"
++            android:src="@drawable/n9_emoticon"
++            android:background="?android:attr/selectableItemBackgroundBorderless"
++            android:clickable="true"
++            android:contentDescription="@string/n9_emoticon" />
++
++        <View
++            android:layout_width="0dp"
++            android:layout_height="1dp"
++            android:layout_weight="1" />
++
++        <ImageButton
++            android:id="@+id/send_message_button"
++            android:layout_width="64dp"
++            android:layout_height="36dp"
++            android:background="@drawable/send_arrow_background"
++            android:contentDescription="@string/sendButtonContentDescription" />
++    </LinearLayout>
++</LinearLayout>
+diff --git a/res/layout/etesian_ai_chat_title.xml b/res/layout/etesian_ai_chat_title.xml
+new file mode 100644
+index 0000000..0b07fcd
+--- /dev/null
++++ b/res/layout/etesian_ai_chat_title.xml
+@@ -0,0 +1,40 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: action_bar_conversation_name for an AI chat, the backend's bubble at the top right, level with the name, where a
++     chat through Cloud Companion has Cloud Companion's squircle. -->
++<RelativeLayout
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/conversation_title_container"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:layout_gravity="fill_horizontal" >
++
++    <TextView
++        android:id="@+id/ai_title_account"
++        android:layout_width="wrap_content"
++        android:layout_height="24dp"
++        android:layout_alignParentEnd="true"
++        android:layout_centerVertical="true"
++        android:layout_marginEnd="16dp"
++        android:maxWidth="140dp"
++        android:paddingStart="8dp"
++        android:paddingEnd="8dp"
++        android:gravity="center"
++        android:singleLine="true"
++        android:ellipsize="end"
++        android:background="@drawable/etesian_ai_account_bubble"
++        android:textColor="#FFFFFFFF"
++        android:textSize="12sp"
++        android:textStyle="bold" />
++
++    <TextView
++        android:id="@+id/conversation_title"
++        style="@style/ConversationActionBarTitleTextStyle"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:layout_centerVertical="true"
++        android:layout_toStartOf="@id/ai_title_account" />
++</RelativeLayout>
+diff --git a/res/menu/conversation_list_fragment_menu.xml b/res/menu/conversation_list_fragment_menu.xml
+index e0a848f..0650f72 100644
+--- a/res/menu/conversation_list_fragment_menu.xml
++++ b/res/menu/conversation_list_fragment_menu.xml
+@@ -25,6 +25,12 @@
+         android:visible="false"
+         appcompat:showAsAction="ifRoom" />
+ 
++    <!-- Etesian: a chat with an AI model (shown only when Glance has AI chats on) -->
++    <item android:id="@+id/etesian_action_new_ai_chat"
++        android:title="@string/etesian_ai_new_chat"
++        android:orderInCategory="150"
++        android:visible="false" />
++
+     <item
+         android:id="@+id/action_show_archived"
+         android:orderInCategory="200"
+diff --git a/res/menu/etesian_ai_chat_menu.xml b/res/menu/etesian_ai_chat_menu.xml
+new file mode 100644
+index 0000000..d2a3f85
+--- /dev/null
++++ b/res/menu/etesian_ai_chat_menu.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: an AI chat's menu (AiChatActivity) -->
++<menu xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:id="@+id/etesian_ai_backend" android:title="@string/etesian_ai_backend" />
++    <item android:id="@+id/etesian_ai_model" android:title="@string/etesian_ai_model" />
++    <item android:id="@+id/etesian_ai_delete" android:title="@string/etesian_ai_delete" />
++</menu>
+diff --git a/res/menu/etesian_new_menu.xml b/res/menu/etesian_new_menu.xml
+new file mode 100644
+index 0000000..6a38fbe
+--- /dev/null
++++ b/res/menu/etesian_new_menu.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: the toolbar's + when AI chats are on (Glance has a backend): a text or a chat with an AI model -->
++<menu xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:id="@+id/etesian_new_text" android:title="@string/n9_new_text_message" />
++    <item android:id="@+id/etesian_new_ai_chat" android:title="@string/etesian_ai_new_chat" />
++</menu>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index f83d180..09f10c2 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -764,4 +764,19 @@
+     <string name="n9_send">Send</string>
+     <!-- Etesian: the squircle on a conversation that comes through Cloud Companion -->
+     <string name="etesian_via_cloud_companion">Through Cloud Companion</string>
++    <!-- Etesian: chats with AI models, kept and run by Etesian Glance (etesian/AiChats) -->
++    <string name="etesian_ai_new_chat">New AI chat</string>
++    <string name="etesian_ai_hint">Ask anything</string>
++    <string name="etesian_ai_stop">Stop</string>
++    <string name="etesian_ai_allow">Allow</string>
++    <string name="etesian_ai_deny">Deny</string>
++    <string name="etesian_ai_allow_q">Allow: <xliff:g id="what">%1$s</xliff:g>?</string>
++    <string name="etesian_ai_writing">Writing…</string>
++    <string name="etesian_ai_tool_failed">did not work</string>
++    <string name="etesian_ai_backend">Backend</string>
++    <string name="etesian_ai_model">Model</string>
++    <string name="etesian_ai_delete">Delete chat</string>
++    <string name="etesian_ai_delete_q">Delete this chat? It is deleted in Glance too.</string>
++    <string name="etesian_ai_loading_models">Loading models…</string>
++    <string name="etesian_ai_account">Answered by <xliff:g id="backend">%1$s</xliff:g></string>
+ </resources>
+diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
+new file mode 100644
+index 0000000..1fc2d1c
+--- /dev/null
++++ b/src/com/android/messaging/etesian/AiChatActivity.kt
+@@ -0,0 +1,403 @@
++/*
++ * Etesian: a chat with an AI model (AiChats), looking like a chat from another network: answers cyan on the right beside
++ * the backend's letter tile, what you wrote white on the left, "dd/mm/yy | h:mm" in the bubble, the N9 composer with
++ * Send above the keyboard, and the backend's bubble where another network has its squircle. Glance runs every turn:
++ * this screen sends, stops and answers Allow/Deny through it, and shows what it hears. Started by Glance's Ask and
++ * search (com.bompotis.etesian.messaging.AI_CHAT: chat and message, or prompt and backend) and by the list.
++ */
++package com.android.messaging.etesian
++
++import android.content.ContentProviderClient
++import android.content.Context
++import android.content.Intent
++import android.database.ContentObserver
++import android.graphics.Typeface
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.text.Editable
++import android.text.Html
++import android.text.TextWatcher
++import android.text.format.DateFormat
++import android.text.method.LinkMovementMethod
++import android.view.Gravity
++import android.view.LayoutInflater
++import android.view.Menu
++import android.view.MenuItem
++import android.view.View
++import android.view.ViewGroup
++import android.view.WindowInsets
++import android.view.inputmethod.EditorInfo
++import android.widget.BaseAdapter
++import android.widget.ImageButton
++import android.widget.LinearLayout
++import android.widget.ListView
++import android.widget.TextView
++import android.widget.Toast
++import androidx.appcompat.app.ActionBar
++import androidx.appcompat.app.AlertDialog
++import com.android.messaging.R
++import com.android.messaging.ui.BugleActionBarActivity
++import com.android.messaging.ui.ContactIconView
++import com.android.messaging.ui.EtesianUi
++import com.android.messaging.ui.PlainTextEditText
++import com.android.messaging.ui.conversation.ComposeMessageView
++import com.android.messaging.util.AvatarUriUtil
++import com.bompotis.etesian.toolbar.EtesianToolbar
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++import java.util.concurrent.Executors
++
++class AiChatActivity : BugleActionBarActivity() {
++    companion object {
++        const val ACTION = "com.bompotis.etesian.messaging.AI_CHAT"
++        private const val CHAT = "chat"
++        private const val MESSAGE = "message"
++        private const val PROMPT = "prompt"
++        private const val BACKEND = "backend"
++
++        /** A chat (0: a new one, written here). */
++        fun intent(ctx: Context, chat: Long): Intent = Intent(ctx, AiChatActivity::class.java).putExtra(CHAT, chat)
++            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
++    }
++
++    private val io = Executors.newSingleThreadExecutor()
++    private val main = Handler(Looper.getMainLooper())
++    /** 0 until the first message makes the chat in Glance. */
++    private var chat = 0L
++    private var at = 0L
++    /** Chosen before the first message (Glance's default otherwise). */
++    private var backend: String? = null
++    private var model: String? = null
++    private var info: AiChats.Chat? = null
++    private var state = AiChats.State(false, "", null)
++    private lateinit var text: PlainTextEditText
++    private lateinit var strip: View
++    private lateinit var send: ImageButton
++    private lateinit var statusView: TextView
++    private lateinit var confirm: View
++    private lateinit var list: ListView
++    private val adapter = Messages()
++    private val expanded = HashSet<Long>()
++    private var stripHosted = false
++    /** Held while shown: Glance's process stays as important as this screen while it answers. */
++    private var client: ContentProviderClient? = null
++    @Volatile private var loading = false
++    @Volatile private var again = false
++    private val observer = object : ContentObserver(main) { override fun onChange(self: Boolean) { load() } }
++
++    override fun followsEtesianBackground() = true
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        AiChats.init(this)
++        setContentView(R.layout.etesian_ai_chat_activity)
++        list = findViewById(R.id.chat_messages)
++        list.adapter = adapter
++        text = findViewById(R.id.compose_message_text)
++        strip = findViewById(R.id.n9_ime_strip)
++        send = findViewById(R.id.send_message_button)
++        statusView = findViewById(R.id.ai_status)
++        confirm = findViewById(R.id.ai_confirm)
++        findViewById<View>(R.id.ai_allow).setOnClickListener { answer(true) }
++        findViewById<View>(R.id.ai_deny).setOnClickListener { answer(false) }
++        statusView.setOnClickListener { if (state.busy) stopNow() }
++        send.setOnClickListener { if (state.busy) stopNow() else sendNow() }
++        findViewById<View>(R.id.n9_emoticon).setOnClickListener { emoticon() }
++        text.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { sendNow(); true } else false }
++        text.setPrivateImeCommandListener { action, _ ->
++            when (action) {
++                "etesian.strip_hosted" -> { stripHosted = true; updateStrip(); true }
++                "etesian.strip_released" -> { stripHosted = false; updateStrip(); true }
++                "etesian.emoticon" -> { emoticon(); true }
++                else -> false
++            }
++        }
++        text.addTextChangedListener(object : TextWatcher {
++            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
++            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
++            override fun afterTextChanged(s: Editable?) { updateSend() }
++        })
++        window.decorView.viewTreeObserver.addOnGlobalLayoutListener { updateStrip() }
++        handle(intent)
++    }
++
++    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); handle(i) }
++
++    private fun handle(i: Intent) {
++        chat = i.getLongExtra(CHAT, 0)
++        at = i.getLongExtra(MESSAGE, 0)
++        backend = i.getStringExtra(BACKEND)
++        model = null
++        info = null
++        adapter.set(emptyList())
++        val prompt = i.getStringExtra(PROMPT)
++        // Ask from Glance: a new chat with the prompt sent at once (Glance makes it and answers)
++        if (chat == 0L && !prompt.isNullOrBlank()) io.execute {
++            val id = AiChats.send(0, prompt, backend)
++            main.post { if (id > 0) { chat = id; watch(); load() } else toast(getString(R.string.etesian_ai_hint)) }
++        }
++        watch()
++        load()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        client = runCatching { contentResolver.acquireContentProviderClient(AiChats.AUTHORITY) }.getOrNull()
++        watch()
++        load()
++        updateToolbar()
++    }
++
++    override fun onPause() {
++        runCatching { contentResolver.unregisterContentObserver(observer) }
++        client?.close(); client = null
++        if (chat > 0) io.execute { AiChats.seen(chat) }
++        super.onPause()
++    }
++
++    override fun onDestroy() { super.onDestroy(); io.shutdown() }
++
++    private fun watch() {
++        runCatching { contentResolver.unregisterContentObserver(observer) }
++        if (chat > 0) runCatching { contentResolver.registerContentObserver(android.net.Uri.withAppendedPath(AiChats.CHATS, chat.toString()), true, observer) }
++    }
++
++    /** Reads the chat from Glance (one read at a time; a change during it reads again). */
++    private fun load() {
++        if (chat <= 0) { updateHead(); return }
++        if (loading) { again = true; return }
++        loading = true
++        val id = chat
++        io.execute {
++            val c = AiChats.chat(id); val ms = AiChats.messages(id); val st = AiChats.state(id)
++            main.post {
++                loading = false
++                if (id == chat && !isFinishing) {
++                    info = c; state = st
++                    val first = adapter.count == 0
++                    adapter.set(ms)
++                    if (first && at > 0) ms.indexOfFirst { it.id == at }.takeIf { it >= 0 }?.let { list.setSelection(it) }
++                    updateHead()
++                }
++                if (again) { again = false; load() }
++            }
++        }
++    }
++
++    private fun updateHead() {
++        val name = info?.backendLabel.orEmpty()
++        findViewById<TextView>(R.id.ai_account).apply {
++            text = name; visibility = if (name.isEmpty()) View.GONE else View.VISIBLE
++            contentDescription = getString(R.string.etesian_ai_account, name)
++        }
++        val line = when {
++            state.busy && state.status.isNotEmpty() -> state.status + " · " + getString(R.string.etesian_ai_stop)
++            state.busy -> getString(R.string.etesian_ai_writing) + " · " + getString(R.string.etesian_ai_stop)
++            else -> state.status
++        }
++        statusView.text = line
++        statusView.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
++        val ask = state.pending
++        confirm.visibility = if (ask == null) View.GONE else View.VISIBLE
++        if (ask != null) findViewById<TextView>(R.id.ai_confirm_text).text = getString(R.string.etesian_ai_allow_q, ask)
++        updateSend()
++        invalidateActionBar()
++    }
++
++    private fun updateSend() {
++        val label = getString(if (state.busy) R.string.etesian_ai_stop else R.string.n9_send)
++        send.setImageDrawable(ComposeMessageView.N9SendLabel(label, resources.displayMetrics.scaledDensity))
++        send.contentDescription = label
++        send.isEnabled = state.busy || !text.text.isNullOrBlank()
++    }
++
++    override fun updateActionBar(actionBar: ActionBar) {
++        super.updateActionBar(actionBar)
++        actionBar.displayOptions = ActionBar.DISPLAY_SHOW_CUSTOM
++        actionBar.setDisplayHomeAsUpEnabled(true)
++        var v = actionBar.customView
++        if (v == null || v.findViewById<View>(R.id.ai_title_account) == null) {
++            v = LayoutInflater.from(this).inflate(R.layout.etesian_ai_chat_title, null)
++            v.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
++            actionBar.customView = v
++        }
++        val name = info?.title ?: getString(R.string.etesian_ai_new_chat)
++        v!!.findViewById<TextView>(R.id.conversation_title).text = name
++        v.findViewById<TextView>(R.id.ai_title_account).apply {
++            text = info?.backendLabel.orEmpty(); visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
++            contentDescription = getString(R.string.etesian_ai_account, text)
++        }
++        title = name
++    }
++
++    private fun sendNow() {
++        val body = text.text?.toString()?.trim().orEmpty()
++        if (body.isEmpty() || state.busy) return
++        text.setText("")
++        val id = chat; val b = backend; val m = model
++        state = AiChats.State(true, "", null); updateHead()
++        io.execute {
++            val made = AiChats.send(id, body, if (id == 0L) b else null, if (id == 0L) m else null)
++            main.post {
++                if (made == 0L) { state = AiChats.State(false, "", null); updateHead(); text.setText(body); return@post }
++                if (chat == 0L) { chat = made; watch() }
++                load()
++            }
++        }
++    }
++
++    private fun stopNow() { val id = chat; if (id > 0) io.execute { AiChats.stop(id) } }
++
++    private fun answer(yes: Boolean) { val id = chat; confirm.visibility = View.GONE; if (id > 0) io.execute { AiChats.answer(id, yes) } }
++
++    private fun emoticon() { text.text?.insert(maxOf(0, text.selectionStart), ":)") }
++
++    // ---- the menu: backend, model, delete ----
++
++    private fun updateToolbar() {
++        if (!EtesianUi.isToolbarAvailable(this)) return
++        EtesianToolbar.of(this).setBack(true).setItems(listOf(EtesianUi.menuItem(this))) { id ->
++            if (EtesianUi.ITEM_MENU == id) EtesianUi.showMenu(this, R.menu.etesian_ai_chat_menu, { prepare(it) }, { onOptionsItemSelected(it) })
++        }
++    }
++
++    override fun onCreateOptionsMenu(menu: Menu): Boolean {
++        if (EtesianUi.isToolbarAvailable(this)) return super.onCreateOptionsMenu(menu)
++        menuInflater.inflate(R.menu.etesian_ai_chat_menu, menu)
++        prepare(menu)
++        return true
++    }
++
++    private fun prepare(menu: Menu) { menu.findItem(R.id.etesian_ai_delete)?.isVisible = chat > 0 }
++
++    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
++        R.id.etesian_ai_backend -> { chooseBackend(); true }
++        R.id.etesian_ai_model -> { chooseModel(); true }
++        R.id.etesian_ai_delete -> { delete(); true }
++        else -> super.onOptionsItemSelected(item)
++    }
++
++    private fun chooseBackend() = io.execute {
++        val all = AiChats.backends()
++        main.post {
++            if (all.isEmpty() || isFinishing) return@post
++            val now = info?.backend ?: backend ?: all.firstOrNull { it.isDefault }?.id
++            AlertDialog.Builder(this).setTitle(R.string.etesian_ai_backend)
++                .setSingleChoiceItems(all.map { it.label + " · " + it.providerName }.toTypedArray(), all.indexOfFirst { it.id == now }) { d, i ->
++                    d.dismiss()
++                    val b = all[i]
++                    if (chat > 0) { val id = chat; io.execute { AiChats.setBackend(id, b.id, null) } }
++                    else { backend = b.id; model = null; info = null; updateHead() }
++                }.show()
++        }
++    }
++
++    private fun chooseModel() {
++        val id = chat
++        toast(getString(R.string.etesian_ai_loading_models))
++        io.execute {
++            val b = info?.backend ?: backend ?: AiChats.backends().firstOrNull { it.isDefault }?.id ?: return@execute
++            val (models, error) = AiChats.models(b)
++            main.post {
++                if (isFinishing) return@post
++                if (error != null || models.isEmpty()) { toast(error ?: getString(R.string.etesian_ai_model)); return@post }
++                AlertDialog.Builder(this).setTitle(R.string.etesian_ai_model)
++                    .setSingleChoiceItems(models.map { it.second }.toTypedArray(), models.indexOfFirst { it.first == (info?.model ?: model) }) { d, i ->
++                        d.dismiss()
++                        val m = models[i].first
++                        if (id > 0) io.execute { AiChats.setBackend(id, b, m) } else { backend = b; model = m }
++                    }.show()
++            }
++        }
++    }
++
++    private fun delete() {
++        val id = chat.takeIf { it > 0 } ?: return
++        AlertDialog.Builder(this).setMessage(R.string.etesian_ai_delete_q)
++            .setPositiveButton(R.string.etesian_ai_delete) { _, _ -> io.execute { AiChats.delete(id); main.post { finish() } } }
++            .setNegativeButton(android.R.string.cancel, null).show()
++    }
++
++    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
++
++    /** As the SMS composer: the strip shows while the on-screen keyboard is up, unless the keyboard hosts it. */
++    private fun updateStrip() {
++        val ime = window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
++        val want = if (ime && !stripHosted) View.VISIBLE else View.GONE
++        if (strip.visibility != want) strip.visibility = want
++    }
++
++    private fun stamp(ms: Long): String {
++        val t = if (DateFormat.is24HourFormat(this)) "H:mm" else "h:mm a"
++        val d = Date(ms)
++        return DateFormat.format("dd/MM/yy", d).toString() + " | " + SimpleDateFormat(t, Locale.getDefault()).format(d)
++    }
++
++    /** The messages: yours and the answers in the N9 bubbles; a tool step as one quiet line that opens to show more. */
++    private inner class Messages : BaseAdapter() {
++        private var list: List<AiChats.Msg> = emptyList()
++        fun set(l: List<AiChats.Msg>) { list = l; notifyDataSetChanged() }
++        override fun getCount() = list.size
++        override fun getItem(p: Int) = list[p]
++        override fun getItemId(p: Int) = list[p].id
++        override fun hasStableIds() = true
++        override fun getViewTypeCount() = 2
++        override fun getItemViewType(p: Int) = if (list[p].kind == "tool") 1 else 0
++
++        override fun getView(p: Int, convert: View?, parent: ViewGroup): View {
++            val m = list[p]
++            return if (m.kind == "tool") tool(m, convert as? TextView) else bubble(m, convert, parent)
++        }
++
++        private fun tool(m: AiChats.Msg, convert: TextView?): View {
++            val d = resources.displayMetrics.density
++            val v = convert ?: TextView(this@AiChatActivity).apply {
++                setPadding((24 * d).toInt(), (4 * d).toInt(), (24 * d).toInt(), (4 * d).toInt())
++                textSize = 13f; setTextColor(getColor(R.color.timestamp_text_incoming))
++            }
++            val open = m.id in expanded
++            val line = (if (open) "▾ " else "▸ ") + m.text + (if (m.error) " · " + getString(R.string.etesian_ai_tool_failed) else "")
++            v.text = if (open) line + "\n" + m.detail else line
++            v.typeface = Typeface.DEFAULT
++            v.setOnClickListener { if (!expanded.add(m.id)) expanded.remove(m.id); notifyDataSetChanged() }
++            return v
++        }
++
++        private fun bubble(m: AiChats.Msg, convert: View?, parent: ViewGroup): View {
++            val v = convert ?: LayoutInflater.from(parent.context).inflate(R.layout.etesian_chat_message, parent, false)
++            val incoming = m.kind == "assistant"
++            val onLeft = !incoming
++            val bubble = v.findViewById<LinearLayout>(R.id.chat_bubble)
++            val arrow = resources.getDimensionPixelSize(R.dimen.message_bubble_arrow_width)
++            val side = resources.getDimensionPixelSize(R.dimen.message_text_left_right_padding)
++            bubble.setBackgroundResource(if (incoming) R.drawable.n9_bubble_incoming else R.drawable.n9_bubble_outgoing)
++            bubble.setPaddingRelative(side + if (onLeft) arrow else 0, bubble.paddingTop, side + if (onLeft) 0 else arrow, bubble.paddingBottom)
++            (v as LinearLayout).gravity = if (onLeft) Gravity.START else Gravity.END
++            // the answer beside the backend's letter tile, as a received message beside its sender's
++            val start = v.findViewById<ContactIconView>(R.id.chat_icon_start)
++            val end = v.findViewById<ContactIconView>(R.id.chat_icon_end)
++            start.visibility = View.GONE
++            end.visibility = if (incoming) View.VISIBLE else View.GONE
++            if (incoming) {
++                val who = info?.backendLabel.orEmpty().ifEmpty { "AI" }
++                end.setImageResourceUri(AvatarUriUtil.createAvatarUri(null, who, AiChats.id(chat), null))
++            }
++            v.findViewById<TextView>(R.id.chat_sender).visibility = View.GONE
++            val body = v.findViewById<TextView>(R.id.message_text)
++            body.setTextColor(getColor(if (incoming) R.color.message_text_color_incoming else R.color.message_text_color_outgoing))
++            if (incoming) {
++                body.text = if (m.text.isEmpty()) getString(R.string.etesian_ai_writing)
++                    else Html.fromHtml(m.html(), Html.FROM_HTML_MODE_COMPACT).trimEnd()
++                body.movementMethod = LinkMovementMethod.getInstance()
++            } else { body.text = m.text; body.movementMethod = null }
++            val status = v.findViewById<TextView>(R.id.message_status)
++            status.text = stamp(m.created)
++            status.setTextColor(getColor(if (incoming) R.color.timestamp_text_incoming else R.color.timestamp_text_outgoing))
++            return v
++        }
++    }
++
++    private fun CharSequence.trimEnd(): CharSequence { var e = length; while (e > 0 && this[e - 1].isWhitespace()) e--; return subSequence(0, e) }
++}
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+new file mode 100644
+index 0000000..0d8e259
+--- /dev/null
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -0,0 +1,223 @@
++/*
++ * Etesian: chats with AI models in Messaging, beside the texts and the other networks' chats (2026-12-18). Etesian
++ * Glance keeps everything to do with AI (the backends and their keys, tools, on-device models, the chats) and runs
++ * every turn; Messaging shows the chats and sends, stops and answers Allow/Deny through Glance's provider
++ * (docs/ai-chats-contract.md in Glance). No key ever comes here.
++ *  - In the conversation list they are rows like any other, "16:03 | Open WebUI" under the text, newest first.
++ *  - Nothing shows when Glance has no AI backend set up.
++ */
++package com.android.messaging.etesian
++
++import android.content.Context
++import android.database.ContentObserver
++import android.database.Cursor
++import android.database.CursorWrapper
++import android.database.MatrixCursor
++import android.database.MergeCursor
++import android.net.Uri
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import com.android.messaging.datamodel.MessagingContentProvider
++import com.android.messaging.datamodel.data.ConversationListItemData
++import com.android.messaging.datamodel.data.MessageData
++import com.android.messaging.util.AvatarUriUtil
++import java.util.concurrent.CopyOnWriteArraySet
++import java.util.concurrent.Executors
++
++object AiChats {
++    private const val TAG = "EtesianAiChats"
++    const val AUTHORITY = "com.bompotis.etesian.glance.ai.chats"
++    val CHATS: Uri = Uri.parse("content://$AUTHORITY/chats")
++    private val BACKENDS: Uri = Uri.parse("content://$AUTHORITY/backends")
++    /** Conversation ids in the list: this prefix and Glance's chat id. */
++    const val PREFIX = "etesian-ai:"
++
++    class Chat(val id: Long, val title: String, val backend: String, val backendLabel: String, val providerName: String,
++               val model: String, val last: String, val lastRole: String, val updated: Long, val unread: Boolean, val busy: Boolean)
++
++    /** One message: [kind] user, assistant (Markdown) or tool (its line; [detail] what it was given and gave back). */
++    class Msg(val id: Long, val kind: String, val text: String, val detail: String, val error: Boolean, val created: Long,
++              private val htmlText: String) {
++        /** An answer as simple HTML (Glance turns its Markdown into it); the plain text when Glance gave none. */
++        fun html(): String = htmlText.ifEmpty { android.text.TextUtils.htmlEncode(text).replace("\n", "<br>") }
++    }
++
++    class State(val busy: Boolean, val status: String, val pending: String?)
++
++    class Backend(val id: String, val label: String, val providerName: String, val model: String, val isDefault: Boolean)
++
++    private var app: Context? = null
++    private val main = Handler(Looper.getMainLooper())
++    private val io = Executors.newSingleThreadExecutor()
++    private val listeners = CopyOnWriteArraySet<Runnable>()
++    /** Whether Glance has a backend (last heard): asked again in the background, never on the main thread. */
++    @Volatile private var on = false
++    @Volatile private var chats: List<Chat> = emptyList()
++    private var observing = false
++    private var scheduled = false
++
++    fun id(chat: Long) = "$PREFIX$chat"
++    fun isChat(id: String?) = id != null && id.startsWith(PREFIX)
++    fun chatOf(id: String) = id.removePrefix(PREFIX).toLongOrNull() ?: 0L
++
++    fun init(ctx: Context) {
++        if (app != null) return
++        app = ctx.applicationContext
++        refresh()
++    }
++
++    private fun resolver() = app?.contentResolver
++
++    /** Glance's provider is there and lets Messaging in. */
++    private fun call(method: String, arg: String? = null, extras: Bundle? = null): Bundle? = runCatching {
++        resolver()?.call(AUTHORITY, method, arg, extras)
++    }.onFailure { Log.w(TAG, "$method: ${it.message}") }.getOrNull()
++
++    /** Asks Glance again (in the background) whether AI is on and what chats there are; the list follows. */
++    fun refresh() = io.execute {
++        val was = on
++        on = call("enabled")?.getBoolean("enabled") == true
++        chats = if (on) query(CHATS) { c -> chat(c) } else emptyList()
++        if (on && !observing) observe()
++        if (was != on || on) changed()
++    }
++
++    private fun observe() {
++        val r = resolver() ?: return
++        observing = runCatching {
++            r.registerContentObserver(CHATS, true, object : ContentObserver(main) {
++                // a streaming answer changes many times a second: the list is read at most twice a second
++                override fun onChange(self: Boolean) {
++                    if (scheduled) return
++                    scheduled = true
++                    main.postDelayed({ scheduled = false; refresh() }, 500)
++                }
++            }); true
++        }.getOrDefault(false)
++    }
++
++    private fun changed() {
++        runCatching { MessagingContentProvider.notifyConversationListChanged() }
++        main.post { listeners.forEach { it.run() } }
++    }
++
++    fun listen(r: Runnable) { listeners += r }
++    fun unlisten(r: Runnable) { listeners -= r }
++
++    /** Whether AI chats show (and "New AI chat" is offered): Glance has a backend set up. */
++    fun shown(): Boolean = on
++
++    private fun <T> query(uri: Uri, row: (Cursor) -> T): List<T> = runCatching {
++        resolver()?.query(uri, null, null, null, null)?.use { c -> buildList { while (c.moveToNext()) add(row(c)) } }
++    }.onFailure { Log.w(TAG, "query $uri: ${it.message}") }.getOrNull() ?: emptyList()
++
++    private fun Cursor.str(col: String) = getString(getColumnIndexOrThrow(col)).orEmpty()
++    private fun Cursor.long(col: String) = getLong(getColumnIndexOrThrow(col))
++    private fun Cursor.int(col: String) = getInt(getColumnIndexOrThrow(col))
++
++    private fun chat(c: Cursor) = Chat(c.long("_id"), c.str("title"), c.str("backend"), c.str("backend_label"), c.str("provider_name"),
++        c.str("model"), c.str("last_text"), c.str("last_role"), c.long("updated"), c.int("unread") != 0, c.int("busy") != 0)
++
++    // ---- what the chat screen reads (never on the main thread) ----
++
++    fun chat(id: Long): Chat? = query(Uri.withAppendedPath(CHATS, id.toString())) { chat(it) }.firstOrNull()
++
++    fun messages(id: Long): List<Msg> = query(Uri.parse("$CHATS/$id/messages")) { c ->
++        Msg(c.long("_id"), c.str("kind"), c.str("text"), c.str("detail"), c.int("error") != 0, c.long("created"),
++            c.getColumnIndex("html").takeIf { it >= 0 }?.let { c.getString(it) }.orEmpty())
++    }
++
++    fun state(id: Long): State = query(Uri.parse("$CHATS/$id/state")) { c ->
++        State(c.int("busy") != 0, c.str("status"), c.getString(c.getColumnIndexOrThrow("pending")))
++    }.firstOrNull() ?: State(false, "", null)
++
++    fun backends(): List<Backend> = query(BACKENDS) { c ->
++        Backend(c.str("_id"), c.str("label"), c.str("provider_name"), c.str("model"), c.int("is_default") != 0)
++    }
++
++    /** The backend's models from its server: ids and names, or the error in words. */
++    fun models(backend: String): Pair<List<Pair<String, String>>, String?> {
++        val b = call("models", backend) ?: return emptyList<Pair<String, String>>() to "Glance did not answer"
++        b.getString("error")?.let { return emptyList<Pair<String, String>>() to it }
++        val ids = b.getStringArray("ids").orEmpty(); val names = b.getStringArray("names").orEmpty()
++        return ids.mapIndexed { i, id -> id to (names.getOrNull(i) ?: id) } to null
++    }
++
++    /** Sends [text] (to a new chat when [chat] is 0); the chat's id, 0 when nothing was sent. */
++    fun send(chat: Long, text: String, backend: String? = null, model: String? = null): Long =
++        call("send", chat.toString(), Bundle().apply { putString("text", text); backend?.let { putString("backend", it) }; model?.let { putString("model", it) } })
++            ?.getLong("chat") ?: 0L
++
++    fun stop(chat: Long) { call("stop", chat.toString()) }
++    fun answer(chat: Long, yes: Boolean) { call("answer", chat.toString(), Bundle().apply { putBoolean("yes", yes) }) }
++    fun seen(chat: Long) { call("seen", chat.toString()) }
++    fun delete(chat: Long) { call("delete", chat.toString()) }
++    fun setBackend(chat: Long, backend: String, model: String?) {
++        call("set_backend", chat.toString(), Bundle().apply { putString("backend", backend); model?.let { putString("model", it) } })
++    }
++
++    // ---- the conversation list ----
++
++    /** The backend shown as the chat's account: "16:03 | Open WebUI". */
++    fun account(id: String): String = chats.firstOrNull { it.id == chatOf(id) }?.backendLabel.orEmpty()
++
++    /**
++     * The conversation list with the AI chats in it, newest first as Messaging sorts it. [base] stays the cursor
++     * underneath (its loader still watches it); the chat rows are the last ones heard from Glance.
++     */
++    fun merge(ctx: Context, base: Cursor?): Cursor? {
++        init(ctx)
++        val list = chats
++        if (base == null || !on || list.isEmpty()) return base
++        val cols = ConversationListItemData.PROJECTION
++        val rows = MatrixCursor(cols, list.size)
++        list.forEach { ch ->
++            val key = id(ch.id)
++            rows.addRow(cols.map { col ->
++                when (col) {
++                    cols[0] -> key
++                    cols[1] -> ch.title
++                    cols[2] -> AvatarUriUtil.createAvatarUri(null, ch.backendLabel, key, null)?.toString()
++                    cols[3] -> ch.last
++                    cols[4] -> ch.updated
++                    cols[5] -> if (ch.unread) 0 else 1
++                    cols[11] -> 1
++                    cols[14] -> if (ch.lastRole == "user") MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE
++                    else -> null
++                }
++            }.toTypedArray())
++        }
++        return Sorted(MergeCursor(arrayOf(base, rows)), 4)
++    }
++
++    /** A cursor read newest first by [col]; an AI chat's numeric id is a negative number of its own, never Messaging's. */
++    private class Sorted(c: Cursor, col: Int) : CursorWrapper(c) {
++        private val order: IntArray
++        private var pos = -1
++        init {
++            val ts = LongArray(c.count) { i -> c.moveToPosition(i); c.getLong(col) }
++            order = (0 until c.count).sortedByDescending { ts[it] }.toIntArray()
++        }
++        override fun getCount() = order.size
++        override fun getPosition() = pos
++        override fun moveToPosition(p: Int): Boolean {
++            pos = p.coerceIn(-1, order.size)
++            return if (p < 0 || p >= order.size) false else super.moveToPosition(order[p])
++        }
++        override fun getLong(c: Int): Long {
++            if (c == 0) { val v = getString(0); if (isChat(v)) return -(1L shl 40) - chatOf(v) }
++            return super.getLong(c)
++        }
++        override fun move(o: Int) = moveToPosition(pos + o)
++        override fun moveToFirst() = moveToPosition(0)
++        override fun moveToLast() = moveToPosition(order.size - 1)
++        override fun moveToNext() = moveToPosition(pos + 1)
++        override fun moveToPrevious() = moveToPosition(pos - 1)
++        override fun isFirst() = pos == 0 && order.isNotEmpty()
++        override fun isLast() = pos == order.size - 1 && order.isNotEmpty()
++        override fun isBeforeFirst() = order.isEmpty() || pos == -1
++        override fun isAfterLast() = order.isEmpty() || pos == order.size
++    }
++}
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+index 10392ad..6c96332 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+@@ -69,6 +69,9 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+     @Override
+     public void onResume() {
+         super.onResume();
++        // Etesian: whether Glance has AI chats on, and their rows, asked again
++        com.android.messaging.etesian.AiChats.INSTANCE.init(this);
++        com.android.messaging.etesian.AiChats.INSTANCE.refresh();
+         // Invalidate the menu as items that are based on settings may have changed
+         // while not in the app (e.g. Talkback enabled/disable affects new conversation
+         // button)
+@@ -82,7 +85,19 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+             return;
+         }
+         EtesianToolbar.of(this).setBack(false).setItems(id -> {
+-            if (EtesianUi.ITEM_NEW.equals(id)) {
++            if (EtesianUi.ITEM_NEW.equals(id)
++                    && com.android.messaging.etesian.AiChats.INSTANCE.shown()) {
++                // Etesian: with AI chats on, + offers a text or a chat with an AI model
++                EtesianUi.showMenu(this, R.menu.etesian_new_menu, null, item -> {
++                    if (item.getItemId() == R.id.etesian_new_ai_chat) {
++                        startActivity(com.android.messaging.etesian.AiChatActivity.Companion
++                                .intent(this, 0));
++                    } else {
++                        onActionBarStartNewConversation();
++                    }
++                    return true;
++                });
++            } else if (EtesianUi.ITEM_NEW.equals(id)) {
+                 onActionBarStartNewConversation();
+             } else if (EtesianUi.ITEM_MENU.equals(id)) {
+                 showEtesianMenu();
+@@ -95,6 +110,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+     private void showEtesianMenu() {
+         EtesianUi.showMenu(this, R.menu.conversation_list_fragment_menu, menu -> {
+             menu.findItem(R.id.action_start_new_conversation).setVisible(false);
++            menu.findItem(R.id.etesian_action_new_ai_chat).setVisible(false); // on the toolbar's +
+             menu.findItem(R.id.action_show_blocked_contacts).setVisible(
+                     mConversationListFragment != null
+                             && mConversationListFragment.isBlockedAvailable());
+@@ -120,6 +136,9 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+             return true;
+         }
+         getMenuInflater().inflate(R.menu.conversation_list_fragment_menu, menu);
++        // Etesian: a chat with an AI model, when Glance has AI chats on
++        menu.findItem(R.id.etesian_action_new_ai_chat).setVisible(
++                com.android.messaging.etesian.AiChats.INSTANCE.shown());
+         return true;
+     }
+ 
+@@ -129,6 +148,9 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+         if (itemId == R.id.action_start_new_conversation) {
+             onActionBarStartNewConversation();
+             return true;
++        } else if (itemId == R.id.etesian_action_new_ai_chat) {
++            startActivity(com.android.messaging.etesian.AiChatActivity.Companion.intent(this, 0));
++            return true;
+         } else if (itemId == R.id.action_settings) {
+             onActionBarSettings();
+             return true;
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+index 5e38d79..dadbb5f 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -296,7 +296,8 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+         final boolean firstLoad = mUnfilteredCursor == null;
+         // Etesian: conversations from Cloud Companion's other networks, among the texts (not archived, nor to forward to)
+         mUnfilteredCursor = mArchiveMode || mForwardMessageMode ? cursor
+-                : com.android.messaging.etesian.CompanionChat.INSTANCE.merge(getActivity(), cursor);
++                : com.android.messaging.etesian.AiChats.INSTANCE.merge(getActivity(),
++                        com.android.messaging.etesian.CompanionChat.INSTANCE.merge(getActivity(), cursor));
+         applySearchFilter();
+         updateEmptyListUi(cursor == null || cursor.getCount() == 0);
+         if (mListState != null && cursor != null && firstLoad) {
+@@ -381,6 +382,14 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+     public void onConversationClicked(final ConversationListItemData conversationListItemData,
+             final boolean isLongClick, final ConversationListItemView conversationView) {
+         final String id = conversationListItemData.getConversationId();
++        if (com.android.messaging.etesian.AiChats.INSTANCE.isChat(id)) {
++            // Etesian: a chat with an AI model opens its own screen; deleted from its menu, in Glance
++            if (!isLongClick && !mHost.isSelectionMode()) {
++                startActivity(com.android.messaging.etesian.AiChatActivity.Companion.intent(getActivity(),
++                        com.android.messaging.etesian.AiChats.INSTANCE.chatOf(id)));
++            }
++            return;
++        }
+         if (com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(id)) {
+             // Etesian: a chat opens its own screen; it is not selected, archived or deleted from here
+             if (!isLongClick && !mHost.isSelectionMode()) {
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+index 5943e7a..ed7f96d 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+@@ -436,6 +436,10 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+             final String formattedTimestamp = mData.getFormattedTimestamp();
+             if (mData.getIsSendRequested()) {
+                 mTimestampTextView.setText(R.string.message_status_sending);
++            } else if (com.android.messaging.etesian.AiChats.INSTANCE.isChat(mData.getConversationId())) {
++                // Etesian: "16:03 | Open WebUI" for a chat with an AI model, its backend as the account
++                mTimestampTextView.setText(formattedTimestamp + " | "
++                        + com.android.messaging.etesian.AiChats.INSTANCE.account(mData.getConversationId()));
+             } else if (com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId())) {
+                 // N9: "16:03 | Signal" for a message from another network (a text has the time alone)
+                 mTimestampTextView.setText(formattedTimestamp + " | " + com.android.messaging.etesian.CompanionChat.INSTANCE
+@@ -527,7 +531,8 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+     public boolean isSwipeAnimatable() {
+         // Etesian: a chat is not archived by a swipe (it lives on Cloud Companion)
+         return mHostInterface.isSwipeAnimatable()
+-                && !com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId());
++                && !com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId())
++                && !com.android.messaging.etesian.AiChats.INSTANCE.isChat(mData.getConversationId());
+     }
+ 
+     public float getSwipeTranslationX() {

@@ -1,0 +1,361 @@
+diff --git a/Android.bp b/Android.bp
+index 703f949..e44d2a9 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -56,11 +56,15 @@ messaging_java_defaults {
+ android_app {
+     name: "messaging",
+ 
+-    srcs: ["src/**/*.java"],
++    srcs: [
++        "src/**/*.java",
++        "src/**/*.kt", // Etesian: Cloud Companion (src/com/android/messaging/etesian)
++    ],
+ 
+     defaults: ["messaging_defaults"],
+ 
+     static_libs: [
++        "etesian-companion-client",
+         "androidx.activity_activity",
+         "androidx.annotation_annotation",
+         "androidx.appcompat_appcompat",
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index c6ba856..ee7b079 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -48,6 +48,11 @@
+     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <!-- Etesian: Cloud Companion through the Companion app's bridge -->
++    <uses-permission android:name="com.bompotis.etesian.companion.permission.BRIDGE" />
++    <queries>
++        <package android:name="com.bompotis.etesian.companion" />
++    </queries>
+ 
+     <!--  Optional features -->
+     <uses-feature
+@@ -305,6 +310,16 @@
+ 
+ 
+         <!-- Action Services -->
++        <!-- Etesian: bound by the Companion app while the phone is paired with Cloud Companion (texts synced and sent
++             through this phone, as switched on in its account settings). -->
++        <service
++            android:name=".etesian.CompanionService"
++            android:exported="true"
++            android:permission="com.bompotis.etesian.companion.permission.BRIDGE">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.companion.CLIENT" />
++            </intent-filter>
++        </service>
+         <service
+             android:name=".datamodel.action.ActionServiceImpl"
+             android:exported="true"
+diff --git a/src/com/android/messaging/etesian/CompanionSms.kt b/src/com/android/messaging/etesian/CompanionSms.kt
+new file mode 100644
+index 0000000..6ab19da
+--- /dev/null
++++ b/src/com/android/messaging/etesian/CompanionSms.kt
+@@ -0,0 +1,301 @@
++/*
++ * Etesian: Messaging is this phone's SMS for Cloud Companion (2026-11-26). Through the Companion app's bridge (never a
++ * connection of its own), and only for what the user switched on in the Cloud Companion account settings:
++ *  - "Text messages" (sync sms): every text is uploaded with whether it is read; what is read here is read everywhere,
++ *    what is read elsewhere is read here; a phone that has none of its texts yet gets them back from Cloud Companion.
++ *  - "Send texts through this phone" (sms.send): texts written on the web desktop or another device are sent from this
++ *    phone, appear in its conversations, and are reported sent or failed.
++ * The Companion app strips what is not allowed; the server checks again (docs/nodes.md in cloud-companion).
++ */
++package com.android.messaging.etesian
++
++import android.app.Service
++import android.content.ContentValues
++import android.content.Context
++import android.content.Intent
++import android.database.ContentObserver
++import android.net.Uri
++import android.os.Binder
++import android.os.Handler
++import android.os.HandlerThread
++import android.os.IBinder
++import android.provider.Telephony.Sms
++import android.util.Log
++import com.android.messaging.datamodel.BugleDatabaseOperations
++import com.android.messaging.datamodel.DataModel
++import com.android.messaging.datamodel.action.InsertNewMessageAction
++import com.android.messaging.datamodel.action.MarkAsReadAction
++import com.android.messaging.datamodel.action.SyncMessagesAction
++import com.android.messaging.datamodel.data.ParticipantData
++import com.android.messaging.util.PhoneUtils
++import com.bompotis.etesian.companion.client.Companion
++import com.bompotis.etesian.companion.client.Frame
++
++/** Bound by the Companion app while the phone is paired: keeps Messaging running to serve Cloud Companion. */
++class CompanionService : Service() {
++    override fun onCreate() { super.onCreate(); CompanionSms.start(this) }
++    override fun onDestroy() { CompanionSms.stop(); super.onDestroy() }
++    override fun onBind(intent: Intent): IBinder = Binder()
++}
++
++object CompanionSms {
++    private const val TAG = "EtesianCompanionSms"
++    private const val PREFS = "etesian_companion_sms"
++    private const val BATCH = 200
++
++    private lateinit var app: Context
++    private var cc: Companion? = null
++    private var worker: HandlerThread? = null
++    private lateinit var h: Handler
++    private var observer: ContentObserver? = null
++    private var syncing = false
++    private var again = false
++    private var restoring = false // nothing is uploaded until the restore knows what Cloud Companion has
++
++    fun start(ctx: Context) {
++        if (cc != null) return
++        app = ctx.applicationContext
++        worker = HandlerThread("companion-sms").also { it.start(); h = Handler(it.looper) }
++        val c = Companion(app)
++        cc = c
++        c.onState = { up -> val dev = c.device; if (up) h.post { pairing(dev); restoreThenSync() } }
++        c.subscribe("sms") { _, kind, data -> h.post { event(kind, data) } }
++        // work for the command it serves: texts queued for this phone ("pending")
++        c.subscribe("sms.send") { _, kind, data -> h.post { event(kind, data) } }
++        c.serve("sms.send") { _, args, done -> h.post { val (ok, err) = sendNow(args); done(ok, err, null) } }
++        c.bind()
++        observer = object : ContentObserver(h) {
++            override fun onChange(self: Boolean) = schedule()
++        }.also { app.contentResolver.registerContentObserver(Sms.CONTENT_URI, true, it) }
++    }
++
++    fun stop() {
++        observer?.let { app.contentResolver.unregisterContentObserver(it) }; observer = null
++        cc?.unbind(); cc = null
++        worker?.quitSafely(); worker = null
++    }
++
++    private fun prefs() = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++
++    /** What was uploaded belongs to one pairing: paired anew (a new device id), it starts over (restore, then upload). */
++    private fun pairing(dev: String?) {
++        if (dev == null || prefs().getString("dev", null) == dev) return
++        prefs().edit().clear().putString("dev", dev).apply()
++    }
++    private fun mine() = PhoneUtils.getDefault().isDefaultSmsApp
++
++    /** Collapses bursts (the provider changes several times per message) into one sync shortly after. */
++    private fun schedule() { h.removeCallbacks(syncRun); h.postDelayed(syncRun, 1500) }
++    private val syncRun = Runnable { sync() }
++
++    private fun event(kind: String, data: Map<String, Any?>) {
++        Log.w(TAG, "event $kind")
++        when (kind) {
++            "pending" -> sync()                                     // texts waiting to be sent from here
++            "read" -> (data["key"] as? String)?.let(::readHere)      // read on another device
++        }
++    }
++
++    // ---- upload, reports, the outbound queue ----
++
++    /** One sms frame: new texts (after the last uploaded id), texts read since, and reports on queued ones; the
++     *  answer hands out what to send. Repeats while there is more. */
++    private fun sync() {
++        val c = cc ?: return
++        if (!c.connected || !mine()) return
++        if (syncing || restoring) { again = true; return }
++        syncing = true
++        val p = prefs()
++        val after = p.getLong("after", 0)
++        val known = p.getStringSet("known", emptySet())!!
++        val msgs = ArrayList<Map<String, Any?>>()
++        var last = after
++        var blocked = false
++        // texts go up only with SMS sync on and once the restore knows what Cloud Companion has (else they are doubled)
++        val upload = c.allowed.contains("sms") && p.getBoolean("restored", false)
++        if (upload) query("_id>?", arrayOf(after.toString()), "_id LIMIT $BATCH") { id, type, num, body, date, read ->
++            if (blocked) return@query
++            // a message still being sent: stop before it (its final state is uploaded once known)
++            if (type == Sms.MESSAGE_TYPE_OUTBOX || type == Sms.MESSAGE_TYPE_QUEUED) { blocked = true; return@query }
++            last = id
++            if (outFor(id) != null) return@query                     // sent for Cloud Companion: reported as an ack instead
++            if (id.toString() in known) return@query                 // Cloud Companion has it already (restored or matched)
++            val dir = when (type) { Sms.MESSAGE_TYPE_INBOX -> "in"; Sms.MESSAGE_TYPE_SENT, Sms.MESSAGE_TYPE_FAILED -> "out"; else -> return@query }
++            msgs += mapOf("id" to id.toString(), "number" to num, "dir" to dir, "body" to body, "ts" to date / 1000,
++                "status" to if (type == Sms.MESSAGE_TYPE_FAILED) "failed" else null, "unread" to (dir == "in" && !read))
++        }
++        val readNow = if (upload) readSince() else emptyList()
++        val acks = acks()
++        val frame = mapOf("t" to "sms", "messages" to msgs, "read" to readNow.map { it.toString() }, "acks" to acks.map { it.second })
++        c.request(frame, "smsres") { f, err ->
++            h.post {
++                syncing = false
++                if (f == null || f.str("err").isNotEmpty()) { Log.w(TAG, "sync: ${err ?: f?.str("err")}"); return@post }
++                Log.w(TAG, "sync: ${msgs.size} up, ${readNow.size} read, ${acks.size} reports, ${f.list("pending").size} to send")
++                val e = p.edit().putLong("after", last).putStringSet("known", known.filterTo(HashSet()) { (it.toLongOrNull() ?: 0) > last })
++                val unread = p.getStringSet("unread", emptySet())!!.toMutableSet()
++                msgs.filter { it["unread"] == true }.forEach { unread += it["id"] as String }
++                readNow.forEach { unread -= it.toString() }
++                e.putStringSet("unread", unread)
++                acks.forEach { e.remove("out.${it.first}") }
++                e.apply()
++                f.frames("pending").forEach(::queued)
++                if (again || msgs.size == BATCH) { again = false; sync() }
++            }
++        }
++    }
++
++    /** The ids uploaded as unread that are read now. */
++    private fun readSince(): List<Long> {
++        val unread = prefs().getStringSet("unread", emptySet())!!
++        if (unread.isEmpty()) return emptyList()
++        val out = ArrayList<Long>()
++        unread.chunked(400).forEach { ids ->
++            query("read=1 AND _id IN (${ids.joinToString(",") { "?" }})", ids.toTypedArray(), null) { id, _, _, _, _, _ -> out += id }
++        }
++        // gone from the phone (deleted): no longer tracked
++        val left = HashSet<String>()
++        unread.chunked(400).forEach { ids ->
++            query("_id IN (${ids.joinToString(",") { "?" }})", ids.toTypedArray(), null) { id, _, _, _, _, _ -> left += id.toString() }
++        }
++        val gone = unread - left
++        if (gone.isNotEmpty()) prefs().edit().putStringSet("unread", unread - gone).apply()
++        return out
++    }
++
++    // A queued text from Cloud Companion: "out.<hub id>" = "<number>\n<since ms>\n<body>", then "<…>\n<provider id>"
++    private fun queued(f: Frame) {
++        val out = f.long("out_id")
++        val p = prefs()
++        if (p.contains("out.$out")) return                                 // already sent (or being sent)
++        val num = f.str("number"); val body = f.str("body")
++        if (num.isEmpty() || body.isEmpty()) return
++        Log.w(TAG, "sending queued text $out")
++        p.edit().putString("out.$out", "$num\n${System.currentTimeMillis()}\n$body").apply()
++        send(num, body)
++    }
++
++    private fun send(num: String, body: String) =
++        InsertNewMessageAction.insertNewMessage(ParticipantData.DEFAULT_SELF_SUB_ID, num, body, null)
++
++    /** The hub id a provider message was sent for, if it was. */
++    private fun outFor(id: Long): Long? = prefs().all.entries.firstOrNull { (k, v) ->
++        k.startsWith("out.") && (v as? String)?.substringAfterLast('\n') == id.toString() && (v as String).count { it == '\n' } == 3
++    }?.key?.removePrefix("out.")?.toLongOrNull()
++
++    /** Reports for queued texts whose message reached sent or failed; matches each to its provider message first. */
++    private fun acks(): List<Pair<Long, Map<String, Any?>>> {
++        val p = prefs()
++        val out = ArrayList<Pair<Long, Map<String, Any?>>>()
++        p.all.filterKeys { it.startsWith("out.") }.forEach { (k, v) ->
++            val hub = k.removePrefix("out.").toLongOrNull() ?: return@forEach
++            val parts = (v as? String)?.split('\n') ?: return@forEach
++            val (num, since) = parts[0] to (parts[1].toLongOrNull() ?: 0)
++            var pid = parts.getOrNull(3)?.toLongOrNull()
++            if (pid == null) {
++                val body = parts[2]
++                query("date>=? AND body=?", arrayOf((since - 5000).toString(), body), "_id") { id, _, n, _, _, _ ->
++                    if (pid == null && key(n) == key(num) && outFor(id) == null) pid = id
++                }
++                pid?.let { p.edit().putString(k, "${parts[0]}\n${parts[1]}\n${parts[2]}\n$it").apply() } ?: return@forEach
++            }
++            query("_id=?", arrayOf(pid.toString()), null) { id, type, _, _, _, _ ->
++                val st = when (type) { Sms.MESSAGE_TYPE_SENT -> "sent"; Sms.MESSAGE_TYPE_FAILED -> "failed"; else -> null } ?: return@query
++                out += hub to mapOf("out_id" to hub, "id" to id.toString(), "status" to st,
++                    "error" to if (st == "failed") "the phone could not send it" else null)
++            }
++        }
++        return out
++    }
++
++    /** sms.send as a command: {number, body} → sent from this phone now. */
++    private fun sendNow(args: Map<String, Any?>): Pair<Boolean, String?> {
++        val num = args["number"] as? String ?: ""; val body = args["body"] as? String ?: ""
++        if (!mine()) return false to "Messaging is not the phone's SMS app"
++        if (num.isBlank() || body.isBlank()) return false to "a number and a text are needed"
++        send(num, body)
++        return true to null
++    }
++
++    // ---- read elsewhere, history ----
++
++    private fun readHere(k: String) {
++        if (!mine()) return
++        val nums = HashSet<String>()
++        query("type=1 AND read=0", null, null) { _, _, n, _, _, _ -> if (key(n) == k) nums += n }
++        if (nums.isEmpty()) return
++        val db = DataModel.get().database
++        nums.forEach { n ->
++            val conv = BugleDatabaseOperations.getConversationFromOtherParticipantDestination(db, PhoneUtils.getDefault().getCanonicalBySystemLocale(n))
++                ?: BugleDatabaseOperations.getConversationFromOtherParticipantDestination(db, n)
++            if (conv != null) MarkAsReadAction.markAsRead(conv)
++            else app.contentResolver.update(Sms.CONTENT_URI, ContentValues().apply { put("read", 1); put("seen", 1) },
++                "type=1 AND read=0 AND address=?", arrayOf(n))
++        }
++    }
++
++    /** First time online with SMS sync on: the texts Cloud Companion has that this phone does not are put back. */
++    private fun restoreThenSync() {
++        Log.w(TAG, "online: pairing ${cc?.device}, allowed ${cc?.allowed}")
++        if (!mine() || prefs().getBoolean("restored", false) || cc?.allowed?.contains("sms") != true) return sync()
++        if (restoring) return
++        restoring = true
++        page(0, 0)
++    }
++
++    private fun page(after: Long, added: Int) {
++        val c = cc ?: run { restoring = false; return }
++        c.request(mapOf("t" to "smshistory", "after" to after, "limit" to 500), "smshistoryres") { f, err ->
++            h.post {
++                if (f == null || f.str("err").isNotEmpty()) { // not allowed (SMS sync off) or offline: just sync
++                    Log.w(TAG, "history: ${err ?: f?.str("err")}"); restoring = false; sync(); return@post
++                }
++                var n = added
++                val known = prefs().getStringSet("known", emptySet())!!.toMutableSet()
++                f.frames("messages").forEach { m -> restore(m)?.let { (id, new) -> known += id.toString(); if (new) n++ } }
++                prefs().edit().putStringSet("known", known).apply()
++                val next = f.long("next")
++                if (next > 0) return@post page(next, n)
++                prefs().edit().putBoolean("restored", true).apply() // then every text Cloud Companion lacks is uploaded
++                Log.w(TAG, "history: $n texts restored")
++                if (n > 0) SyncMessagesAction.immediateSync()
++                restoring = false
++                sync()
++            }
++        }
++    }
++
++    /** Puts a stored text back unless the phone has it; returns its provider id and whether it was added. */
++    private fun restore(m: Frame): Pair<Long, Boolean>? {
++        val num = m.str("number"); val body = m.str("body"); val ms = m.long("ts") * 1000
++        if (num.isEmpty()) return null
++        var have: Long? = null
++        query("date>=? AND date<? AND body=?", arrayOf(ms.toString(), (ms + 1000).toString(), body), null) { id, _, n, _, _, _ ->
++            if (key(n) == key(num)) have = id
++        }
++        have?.let { return it to false }
++        val v = ContentValues().apply {
++            put("address", num); put("body", body); put("date", ms); put("date_sent", ms)
++            put("type", if (m.str("dir") == "in") Sms.MESSAGE_TYPE_INBOX else if (m.str("status") == "failed") Sms.MESSAGE_TYPE_FAILED else Sms.MESSAGE_TYPE_SENT)
++            put("read", if (m.bool("unread")) 0 else 1); put("seen", 1)
++        }
++        val uri = app.contentResolver.insert(Sms.CONTENT_URI, v) ?: return null
++        return (uri.lastPathSegment?.toLongOrNull() ?: return null) to true
++    }
++
++    // ---- helpers ----
++
++    /** As the server matches numbers (store.NumberKey): the last 9 digits, or the whole sender id. */
++    fun key(n: String): String {
++        val d = n.filter(Char::isDigit)
++        return if (d.isEmpty()) n.trim().lowercase() else d.takeLast(9)
++    }
++
++    private inline fun query(sel: String?, args: Array<String>?, order: String?,
++                             row: (id: Long, type: Int, num: String, body: String, date: Long, read: Boolean) -> Unit) {
++        val c = runCatching {
++            app.contentResolver.query(Sms.CONTENT_URI, arrayOf("_id", "type", "address", "body", "date", "read"), sel, args, order)
++        }.getOrNull() ?: return
++        c.use { while (it.moveToNext()) row(it.getLong(0), it.getInt(1), it.getString(2) ?: "", it.getString(3) ?: "", it.getLong(4), it.getInt(5) == 1) }
++    }
++}
