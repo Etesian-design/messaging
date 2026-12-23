@@ -37,7 +37,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "Etesian Messaging"
 // The sources of every module are upstream's, in work/ (tools/fetch.sh): the module folders here hold only the build.
-include(":app", ":chips", ":photoviewer", ":vcard", ":companion-client", ":stubs")
+include(":app", ":ai", ":chips", ":photoviewer", ":vcard", ":companion-client", ":stubs")
 
 // Working on the libraries too: with a checkout of android-ui beside this one (or -PuiDir=...), its sources are built
 // in place of the published packages. Without one, the published version in gradle/libs.versions.toml is used.

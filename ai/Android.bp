@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Etesian's AI assistant for the ROM's Messaging (packages/apps/Messaging's static_libs: "etesian-messaging-ai"):
+// the same sources the Gradle build compiles (ai/build.gradle.kts).
+android_library {
+    name: "etesian-messaging-ai",
+    srcs: ["src/main/java/**/*.kt"],
+    resource_dirs: ["src/main/res"],
+    manifest: "src/main/AndroidManifest.xml",
+    static_libs: [
+        "etesian-companion-client",
+        "androidx.appcompat_appcompat",
+        "androidx.preference_preference",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "33",
+    product_specific: true,
+}

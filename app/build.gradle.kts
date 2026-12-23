@@ -67,6 +67,7 @@ dependencies {
     implementation(project(":photoviewer"))
     implementation(project(":vcard"))
     implementation(project(":companion-client"))
+    implementation(project(":ai"))
     implementation(libs.androidx.activity)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)

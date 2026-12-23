@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The app that carries the assistant declares its permission, provider and screens (Messaging's own manifest). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.bompotis.etesian.messaging.ai" />

@@ -1,0 +1,119 @@
+package com.bompotis.etesian.messaging.ai
+
+import android.content.ContextWrapper
+import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/** The phone's tools with fake searches: what the model is offered and gets, and what opens. */
+class PhoneToolsTest {
+    private val started = ArrayList<Intent>()
+    private val askedMessages = ArrayList<Pair<String, Int>>()
+    private val anna = FoundMessage("7", "42", "Anna Smith", "+30210", "see you at nine", 1_766_000_000_000, true, "sms")
+    private val opened = Intent("opened")
+
+    private val messages = object : MessageSearch {
+        override fun search(query: String, limit: Int): List<FoundMessage> { askedMessages += query to limit; return if (query == "nothing") emptyList() else listOf(anna) }
+        override fun open(m: FoundMessage) = opened
+    }
+
+    /** Glance's search, faked: there or not, what it was asked, what it opened. */
+    private class FakePhone(val there: Boolean, val fail: Boolean = false) : PhoneSearch {
+        val asked = ArrayList<Pair<String, Set<String>>>()
+        val openedRefs = ArrayList<String>()
+        var availableAsked = 0
+        override fun available(): Boolean { availableAsked++; if (fail) throw SecurityException("not for you"); return there }
+        override fun search(query: String, kinds: Set<String>): List<PhoneResult> {
+            asked += query to kinds
+            return listOf(PhoneResult("glance-ref-9", "contacts", "Anna Smith", "+30 210", 1_766_000_000_000))
+        }
+        override fun open(ref: String): Boolean { openedRefs += ref; return ref == "glance-ref-9" }
+    }
+
+    private val clock = { ZonedDateTime.of(2026, 12, 18, 9, 30, 0, 0, ZoneId.of("Europe/Athens")) }
+    private fun tools(messages: MessageSearch? = this.messages, phone: PhoneSearch? = null) =
+        PhoneTools(ContextWrapper(null), { started += it }, messages, phone, clock)
+    private fun names(t: PhoneTools) = t.specs().map { it.name }
+
+    @Test fun withoutGlanceTheWholePhoneIsNotOffered() {
+        val always = listOf(PhoneTools.DATETIME, PhoneTools.OPEN_URL, PhoneTools.DIAL, PhoneTools.MESSAGE, PhoneTools.EMAIL)
+        // no searcher at all, Glance not installed, Glance that refuses: the same tools, and nothing about the phone
+        assertEquals(always, names(tools(messages = null)))
+        for (phone in listOf(FakePhone(there = false), FakePhone(there = true, fail = true))) {
+            val t = tools(phone = phone)
+            assertEquals(listOf(PhoneTools.SEARCH_MESSAGES, PhoneTools.DATETIME, PhoneTools.OPEN_RESULT) + always.drop(1), names(t))
+            assertEquals(1, phone.availableAsked)
+            // a model that calls it anyway gets an error, and Glance is not asked
+            assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna"}""")).isError)
+            assertTrue(phone.asked.isEmpty())
+        }
+    }
+
+    @Test fun withGlanceThePhoneIsSearchedThroughIt() {
+        val phone = FakePhone(there = true)
+        val t = tools(phone = phone)
+        assertTrue(PhoneTools.SEARCH in names(t) && PhoneTools.OPEN_RESULT in names(t))
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna","kinds":"contacts, messages, nonsense"}"""))
+        val first = JSONArray(r.content).getJSONObject(0)
+        assertEquals("r1", first.getString("ref")); assertEquals("contacts", first.getString("kind"))
+        assertEquals("+30 210", first.getString("detail")); assertEquals("2025-12-17T19:33:20Z", first.getString("time"))
+        assertEquals("anna" to setOf("contacts", "messages"), phone.asked.single())
+        // the model's ref is not Glance's: Glance is asked to open its own
+        assertEquals("Open “Anna Smith”", t.describe(ToolCall("2", PhoneTools.OPEN_RESULT, """{"ref":"r1"}""")))
+        assertEquals("Opened “Anna Smith”", t.run(ToolCall("2", PhoneTools.OPEN_RESULT, """{"ref":"r1"}""")).content)
+        assertEquals(listOf("glance-ref-9"), phone.openedRefs)
+        assertTrue(started.isEmpty())
+        assertTrue(t.run(ToolCall("3", PhoneTools.OPEN_RESULT, """{"ref":"r9"}""")).isError)
+        assertTrue(t.run(ToolCall("4", PhoneTools.SEARCH, """{"query":"x","kinds":"nonsense"}""")).isError)
+        t.run(ToolCall("5", PhoneTools.SEARCH, """{"query":"x"}"""))
+        assertEquals(emptySet<String>(), phone.asked.last().second)
+    }
+
+    @Test fun messagesAreSearchedInMessagingItself() {
+        val t = tools()
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""))
+        assertFalse(r.isError)
+        val m = JSONArray(r.content).getJSONObject(0)
+        assertEquals("r1", m.getString("ref")); assertEquals("Anna Smith", m.getString("with")); assertEquals("+30210", m.getString("number"))
+        assertEquals("see you at nine", m.getString("text")); assertEquals("received", m.getString("direction")); assertEquals("sms", m.getString("via"))
+        assertEquals("nine" to 20, askedMessages.single())
+        assertEquals("Searched the messages for “nine”", t.describe(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}""")))
+        // opening it starts Messaging's own intent for that message
+        assertEquals("Opened “Anna Smith”", t.run(ToolCall("2", PhoneTools.OPEN_RESULT, """{"ref":"r1"}""")).content)
+        assertEquals(listOf(opened), started)
+        assertFalse(t.run(ToolCall("3", PhoneTools.SEARCH_MESSAGES, """{"query":"nothing"}""")).isError)
+        assertTrue(t.run(ToolCall("4", PhoneTools.SEARCH_MESSAGES, """{"query":"a"}""")).isError)
+    }
+
+    @Test fun refsOfBothSearchesNeverCollide() {
+        val phone = FakePhone(there = true)
+        val t = tools(phone = phone)
+        t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""))
+        val second = JSONArray(t.run(ToolCall("2", PhoneTools.SEARCH, """{"query":"anna"}""")).content).getJSONObject(0)
+        assertEquals("r2", second.getString("ref"))
+        t.run(ToolCall("3", PhoneTools.OPEN_RESULT, """{"ref":"r2"}"""))
+        assertEquals(listOf("glance-ref-9"), phone.openedRefs); assertTrue(started.isEmpty())
+    }
+
+    @Test fun leavingTheChatAlwaysAsks() {
+        val confirm = tools(phone = FakePhone(true)).specs().filter { it.confirm }.map { it.name }.toSet()
+        assertEquals(setOf(PhoneTools.OPEN_RESULT, PhoneTools.OPEN_URL, PhoneTools.DIAL, PhoneTools.MESSAGE, PhoneTools.EMAIL), confirm)
+    }
+
+    @Test fun dateTime() {
+        val o = JSONObject(tools().run(ToolCall("1", PhoneTools.DATETIME, "")).content)
+        assertEquals("2026-12-18T09:30:00+02:00", o.getString("datetime")); assertEquals("Friday", o.getString("weekday"))
+        assertEquals("Europe/Athens", o.getString("time_zone"))
+    }
+
+    @Test fun onlyWebAddresses() {
+        assertTrue(tools().run(ToolCall("1", PhoneTools.OPEN_URL, """{"url":"file:///sdcard/x"}""")).isError)
+        assertTrue(started.isEmpty())
+    }
+}

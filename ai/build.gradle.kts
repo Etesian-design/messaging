@@ -1,0 +1,32 @@
+// Etesian's AI assistant: the backends, the agent and its tools, the chats, their settings pages and the agents API
+// for other Etesian apps (docs/agents-api.md). Ordinary source of this repository (ai/src), not a patch: the patches
+// only hook it into Messaging. The ROM builds the same sources with ai/Android.bp.
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = "com.bompotis.etesian.messaging.ai"
+    compileSdk {
+        version = release(37)
+    }
+    defaultConfig {
+        minSdk = 33
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    implementation(project(":companion-client"))
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.preference)
+    testImplementation(libs.junit)
+    // The JVM unit tests run the parsers and the agent without Android: this stands in for the platform's own.
+    testImplementation(libs.json)
+}

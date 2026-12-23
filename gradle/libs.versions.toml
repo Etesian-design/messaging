@@ -20,6 +20,7 @@ libphonenumber = "9.0.24"
 # Etesian's shared UI libraries (github.com/Etesian-design/android-ui)
 etesianUi = "0.1.0"
 junit = "4.13.2"
+json = "20240303"
 
 [libraries]
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
@@ -42,6 +43,8 @@ libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumb
 etesian-ui-toolbar = { group = "com.bompotis.etesian", name = "ui-toolbar", version.ref = "etesianUi" }
 etesian-ui-theme = { group = "com.bompotis.etesian", name = "ui-theme", version.ref = "etesianUi" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+# The JVM unit tests of ai/ run its parsers without Android: this stands in for the platform's own org.json.
+json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

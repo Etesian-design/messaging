@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The assistant's own words: the engine's status lines and its settings pages (ported from Etesian Glance). -->
+<resources>
+    <string name="ai_add">Add a backend</string>
+    <string name="ai_add_summary">OpenAI, Claude, Ollama, Open WebUI, Nous Portal, OpenRouter, your own server…</string>
+    <string name="ai_assistants">AI assistants</string>
+    <string name="ai_backends">Backends</string>
+    <string name="ai_cc">Cloud Companion</string>
+    <string name="ai_cc_asking">Asking Cloud Companion…</string>
+    <string name="ai_cc_find">Find it on Cloud Companion</string>
+    <string name="ai_cc_find_summary">Asks the Cloud Companion this phone is paired with where its AI models are</string>
+    <string name="ai_cc_found">Found at %1$s. Now make an API key in Open WebUI (Settings → Account → API keys) and paste it below.</string>
+    <string name="ai_cc_found_gateway">Connected through this phone\'s pairing: no key needed. Services: %1$s.</string>
+    <string name="ai_cc_found_ollama">Found Ollama at %1$s: no key needed.</string>
+    <string name="ai_cc_manual">Type your Cloud Companion\'s AI address, such as https://cloud.example.org/phe/ai/v1, and an API key: both are in Cloud Companion\'s Settings → AI, under Other apps. Connect AI services there first.</string>
+    <string name="ai_cc_off">Cloud Companion has no AI services yet. Connect one in its Settings → AI, then come back here.</string>
+    <string name="ai_cc_unreachable">It does not answer right now: is it still starting?</string>
+    <string name="ai_cc_via_pairing">Through this phone\'s pairing with Cloud Companion</string>
+    <string name="ai_default">Default</string>
+    <string name="ai_delete">Delete</string>
+    <string name="ai_is_default">The default backend</string>
+    <string name="ai_key">API key</string>
+    <string name="ai_key_kept">A key is saved (encrypted). Type to replace it.</string>
+    <string name="ai_label">Name</string>
+    <string name="ai_loading_models">Loading models…</string>
+    <string name="ai_load_models">Load models</string>
+    <string name="ai_make_default">Make default</string>
+    <string name="ai_managed">These settings are managed in Etesian Settings → AI.</string>
+    <string name="ai_mcp">MCP servers</string>
+    <string name="ai_mcp_add">Add an MCP server</string>
+    <string name="ai_mcp_add_summary">Its address, and a token if it asks for one</string>
+    <string name="ai_mcp_failed">Not reached: %s</string>
+    <string name="ai_mcp_new">MCP server</string>
+    <string name="ai_mcp_none">No MCP server yet.</string>
+    <string name="ai_mcp_note">Tools on servers of your own (MCP, over HTTP) the models may call.</string>
+    <string name="ai_mcp_off">Off</string>
+    <string name="ai_mcp_on">Offer its tools</string>
+    <string name="ai_mcp_remove">Remove this server</string>
+    <string name="ai_mcp_remove_q">Remove this server and its token?</string>
+    <string name="ai_mcp_test">List its tools</string>
+    <string name="ai_mcp_test_ok">%1$d tools: %2$s</string>
+    <string name="ai_mcp_token">Token (optional)</string>
+    <string name="ai_mcp_token_kept">A token is saved (encrypted). Type to replace it.</string>
+    <string name="ai_mcp_url">Address</string>
+    <string name="ai_model">Model</string>
+    <string name="ai_model_none">None chosen</string>
+    <string name="ai_no_backends">No backend yet.</string>
+    <string name="ai_no_models">The server listed no models: type one</string>
+    <string name="ai_note">Chat with AI models in Messaging, beside your texts. Nothing is sent anywhere until you add a backend; then only what you ask, to the backend you chose.</string>
+    <string name="ai_remove">Remove this backend</string>
+    <string name="ai_remove_q">Remove this backend and its key?</string>
+    <string name="ai_stopped">Stopped</string>
+    <string name="ai_system_prompt">System prompt (optional)</string>
+    <string name="ai_test">Test connection</string>
+    <string name="ai_testing">Testing…</string>
+    <string name="ai_test_ok">Connected: %d models</string>
+    <string name="ai_tool_no_app">No app on the phone can open that</string>
+    <string name="ai_tools_dropped">Answered without tools: this server or model does not take them</string>
+    <string name="ai_url">Server address</string>
+    <string name="ai_use_tools">Use tools</string>
+    <string name="ai_use_tools_summary">The model may search your messages and call your MCP servers. What leaves the chat or changes something asks you first.</string>
+    <string name="ai_assistants_summary">Backends, keys and tools for chats with AI models</string>
+</resources>
