@@ -71,7 +71,7 @@ A `q` under two characters gives no rows.
 | `open` | an intent URI that opens the conversation at this message (see below) |
 
 Drafts are not searched. Chats from other networks are searched only while they show in Messaging (Cloud Companion
-connected and chats allowed). Chats with AI models are not here: Glance keeps those.
+connected and chats allowed). Chats with AI models are not here: see [agents-api.md](agents-api.md).
 
 ### `content://<authority>/conversations?limit=<n>`
 

@@ -13,8 +13,10 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - Open the app and make it the phone's SMS app when it asks. Android gives texts to one app only.
 - The buttons for a new message and the menu are in the app's own pages. On Etesian they are on the system's toolbar
   at the bottom of the screen.
-- Chats from other networks and chats with AI models come from other Etesian apps (Cloud Companion and Glance). They
-  are not available on other phones yet.
+- Chats with AI models are in the app: add a backend in Settings → AI assistants, then "New AI chat" in the menu.
+  Nothing is sent anywhere before you add one.
+- Chats from other networks come from another Etesian app (Cloud Companion). They are not available on other phones
+  yet.
 - With [Etesian Glance](https://github.com/Etesian-design/glance) installed too, Glance's search finds your
   messages through this app, and needs no SMS permission of its own.
 
@@ -41,6 +43,9 @@ Etesian's shared UI libraries come from GitHub Packages, which wants a token eve
 | `tools/fetch.sh` | Fetches the sources into `work/` and applies the patches. `--check` only says whether every patch applies |
 | `tools/regen.sh` | Writes one patch again from the files in `work/` |
 | `docs/search-api.md` | How other Etesian apps search the messages (Etesian Glance does) |
+| `docs/agents-api.md` | How other Etesian apps use the AI assistant |
+| `docs/search-phone-contract.md` | How the assistant searches the rest of the phone through Etesian Glance |
+| `ai/` | The AI assistant: ordinary source, with its unit tests (`./gradlew :ai:testDebugUnitTest`) |
 | `app/`, `chips/`, `photoviewer/`, `vcard/`, `companion-client/` | The build of each part. The sources are in `work/` |
 
 ## Changing the app
