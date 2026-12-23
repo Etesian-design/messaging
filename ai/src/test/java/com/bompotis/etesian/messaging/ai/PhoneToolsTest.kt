@@ -59,11 +59,11 @@ class PhoneToolsTest {
         val phone = FakePhone(there = true)
         val t = tools(phone = phone)
         assertTrue(PhoneTools.SEARCH in names(t) && PhoneTools.OPEN_RESULT in names(t))
-        val r = t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna","kinds":"contacts, messages, nonsense"}"""))
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna","kinds":"contacts, files, messages, nonsense"}"""))
         val first = JSONArray(r.content).getJSONObject(0)
         assertEquals("r1", first.getString("ref")); assertEquals("contacts", first.getString("kind"))
         assertEquals("+30 210", first.getString("detail")); assertEquals("2025-12-17T19:33:20Z", first.getString("time"))
-        assertEquals("anna" to setOf("contacts", "messages"), phone.asked.single())
+        assertEquals("anna" to setOf("contacts", "files"), phone.asked.single())
         // the model's ref is not Glance's: Glance is asked to open its own
         assertEquals("Open “Anna Smith”", t.describe(ToolCall("2", PhoneTools.OPEN_RESULT, """{"ref":"r1"}""")))
         assertEquals("Opened “Anna Smith”", t.run(ToolCall("2", PhoneTools.OPEN_RESULT, """{"ref":"r1"}""")).content)

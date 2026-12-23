@@ -61,7 +61,7 @@ class PhoneTools(
         const val EMAIL = "compose_email"
 
         /** What the model may ask the phone's search for: the sections, by a plain name (Glance's, in its contract). */
-        val KINDS = listOf("apps", "shortcuts", "contacts", "messages", "notifications", "settings", "files", "news", "chats")
+        val KINDS = listOf("apps", "shortcuts", "contacts", "notifications", "settings", "files", "news")
 
         private fun str(d: String) = "string" to d
     }
@@ -76,8 +76,8 @@ class PhoneTools(
         if (messages != null) add(ToolSpec(SEARCH_MESSAGES, "Search the user's text messages (SMS, MMS and chats from other networks) in " +
             "Messaging: by words in the text, the contact's name or the number. Gives each message a ref to open it with $OPEN_RESULT.",
             ToolSpec.schema(mapOf("query" to str("Words to look for; a message must hold every word")), listOf("query"))))
-        if (phone != null) add(ToolSpec(SEARCH, "Search the user's phone: apps, contacts, text messages, notifications, settings pages, files, news " +
-            "and earlier AI chats (only what the user let Glance see). Gives each result a ref to open it with $OPEN_RESULT.",
+        if (phone != null) add(ToolSpec(SEARCH, "Search the user's phone: apps, shortcuts, contacts, notifications, settings pages, files and news " +
+            "(only what the user let Glance see; text messages have their own tool). Gives each result a ref to open it with $OPEN_RESULT.",
             ToolSpec.schema(mapOf("query" to str("Words to look for"),
                 "kinds" to str("Optional: comma-separated sections to search, of ${KINDS.joinToString(", ")}; all when empty")),
                 listOf("query"))))

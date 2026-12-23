@@ -36,7 +36,7 @@ interface ImportTarget {
  * read, never changed or deleted. It can run any number of times: nothing is brought twice (backends and MCP servers
  * keep Glance's ids and one already here is left as it is; each chat is remembered by Glance's id), and once both
  * calls were answered in full it is marked done and never asks again. Until then (no Glance, an older Glance, a
- * failure midway) the next start tries again.
+ * failure midway) it is tried again at the next start, and as soon as Glance is installed or updated ([due]).
  */
 class GlanceImport(private val from: GlanceExport, private val to: ImportTarget) {
 
@@ -140,16 +140,34 @@ class GlanceImport(private val from: GlanceExport, private val to: ImportTarget)
     }
 
     companion object {
-        private var ran = false
+        /** Glance as it was at the last try in this process ([stamp]); null before the first. */
+        private var tried: Long? = null
 
         /**
-         * The import, when it is still to do: tried once per process at most, never on the main thread. Whoever asks
-         * while it runs waits for it, so nothing reads the settings or the chats halfway through.
+         * Whether to try now: never once it completed; else at the first use in a process, and again whenever Glance
+         * was installed or updated since the last try ([stamp] changed). A try with the same Glance as before would
+         * end the same way, so it is not repeated at every use.
          */
-        @Synchronized fun runOnce(ctx: Context): Result? {
-            if (ran) return null
-            ran = true
-            return runCatching { GlanceImport(FromGlance(ctx), ToMessaging(ctx)).run() }.getOrNull()
+        fun due(done: Boolean, tried: Long?, stamp: Long) = !done && tried != stamp
+
+        /** What tells one installed Glance from another: when its package last changed; 0 without Glance. */
+        @Suppress("DEPRECATION")
+        fun stamp(ctx: Context): Long = runCatching {
+            val pkg = ctx.packageManager.resolveContentProvider(FromGlance.AUTHORITY, 0)?.packageName ?: return 0L
+            ctx.packageManager.getPackageInfo(pkg, 0).lastUpdateTime.coerceAtLeast(1L)
+        }.getOrDefault(0L)
+
+        /**
+         * The import, when it is still to do ([due]): asked at every use of the assistant, never on the main thread.
+         * Whoever asks while it runs waits for it, so nothing reads the settings or the chats halfway through.
+         */
+        @Synchronized fun runIfDue(ctx: Context): Result? {
+            val app = ctx.applicationContext
+            val to = ToMessaging(app)
+            val stamp = stamp(app)
+            if (!due(to.done(), tried, stamp)) return null
+            tried = stamp
+            return runCatching { GlanceImport(FromGlance(app), to).run() }.getOrNull()
         }
     }
 }

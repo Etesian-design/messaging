@@ -24,6 +24,8 @@ object Agents {
     const val PARAM_LIMIT = "limit"
 
     const val ACTION_CHAT = "com.bompotis.etesian.messaging.AI_CHAT"
+    /** Opens the assistant's settings (the backends, their keys, the models, the MCP servers). The caller needs [PERMISSION]. */
+    const val ACTION_SETTINGS = "com.bompotis.etesian.messaging.AI_SETTINGS"
     const val EXTRA_CHAT = "chat"
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_PROMPT = "prompt"
@@ -81,14 +83,18 @@ class AgentsProvider : ContentProvider() {
         enforce()
         val app = ctx()
         // what Glance kept comes over before the first answer, also when another app asks before Messaging was opened
-        GlanceImport.runOnce(app)
+        GlanceImport.runIfDue(app)
         val config = Ai.config(app)
         val out = Bundle()
         when (method) {
             Agents.ENABLED -> {
                 val b = config.default()
                 out.putBoolean("enabled", b != null)
-                if (b != null) { out.putString("backend", b.id); out.putString("backend_label", b.label); out.putString("model", b.model) }
+                if (b != null) {
+                    out.putString("backend", b.id); out.putString("backend_label", b.label); out.putString("model", b.model)
+                    // a model on the phone takes seconds to load and the battery with it: not one to ask at every pause in typing
+                    out.putBoolean("on_phone", b.preset.style == ApiStyle.ON_DEVICE)
+                }
             }
             Agents.ANSWER -> {
                 val text = extras?.getString("text")?.trim().orEmpty()

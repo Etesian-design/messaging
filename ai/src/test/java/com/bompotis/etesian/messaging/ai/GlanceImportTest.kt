@@ -127,4 +127,26 @@ class GlanceImportTest {
         val r = GlanceImport(Glance(config, listOf(chat(3, "First"), "{broken")), here).run()
         assertFalse(r.done); assertEquals(1, r.chats)
     }
+
+    // --- when it is tried: at the first use, and again once Glance is installed or updated; never after it completed
+
+    @Test fun triedAtTheFirstUseOfAProcess() {
+        assertTrue(GlanceImport.due(done = false, tried = null, stamp = 0))     // no Glance yet: asked once, cheaply
+        assertTrue(GlanceImport.due(done = false, tried = null, stamp = 1700))
+    }
+
+    @Test fun notTriedAgainWhileGlanceIsTheSame() {
+        assertFalse(GlanceImport.due(done = false, tried = 0, stamp = 0))
+        assertFalse(GlanceImport.due(done = false, tried = 1700, stamp = 1700))
+    }
+
+    @Test fun triedAgainWhenGlanceIsInstalledOrUpdatedLater() {
+        assertTrue(GlanceImport.due(done = false, tried = 0, stamp = 1700))     // installed after Messaging
+        assertTrue(GlanceImport.due(done = false, tried = 1700, stamp = 1800))  // updated (an older Glance had no export)
+    }
+
+    @Test fun neverTriedOnceItCompleted() {
+        assertFalse(GlanceImport.due(done = true, tried = null, stamp = 1700))
+        assertFalse(GlanceImport.due(done = true, tried = 1700, stamp = 1800))
+    }
 }

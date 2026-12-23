@@ -1,0 +1,61 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 39cd6ef..5df36dc 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -359,15 +359,23 @@
+             android:exported="true"
+             android:permission="com.bompotis.etesian.permission.AGENTS" />
+         <!-- Etesian: the assistant's settings pages (backends, keys, MCP servers), from Settings. -->
++        <!-- Other Etesian apps that hold the agents permission open them too (Glance's settings point here). -->
+         <activity
+             android:name=".etesian.AiSettingsActivity"
+             android:configChanges="orientation|screenSize|keyboardHidden"
+-            android:exported="false"
++            android:exported="true"
++            android:permission="com.bompotis.etesian.permission.AGENTS"
+             android:label="@string/etesian_ai_settings"
+             android:parentActivityName="com.android.messaging.ui.appsettings.ApplicationSettingsActivity"
+             android:screenOrientation="user"
+             android:theme="@style/BugleTheme.SettingsActivity"
+-            android:windowSoftInputMode="adjustResize" />
++            android:windowSoftInputMode="adjustResize">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.AI_SETTINGS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity>
++
+         <!-- Etesian: the search API (etesian/search/SearchApi): read-only, for holders of the search permission. The
+              authority is the app's id and ".search". -->
+         <provider
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index 0c14ce2..6442d05 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -77,12 +77,6 @@ object AiChats {
+                 main.postDelayed({ scheduled = false; refresh() }, 500)
+             }
+         }
+-        // once: what Glance kept while the assistant lived there (it asks nothing once done)
+-        io.execute {
+-            runCatching { GlanceImport.runOnce(a) }.onFailure { Log.w(TAG, "import: $it") }.getOrNull()?.let { r ->
+-                if (r.backends + r.mcp + r.chats > 0) Log.i(TAG, "from Glance: ${r.backends} backends, ${r.mcp} MCP servers, ${r.chats} chats; done=${r.done}")
+-            }
+-        }
+         refresh()
+     }
+ 
+@@ -91,7 +85,12 @@ object AiChats {
+ 
+     /** Reads again (in the background) whether AI is on and what chats there are; the list follows. */
+     fun refresh() = io.execute {
+-        if (app == null) return@execute
++        val a = app ?: return@execute
++        // what Glance kept while the assistant lived there: once; until it has come over whole it is tried again when
++        // Glance is installed or updated (GlanceImport.runIfDue asks nothing otherwise)
++        runCatching { GlanceImport.runIfDue(a) }.onFailure { Log.w(TAG, "import: $it") }.getOrNull()?.let { r ->
++            if (r.backends + r.mcp + r.chats > 0) Log.i(TAG, "from Glance: ${r.backends} backends, ${r.mcp} MCP servers, ${r.chats} chats; done=${r.done}")
++        }
+         val was = on
+         on = runCatching { config().backends().isNotEmpty() }.getOrDefault(false)
+         chats = if (on) runCatching { read(0) }.onFailure { Log.w(TAG, "chats: $it") }.getOrDefault(emptyList()) else emptyList()

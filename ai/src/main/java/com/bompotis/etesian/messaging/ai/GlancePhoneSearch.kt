@@ -12,7 +12,8 @@ import android.os.Bundle
  *
  * - call `available`: a Bundle with the boolean `available`;
  * - query `content://<authority>/search?q=<text>&kinds=<a,b>&limit=<n>`: columns `ref`, `kind`, `title`, `detail`, `time`;
- * - call `open_result` (arg: a row's `ref`): Glance opens it; a Bundle with the boolean `opened`.
+ * - call `open_result` (arg: a row's `ref`): a Bundle with the boolean `opened` (false: no such result any more) and
+ *   `open`, the intent URI of Glance's opener for it, which Messaging starts.
  */
 class GlancePhoneSearch(ctx: Context) : PhoneSearch {
     companion object {
@@ -45,7 +46,18 @@ class GlancePhoneSearch(ctx: Context) : PhoneSearch {
         }
     }.getOrNull().orEmpty()
 
+    /**
+     * Glance answers with the intent of its own opener for the result; Messaging starts it, since Android lets only
+     * the app in front start a screen. Kept to Glance's package whatever the answer says.
+     */
     override fun open(ref: String): Boolean = runCatching {
-        app.contentResolver.call(AUTHORITY, "open_result", ref, Bundle())?.getBoolean("opened") == true
+        val out = app.contentResolver.call(AUTHORITY, "open_result", ref, Bundle()) ?: return false
+        if (!out.getBoolean("opened")) return false
+        @Suppress("DEPRECATION")
+        val glance = app.packageManager.resolveContentProvider(AUTHORITY, 0)?.packageName ?: return false
+        val intent = android.content.Intent.parseUri(out.getString("open") ?: return false, android.content.Intent.URI_INTENT_SCHEME)
+        intent.component = null; intent.selector = null
+        app.startActivity(intent.setPackage(glance).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
     }.getOrDefault(false)
 }
