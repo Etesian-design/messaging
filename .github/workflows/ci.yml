@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Every push and pull request: Conventional Commits (commitlint.config.mjs, also a local git hook after npm install),
 # then upstream is fetched at the commits of upstream.lock, the patches are applied and a release build is made.
-# Upstream Messaging has no unit tests. Runs on GitHub's own runners. The shared UI libraries are built from their
-# repository at the version gradle/libs.versions.toml names (etesianUi), so no package token is needed.
+# Upstream Messaging has no unit tests; the assistant (ai/) has, and they run. Runs on GitHub's own runners. The shared
+# UI libraries are built from their repository at the version gradle/libs.versions.toml names (etesianUi), so no
+# package token is needed.
 name: CI
 on:
   pull_request:
@@ -48,6 +49,8 @@ jobs:
           java-version: 21
       - name: Fetch upstream and apply the patches
         run: tools/fetch.sh
+      - name: Unit tests of the assistant
+        run: ./gradlew --no-daemon -PuiDir=android-ui :ai:testDebugUnitTest
       # Tried up to 3 times: a download that fails once (a Maven repository, the NDK) does not fail the build.
       - name: Release build
         run: |
