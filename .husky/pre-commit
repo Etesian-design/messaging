@@ -1,0 +1,6 @@
+# The scripts must parse and the workflows must be valid YAML; a change to the patches or to upstream's commits must
+# leave every patch applying (tools/fetch.sh --check touches no file of work/).
+for f in $(git diff --cached --name-only --diff-filter=ACM -- '*.sh'); do bash -n "$f" || exit 1; done
+yml=$(git diff --cached --name-only --diff-filter=ACM -- '.github/workflows/*.yml')
+[ -z "$yml" ] || python3 -c 'import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]' $yml || exit 1
+[ -z "$(git diff --cached --name-only -- patches upstream.lock tools/fetch.sh)" ] || tools/fetch.sh --check >/dev/null || exit 1

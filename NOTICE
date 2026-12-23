@@ -1,0 +1,17 @@
+Etesian Messaging
+Etesian, founded by Kyriakos Bompotis.
+
+The build files, scripts and documentation of this repository are licensed under the GNU Affero General Public
+License, version 3 only (AGPL-3.0-only, LICENSE), with the additional terms in ADDITIONAL-TERMS.md (section 7(b)
+attribution, section 7(e) names and logos, the Phorepoc exception).
+
+Third-party code under its own licence:
+- patches/: changes to LineageOS and AOSP projects, under the licence of the project they apply to (Apache-2.0);
+- stubs/: stand-ins for Android platform classes, used only to compile (Apache-2.0);
+- the Gradle wrapper (gradlew, gradlew.bat, gradle/wrapper; Apache-2.0).
+
+Fetched at build time and not stored here (upstream.lock names each source and commit): LineageOS Messaging and the
+Android Open Source Project's chips, photoviewer and vCard libraries (Apache-2.0), giflib (MIT), and Etesian's Cloud
+Companion client library (AGPL-3.0-only, as above). The app also includes AndroidX and Material Components, Guava and
+libphonenumber (Apache-2.0), and Etesian's shared UI libraries (AGPL-3.0-only, as above).
+No Nokia fonts, icons, wallpapers or sounds are included.

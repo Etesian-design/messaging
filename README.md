@@ -1,0 +1,59 @@
+# Etesian Messaging
+
+A text messaging app for Android (SMS and MMS), in a look inspired by the Nokia N9. It is the Messaging app of the
+[Etesian](https://github.com/Etesian-design) ROM, and it also installs on any phone with Android 13 or later, beside
+the messaging app the phone came with.
+
+It is the Messaging app of [LineageOS](https://github.com/LineageOS/android_packages_apps_Messaging) (the Android Open
+Source Project's) with Etesian's changes on top. This repository holds those changes as patches, and the build that
+fetches upstream, applies them and makes the app. It holds no copy of upstream.
+
+## Using it on a phone that is not Etesian
+
+- Open the app and make it the phone's SMS app when it asks. Android gives texts to one app only.
+- The buttons for a new message and the menu are in the app's own pages. On Etesian they are on the system's toolbar
+  at the bottom of the screen.
+- Chats from other networks and chats with AI models come from other Etesian apps (Cloud Companion and Glance). They
+  are not available on other phones yet.
+
+## Building
+
+You need a JDK (21), the Android SDK and git. The build downloads the Android NDK it needs.
+
+```
+tools/fetch.sh                      # upstream at the commits of upstream.lock, patched, into work/
+./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/
+```
+
+Etesian's shared UI libraries come from GitHub Packages, which wants a token even for public packages: set
+`GITHUB_PACKAGES_TOKEN` (a classic token with `read:packages`). Or put a checkout of
+[android-ui](https://github.com/Etesian-design/android-ui) beside this one (`../etesian-android-ui`, or
+`-PuiDir=<folder>`) and its sources are built instead.
+
+## What is where
+
+| | |
+|---|---|
+| `upstream.lock` | Each upstream source and the commit it is taken at |
+| `patches/<source>/` | The changes to that source, applied in file-name order. `0xxx` are Etesian's, the same as in the ROM. `1xxx-standalone-*` are needed only to build the app outside the ROM |
+| `tools/fetch.sh` | Fetches the sources into `work/` and applies the patches. `--check` only says whether every patch applies |
+| `app/`, `chips/`, `photoviewer/`, `vcard/`, `companion-client/` | The build of each part. The sources are in `work/` |
+
+## Changing the app
+
+Run `tools/fetch.sh`, change the files in `work/<source>`, and save the change as a patch:
+`git -C work/<source> diff > patches/<source>/<number>-<name>.patch` gives every change to that source since
+upstream, so keep the part that is new. `tools/fetch.sh` puts `work/` back to upstream plus the patches each time it
+runs: a change that is not in a patch is lost.
+
+To move to a newer upstream, change the commit in `upstream.lock` and run `tools/fetch.sh`. It stops at the first
+patch that no longer applies.
+
+## Commits
+
+[Conventional Commits](https://www.conventionalcommits.org), checked by a git hook after `npm install` and by CI.
+
+## Licence
+
+AGPL-3.0-only with additional terms for the build and scripts; the patches are under the licence of the code they
+change (Apache-2.0). See `LICENSE`, `ADDITIONAL-TERMS.md`, `NOTICE` and `TRADEMARKS.md`.

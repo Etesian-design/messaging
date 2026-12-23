@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+node_modules/
+*.iml
+.idea/
+.kotlin/
+.cxx/
+/release/
+android-ui/
+# the upstream sources, fetched and patched by tools/fetch.sh
+/work/
