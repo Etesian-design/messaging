@@ -8,6 +8,9 @@
 #   tools/fetch.sh            fetch and patch
 #   tools/fetch.sh --check    only say whether every patch applies; the files in work/ are left as they are
 set -euo pipefail
+# In a hook git names the repository it works for (GIT_DIR in a worktree), and `git -C` obeys: without this line the hook's
+# run of this script writes upstream's address into our own repository.
+unset $(git rev-parse --local-env-vars)
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$HERE/work"
 CHECK=""; [ "${1:-}" = --check ] && CHECK=1
