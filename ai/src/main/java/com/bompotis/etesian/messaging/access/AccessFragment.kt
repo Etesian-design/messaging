@@ -102,7 +102,9 @@ class AccessFragment : PreferenceFragmentCompat() {
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
             value = if (inherited != null && given == null) "" else now.id
             val chosen = if (inherited != null && given == null) inherited.first else words.rule(now)
-            summary = listOfNotNull(chosen, extra, words.note(c, now, who is ModelSubject)).joinToString("\n")
+            // taken away from a model, not merely never given: what it wrote before stays
+            val taken = now == Rule.DENY && who is ModelSubject && (c in Capability.MESSAGES || c == Capability.PHONE) && (given ?: gate.given(who.copy(model = ""), c)) != null
+            summary = listOfNotNull(chosen, extra, s(R.string.access_deny_note).takeIf { taken }, words.note(c, now, who is ModelSubject)).joinToString("\n")
             setOnPreferenceChangeListener { _, v ->
                 saved(gate.set(who, mapOf(c to (v as String).ifEmpty { null }?.let { Rule.of(it) }), name))
                 view?.post { if (isAdded) build() }

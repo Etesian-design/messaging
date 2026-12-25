@@ -98,6 +98,7 @@
     <string name="access_allow">Allow</string>
     <string name="access_ask">Ask each time</string>
     <string name="access_deny">Don\'t allow</string>
+    <string name="access_deny_note">What it already wrote in a chat stays there, and goes to it again when you write on in that chat. Delete the chat to end that.</string>
     <string name="access_texts">Search your texts</string>
     <string name="access_chats">Search your chats from other networks</string>
     <string name="access_encrypted">Search your encrypted chats</string>
