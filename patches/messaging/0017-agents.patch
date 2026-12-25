@@ -54,6 +54,34 @@ index dbb99ef..963cce0 100644
          <service android:name="android.support.v7.mms.MmsService" />
      </application>
  
+diff --git a/res/drawable/etesian_ai_account_bubble.xml b/res/drawable/etesian_ai_account_bubble.xml
+index 297b9e0..aceaf6e 100644
+--- a/res/drawable/etesian_ai_account_bubble.xml
++++ b/res/drawable/etesian_ai_account_bubble.xml
+@@ -3,8 +3,8 @@
+     SPDX-FileCopyrightText: 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+ -->
+-<!-- Etesian: the account bubble of an AI chat, beside the composer and in the title: the backend's name on N9 blue,
+-     where another network's chat has its squircle (no icon: the backend's name says it). -->
++<!-- Etesian: the account bubble of a conversation with an agent, beside the composer and in the title: "Agent" on N9
++     blue, where another network's chat has its squircle (no icon: the word says it). -->
+ <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+     <solid android:color="@color/n9_blue" />
+     <corners android:radius="8dp" />
+diff --git a/res/layout/contact_picker_fragment.xml b/res/layout/contact_picker_fragment.xml
+index 711f83a..d780652 100644
+--- a/res/layout/contact_picker_fragment.xml
++++ b/res/layout/contact_picker_fragment.xml
+@@ -95,7 +95,7 @@
+                 android:layout_height="wrap_content"
+                 android:layout_gravity="center_vertical"
+                 android:minHeight="@dimen/compose_message_contacts_height"
+-                android:popupBackground="@color/window_background"
++                android:popupBackground="@color/etesian_to_list"
+                 android:dropDownWidth="match_parent"
+                 android:hint="@string/recipient_hint"
+                 app:avatarPosition="start"
 diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
 deleted file mode 100644
 index 9ed2978..0000000
@@ -488,6 +516,19 @@ index 5a09318..d35ff1c 100644
      </LinearLayout>
 -</LinearLayout>
 +</com.android.messaging.etesian.ChatLayout>
+diff --git a/res/layout/etesian_chat_title.xml b/res/layout/etesian_chat_title.xml
+index ded4319..8eab40c 100644
+--- a/res/layout/etesian_chat_title.xml
++++ b/res/layout/etesian_chat_title.xml
+@@ -22,7 +22,7 @@
+         android:src="@drawable/n9_cloud_companion"
+         android:contentDescription="@string/etesian_via_cloud_companion" />
+ 
+-    <!-- a chat of the phone's own account: whether it is encrypted, in the bubble an AI chat has its backend in -->
++    <!-- a chat of the phone's own account: whether it is encrypted, in the bubble that says "Agent" for an agent -->
+     <TextView
+         android:id="@+id/chat_title_badge"
+         android:layout_width="wrap_content"
 diff --git a/res/menu/conversation_list_fragment_menu.xml b/res/menu/conversation_list_fragment_menu.xml
 index 5a04b61..4b6c878 100644
 --- a/res/menu/conversation_list_fragment_menu.xml
@@ -557,6 +598,19 @@ index d1c6c2c..5b379bd 100644
      <item android:id="@+id/etesian_new_chat" android:title="@string/etesian_chat_new" android:visible="false" />
 -    <item android:id="@+id/etesian_new_ai_chat" android:title="@string/etesian_ai_new_chat" />
  </menu>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 397d721..d3e1f90 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -72,6 +72,8 @@
+     <color name="color_filter_base_color">#ff0000</color>
+ 
+     <color name="contact_avatar_pressed_color">#40000000</color>
++    <!-- Etesian: the names found for the "To:" field, light on any background as the rest of that screen -->
++    <color name="etesian_to_list">#F4F4F4</color>
+     <color name="contact_list_text_primary">#4d4d4d</color>
+     <color name="contact_list_text_secondary">#999999</color>
+ 
 diff --git a/res/values/strings.xml b/res/values/strings.xml
 index a61776c..fc5e864 100644
 --- a/res/values/strings.xml
@@ -925,10 +979,10 @@ index 0000000..22109a6
 +}
 diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
 new file mode 100644
-index 0000000..2b3841f
+index 0000000..8c53e43
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/AgentThread.kt
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,188 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -942,6 +996,7 @@ index 0000000..2b3841f
 +import android.view.MenuItem
 +import android.widget.CheckBox
 +import android.widget.FrameLayout
++import android.widget.TextView
 +import androidx.appcompat.app.AlertDialog
 +import com.android.messaging.R
 +import com.bompotis.etesian.messaging.access.Reply
@@ -1105,12 +1160,15 @@ index 0000000..2b3841f
 +    private fun compact() = io.execute { ChatEngine.compact(app, chat) }
 +
 +    private fun clear(a: ChatActivity) {
-+        val also = CheckBox(a).apply { setText(R.string.etesian_agent_clear_also) }
++        val question = AlertDialog.Builder(a)
++        val also = CheckBox(question.context).apply { setText(R.string.etesian_agent_clear_also) }
 +        val side = (20 * a.resources.displayMetrics.density).toInt()
-+        AlertDialog.Builder(a).setTitle(R.string.etesian_agent_clear_q).setMessage(a.getString(R.string.etesian_agent_clear_text, agent?.name ?: AiChats.nameless(app)))
++        question.setTitle(R.string.etesian_agent_clear_q).setMessage(a.getString(R.string.etesian_agent_clear_text, agent?.name ?: AiChats.nameless(app)))
 +            .setView(FrameLayout(a).apply { setPadding(side, side / 2, side, 0); addView(also) })
 +            .setPositiveButton(R.string.etesian_agent_clear) { _, _ -> val all = also.isChecked; io.execute { ChatEngine.clear(app, chat, all) } }
 +            .setNegativeButton(android.R.string.cancel, null).show()
++            // the question's own colour, not the page's: they differ on a dark background
++            .findViewById<TextView>(android.R.id.message)?.let { also.setTextColor(it.textColors) }
 +    }
 +}
 diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
