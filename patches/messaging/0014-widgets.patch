@@ -1,0 +1,2618 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 676ac01..68f1449 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -707,6 +707,56 @@
+             </intent-filter>
+         </activity>
+ 
++        <!-- Etesian: the home screen's widgets (etesian/widget); LineageOS's two above are kept for those already placed. -->
++        <receiver
++            android:name=".etesian.widget.MessagesWidget"
++            android:exported="true"
++            android:label="@string/etesian_widget_messages">
++            <intent-filter>
++                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
++                <action android:name="android.intent.action.TIME_SET" />
++                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
++                <action android:name="android.intent.action.LOCALE_CHANGED" />
++            </intent-filter>
++            <meta-data
++                android:name="android.appwidget.provider"
++                android:resource="@xml/etesian_widget_messages" />
++        </receiver>
++        <receiver
++            android:name=".etesian.widget.ConversationWidget"
++            android:exported="true"
++            android:label="@string/etesian_widget_conversation">
++            <intent-filter>
++                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
++            </intent-filter>
++            <meta-data
++                android:name="android.appwidget.provider"
++                android:resource="@xml/etesian_widget_conversation" />
++        </receiver>
++        <activity
++            android:name=".etesian.widget.WidgetSettingsActivity"
++            android:configChanges="orientation|screenSize|keyboardHidden"
++            android:excludeFromRecents="true"
++            android:exported="true"
++            android:taskAffinity=""
++            android:theme="@style/BugleTheme.SettingsActivity">
++            <intent-filter>
++                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
++            </intent-filter>
++        </activity>
++        <activity
++            android:name=".etesian.widget.WidgetOpenActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:noHistory="true"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++        <!-- Etesian: the widgets follow the Etesian background when the user chooses another. -->
++        <service
++            android:name=".etesian.widget.BackgroundJob"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE" />
++
+         <service android:name="android.support.v7.mms.MmsService" />
+     </application>
+ 
+diff --git a/res/color/etesian_widget_done.xml b/res/color/etesian_widget_done.xml
+new file mode 100644
+index 0000000..bfa363c
+--- /dev/null
++++ b/res/color/etesian_widget_done.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="#8C8C8C" />
++    <item android:color="@color/lineage_accent" />
++</selector>
+diff --git a/res/drawable/etesian_widget_black.xml b/res/drawable/etesian_widget_black.xml
+new file mode 100644
+index 0000000..d0e80af
+--- /dev/null
++++ b/res/drawable/etesian_widget_black.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#000000" />
++    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
++</shape>
+diff --git a/res/drawable/etesian_widget_glass.xml b/res/drawable/etesian_widget_glass.xml
+new file mode 100644
+index 0000000..a452cf3
+--- /dev/null
++++ b/res/drawable/etesian_widget_glass.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#B3000000" />
++    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
++</shape>
+diff --git a/res/drawable/etesian_widget_grey.xml b/res/drawable/etesian_widget_grey.xml
+new file mode 100644
+index 0000000..d1a0962
+--- /dev/null
++++ b/res/drawable/etesian_widget_grey.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#121212" />
++    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
++</shape>
+diff --git a/res/drawable/etesian_widget_light.xml b/res/drawable/etesian_widget_light.xml
+new file mode 100644
+index 0000000..f43f8e3
+--- /dev/null
++++ b/res/drawable/etesian_widget_light.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#F4F4F4" />
++    <corners android:radius="@android:dimen/system_app_widget_background_radius" />
++</shape>
+diff --git a/res/drawable/etesian_widget_rule_dark.xml b/res/drawable/etesian_widget_rule_dark.xml
+new file mode 100644
+index 0000000..2c6ee56
+--- /dev/null
++++ b/res/drawable/etesian_widget_rule_dark.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- n9_list_rule in one look, whatever the mode of who shows it. -->
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:bottom="1dp"><color android:color="#000000" /></item>
++    <item android:top="1dp"><color android:color="#26FFFFFF" /></item>
++</layer-list>
+diff --git a/res/drawable/etesian_widget_rule_light.xml b/res/drawable/etesian_widget_rule_light.xml
+new file mode 100644
+index 0000000..10c8fb1
+--- /dev/null
++++ b/res/drawable/etesian_widget_rule_light.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- n9_list_rule in one look, whatever the mode of who shows it. -->
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:bottom="1dp"><color android:color="#D0D0D0" /></item>
++    <item android:top="1dp"><color android:color="#FFFFFF" /></item>
++</layer-list>
+diff --git a/res/drawable/etesian_widget_strip_dark.xml b/res/drawable/etesian_widget_strip_dark.xml
+new file mode 100644
+index 0000000..4a41a35
+--- /dev/null
++++ b/res/drawable/etesian_widget_strip_dark.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- n9_compose_strip on a dark page. -->
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item><shape><solid android:color="#26FFFFFF" /></shape></item>
++    <item android:top="1dp"><shape><solid android:color="#FF1E1E1E" /></shape></item>
++</layer-list>
+diff --git a/res/layout/etesian_widget_conversation.xml b/res/layout/etesian_widget_conversation.xml
+new file mode 100644
+index 0000000..b025912
+--- /dev/null
++++ b/res/layout/etesian_widget_conversation.xml
+@@ -0,0 +1,123 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/background"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="@drawable/etesian_widget_light"
++    android:clipToOutline="true">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:orientation="vertical">
++        <LinearLayout
++            android:id="@+id/widget_head"
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="?android:attr/selectableItemBackground"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++            <ImageView
++                android:id="@+id/widget_picture"
++                android:layout_width="32dp"
++                android:layout_height="32dp"
++                android:layout_marginEnd="10dp"
++                android:importantForAccessibility="no" />
++
++            <TextView
++                android:id="@+id/widget_title"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:fontFamily="sans-serif-light"
++                android:singleLine="true"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_text_light"
++                android:textSize="22sp" />
++
++            <TextView
++                android:id="@+id/widget_label"
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="8dp"
++                android:singleLine="true"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="12sp" />
++        </LinearLayout>
++
++        <ImageView
++            android:id="@+id/widget_rule"
++            android:layout_width="match_parent"
++            android:layout_height="2dp"
++            android:importantForAccessibility="no"
++            android:scaleType="fitXY"
++            android:src="@drawable/etesian_widget_rule_light" />
++
++        <FrameLayout
++            android:id="@+id/widget_body"
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1">
++
++            <ListView
++                android:id="@+id/widget_list"
++                android:layout_width="match_parent"
++                android:layout_height="match_parent"
++                android:clipToPadding="false"
++                android:divider="@null"
++                android:dividerHeight="0dp"
++                android:listSelector="@android:color/transparent"
++                android:stackFromBottom="true"
++                android:transcriptMode="alwaysScroll" />
++
++            <TextView
++                android:id="@+id/widget_empty"
++                android:layout_width="match_parent"
++                android:layout_height="match_parent"
++                android:gravity="center"
++                android:padding="16dp"
++                android:text="@string/etesian_widget_choose"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="14sp" />
++        </FrameLayout>
++
++        <!-- As the composer on the conversation's screen; a tap opens it there, ready to write. -->
++        <LinearLayout
++            android:id="@+id/widget_strip"
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="@drawable/n9_compose_strip"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++
++            <ImageView
++                android:id="@+id/widget_service"
++                android:layout_width="22dp"
++                android:layout_height="22dp"
++                android:importantForAccessibility="no"
++                android:src="@drawable/n9_service_sms" />
++
++            <TextView
++                android:id="@+id/widget_hint"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="12dp"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:singleLine="true"
++                android:text="@string/n9_compose_hint"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="15sp" />
++        </LinearLayout>
++    </LinearLayout>
++</FrameLayout>
+diff --git a/res/layout/etesian_widget_conversation_low.xml b/res/layout/etesian_widget_conversation_low.xml
+new file mode 100644
+index 0000000..cce6816
+--- /dev/null
++++ b/res/layout/etesian_widget_conversation_low.xml
+@@ -0,0 +1,58 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: the widget of one conversation where it is too low for bubbles: as in the list, who and what. -->
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/background"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="@drawable/etesian_widget_light"
++    android:clipToOutline="true">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:orientation="vertical">
++        <LinearLayout
++            android:id="@+id/widget_body"
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1"
++            android:gravity="center_vertical"
++            android:orientation="vertical" />
++
++        <!-- As the composer on the conversation's screen; a tap opens it there, ready to write. -->
++        <LinearLayout
++            android:id="@+id/widget_strip"
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="@drawable/n9_compose_strip"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++
++            <ImageView
++                android:id="@+id/widget_service"
++                android:layout_width="22dp"
++                android:layout_height="22dp"
++                android:importantForAccessibility="no"
++                android:src="@drawable/n9_service_sms" />
++
++            <TextView
++                android:id="@+id/widget_hint"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="12dp"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:singleLine="true"
++                android:text="@string/n9_compose_hint"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="15sp" />
++        </LinearLayout>
++    </LinearLayout>
++</FrameLayout>
+diff --git a/res/layout/etesian_widget_conversation_preview.xml b/res/layout/etesian_widget_conversation_preview.xml
+new file mode 100644
+index 0000000..2a9abe2
+--- /dev/null
++++ b/res/layout/etesian_widget_conversation_preview.xml
+@@ -0,0 +1,190 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/background"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="@drawable/etesian_widget_light"
++    android:clipToOutline="true">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:orientation="vertical">
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="?android:attr/selectableItemBackground"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++            <ImageView
++                android:src="@drawable/n9_service_sms"
++                android:layout_width="32dp"
++                android:layout_height="32dp"
++                android:layout_marginEnd="10dp"
++                android:importantForAccessibility="no" />
++
++            <TextView
++                android:text="@string/etesian_widget_sample_name_1"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:fontFamily="sans-serif-light"
++                android:singleLine="true"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_text_light"
++                android:textSize="22sp" />
++
++            <TextView
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="8dp"
++                android:singleLine="true"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="12sp" />
++        </LinearLayout>
++
++        <ImageView
++            android:layout_width="match_parent"
++            android:layout_height="2dp"
++            android:importantForAccessibility="no"
++            android:scaleType="fitXY"
++            android:src="@drawable/etesian_widget_rule_light" />
++
++        <FrameLayout
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1">
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="match_parent"
++                android:background="@drawable/n9_conversation_background"
++                android:gravity="bottom"
++                android:orientation="vertical">
++                <LinearLayout
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:gravity="right"
++                    android:orientation="horizontal"
++                    android:paddingRight="12dp"
++                    android:paddingTop="3dp"
++                    android:paddingLeft="36dp"
++                    android:paddingBottom="3dp">
++
++                    <LinearLayout
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content"
++                        android:background="@drawable/n9_bubble_incoming"
++                        android:orientation="vertical"
++                        android:paddingRight="21dp"
++                        android:paddingTop="8dp"
++                        android:paddingLeft="12dp"
++                        android:paddingBottom="8dp">
++
++                        <TextView
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:ellipsize="end"
++                            android:singleLine="true"
++                            android:textColor="@color/timestamp_text_incoming"
++                            android:textSize="12sp"
++                            android:visibility="gone" />
++
++                        <TextView
++                            android:text="@string/etesian_widget_sample_text_1"
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:ellipsize="end"
++                            android:maxLines="8"
++                            android:textColor="@color/message_text_color_incoming"
++                            android:textSize="15sp" />
++
++                        <TextView
++                            android:text="10:24"
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:layout_marginTop="2dp"
++                            android:singleLine="true"
++                            android:textColor="@color/timestamp_text_incoming"
++                            android:textSize="12sp" />
++                    </LinearLayout>
++                </LinearLayout>
++                <LinearLayout
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:gravity="left"
++                    android:orientation="horizontal"
++                    android:paddingLeft="12dp"
++                    android:paddingTop="3dp"
++                    android:paddingRight="36dp"
++                    android:paddingBottom="3dp">
++
++                    <LinearLayout
++                        android:layout_width="wrap_content"
++                        android:layout_height="wrap_content"
++                        android:background="@drawable/n9_bubble_outgoing"
++                        android:orientation="vertical"
++                        android:paddingLeft="21dp"
++                        android:paddingTop="8dp"
++                        android:paddingRight="12dp"
++                        android:paddingBottom="8dp">
++
++                        <TextView
++                            android:text="@string/etesian_widget_sample_text_2"
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:ellipsize="end"
++                            android:maxLines="8"
++                            android:textColor="@color/message_text_color_outgoing"
++                            android:textSize="15sp" />
++
++                        <TextView
++                            android:text="10:25"
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:layout_marginTop="2dp"
++                            android:singleLine="true"
++                            android:textColor="@color/timestamp_text_outgoing"
++                            android:textSize="12sp" />
++                    </LinearLayout>
++                </LinearLayout>
++            </LinearLayout>
++        </FrameLayout>
++
++        <!-- As the composer on the conversation's screen; a tap opens it there, ready to write. -->
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="@drawable/n9_compose_strip"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++
++            <ImageView
++                android:layout_width="22dp"
++                android:layout_height="22dp"
++                android:importantForAccessibility="no"
++                android:src="@drawable/n9_service_sms" />
++
++            <TextView
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="12dp"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:singleLine="true"
++                android:text="@string/n9_compose_hint"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="15sp" />
++        </LinearLayout>
++    </LinearLayout>
++</FrameLayout>
+diff --git a/res/layout/etesian_widget_messages.xml b/res/layout/etesian_widget_messages.xml
+new file mode 100644
+index 0000000..a271913
+--- /dev/null
++++ b/res/layout/etesian_widget_messages.xml
+@@ -0,0 +1,74 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/background"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="@drawable/etesian_widget_light"
++    android:clipToOutline="true">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:orientation="vertical">
++        <LinearLayout
++            android:id="@+id/widget_head"
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="?android:attr/selectableItemBackground"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++            <TextView
++                android:id="@+id/widget_title"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:fontFamily="sans-serif-light"
++                android:singleLine="true"
++                android:text="@string/etesian_widget_messages"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_text_light"
++                android:textSize="22sp" />
++        </LinearLayout>
++
++        <ImageView
++            android:id="@+id/widget_rule"
++            android:layout_width="match_parent"
++            android:layout_height="2dp"
++            android:importantForAccessibility="no"
++            android:scaleType="fitXY"
++            android:src="@drawable/etesian_widget_rule_light" />
++
++        <FrameLayout
++            android:id="@+id/widget_body"
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1">
++
++            <ListView
++                android:id="@+id/widget_list"
++                android:layout_width="match_parent"
++                android:layout_height="match_parent"
++                android:clipToPadding="false"
++                android:divider="@null"
++                android:dividerHeight="0dp"
++                android:listSelector="@android:color/transparent" />
++
++            <TextView
++                android:id="@+id/widget_empty"
++                android:layout_width="match_parent"
++                android:layout_height="match_parent"
++                android:gravity="center"
++                android:padding="16dp"
++                android:text="@string/etesian_widget_none"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="14sp" />
++        </FrameLayout>
++    </LinearLayout>
++</FrameLayout>
+diff --git a/res/layout/etesian_widget_messages_preview.xml b/res/layout/etesian_widget_messages_preview.xml
+new file mode 100644
+index 0000000..f4a9aab
+--- /dev/null
++++ b/res/layout/etesian_widget_messages_preview.xml
+@@ -0,0 +1,323 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/background"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="@drawable/etesian_widget_light"
++    android:clipToOutline="true">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:orientation="vertical">
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:background="?android:attr/selectableItemBackground"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp">
++            <TextView
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:ellipsize="end"
++                android:fontFamily="sans-serif-light"
++                android:singleLine="true"
++                android:text="@string/etesian_widget_messages"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_text_light"
++                android:textSize="22sp" />
++        </LinearLayout>
++
++        <ImageView
++            android:layout_width="match_parent"
++            android:layout_height="2dp"
++            android:importantForAccessibility="no"
++            android:scaleType="fitXY"
++            android:src="@drawable/etesian_widget_rule_light" />
++
++        <FrameLayout
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1">
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="vertical">
++                <LinearLayout
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:background="?android:attr/selectableItemBackground"
++                    android:orientation="vertical">
++
++                    <LinearLayout
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:baselineAligned="false"
++                        android:gravity="center_vertical"
++                        android:orientation="horizontal"
++                        android:paddingStart="16dp"
++                        android:paddingTop="8dp"
++                        android:paddingEnd="16dp"
++                        android:paddingBottom="8dp">
++
++                        <FrameLayout
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:layout_marginEnd="12dp">
++
++                            <ImageView
++                                android:src="@drawable/n9_service_sms"
++                                android:layout_width="48dp"
++                                android:layout_height="48dp"
++                                android:importantForAccessibility="no" />
++
++                            <ImageView
++                                android:layout_width="16dp"
++                                android:layout_height="16dp"
++                                android:layout_gravity="top|end"
++                                android:importantForAccessibility="no"
++                                android:src="@drawable/n9_unread_badge" />
++                        </FrameLayout>
++
++                        <LinearLayout
++                            android:layout_width="0dp"
++                            android:layout_height="wrap_content"
++                            android:layout_weight="1"
++                            android:orientation="vertical">
++
++                            <LinearLayout
++                                android:layout_width="match_parent"
++                                android:layout_height="wrap_content"
++                                android:orientation="horizontal">
++
++                                <TextView
++                                    android:text="@string/etesian_widget_sample_name_1"
++                                    android:layout_width="0dp"
++                                    android:layout_height="wrap_content"
++                                    android:layout_weight="1"
++                                    android:ellipsize="end"
++                                    android:singleLine="true"
++                                    android:textAlignment="viewStart"
++                                    android:textColor="@color/etesian_widget_text_light"
++                                    android:textSize="16sp"
++                                    android:textStyle="bold" />
++
++                                <TextView
++                                    android:text="10:24"
++                                    android:layout_width="wrap_content"
++                                    android:layout_height="wrap_content"
++                                    android:layout_marginStart="8dp"
++                                    android:singleLine="true"
++                                    android:textColor="@color/etesian_widget_soft_light"
++                                    android:textSize="12sp" />
++                            </LinearLayout>
++
++                            <TextView
++                                android:text="@string/etesian_widget_sample_text_1"
++                                android:layout_width="match_parent"
++                                android:layout_height="wrap_content"
++                                android:ellipsize="end"
++                                android:singleLine="true"
++                                android:textAlignment="viewStart"
++                                android:textColor="@color/etesian_widget_soft_light"
++                                android:textSize="14sp" />
++                        </LinearLayout>
++                    </LinearLayout>
++
++                    <ImageView
++                        android:layout_width="match_parent"
++                        android:layout_height="2dp"
++                        android:importantForAccessibility="no"
++                        android:scaleType="fitXY"
++                        android:src="@drawable/etesian_widget_rule_light" />
++                </LinearLayout>
++                <LinearLayout
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:background="?android:attr/selectableItemBackground"
++                    android:orientation="vertical">
++
++                    <LinearLayout
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:baselineAligned="false"
++                        android:gravity="center_vertical"
++                        android:orientation="horizontal"
++                        android:paddingStart="16dp"
++                        android:paddingTop="8dp"
++                        android:paddingEnd="16dp"
++                        android:paddingBottom="8dp">
++
++                        <FrameLayout
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:layout_marginEnd="12dp">
++
++                            <ImageView
++                                android:src="@drawable/n9_service_signal"
++                                android:layout_width="48dp"
++                                android:layout_height="48dp"
++                                android:importantForAccessibility="no" />
++
++                            <ImageView
++                                android:layout_width="16dp"
++                                android:layout_height="16dp"
++                                android:layout_gravity="top|end"
++                                android:importantForAccessibility="no"
++                                android:src="@drawable/n9_unread_badge"
++                                android:visibility="gone" />
++                        </FrameLayout>
++
++                        <LinearLayout
++                            android:layout_width="0dp"
++                            android:layout_height="wrap_content"
++                            android:layout_weight="1"
++                            android:orientation="vertical">
++
++                            <LinearLayout
++                                android:layout_width="match_parent"
++                                android:layout_height="wrap_content"
++                                android:orientation="horizontal">
++
++                                <TextView
++                                    android:text="@string/etesian_widget_sample_name_2"
++                                    android:layout_width="0dp"
++                                    android:layout_height="wrap_content"
++                                    android:layout_weight="1"
++                                    android:ellipsize="end"
++                                    android:singleLine="true"
++                                    android:textAlignment="viewStart"
++                                    android:textColor="@color/etesian_widget_text_light"
++                                    android:textSize="16sp"
++                                    android:textStyle="bold" />
++
++                                <TextView
++                                    android:text="9:51 | Signal"
++                                    android:layout_width="wrap_content"
++                                    android:layout_height="wrap_content"
++                                    android:layout_marginStart="8dp"
++                                    android:singleLine="true"
++                                    android:textColor="@color/etesian_widget_soft_light"
++                                    android:textSize="12sp" />
++                            </LinearLayout>
++
++                            <TextView
++                                android:text="@string/etesian_widget_sample_text_2"
++                                android:layout_width="match_parent"
++                                android:layout_height="wrap_content"
++                                android:ellipsize="end"
++                                android:singleLine="true"
++                                android:textAlignment="viewStart"
++                                android:textColor="@color/etesian_widget_soft_light"
++                                android:textSize="14sp" />
++                        </LinearLayout>
++                    </LinearLayout>
++
++                    <ImageView
++                        android:layout_width="match_parent"
++                        android:layout_height="2dp"
++                        android:importantForAccessibility="no"
++                        android:scaleType="fitXY"
++                        android:src="@drawable/etesian_widget_rule_light" />
++                </LinearLayout>
++                <LinearLayout
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:background="?android:attr/selectableItemBackground"
++                    android:orientation="vertical">
++
++                    <LinearLayout
++                        android:layout_width="match_parent"
++                        android:layout_height="wrap_content"
++                        android:baselineAligned="false"
++                        android:gravity="center_vertical"
++                        android:orientation="horizontal"
++                        android:paddingStart="16dp"
++                        android:paddingTop="8dp"
++                        android:paddingEnd="16dp"
++                        android:paddingBottom="8dp">
++
++                        <FrameLayout
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:layout_marginEnd="12dp">
++
++                            <ImageView
++                                android:src="@drawable/n9_service_xmpp"
++                                android:layout_width="48dp"
++                                android:layout_height="48dp"
++                                android:importantForAccessibility="no" />
++
++                            <ImageView
++                                android:layout_width="16dp"
++                                android:layout_height="16dp"
++                                android:layout_gravity="top|end"
++                                android:importantForAccessibility="no"
++                                android:src="@drawable/n9_unread_badge"
++                                android:visibility="gone" />
++                        </FrameLayout>
++
++                        <LinearLayout
++                            android:layout_width="0dp"
++                            android:layout_height="wrap_content"
++                            android:layout_weight="1"
++                            android:orientation="vertical">
++
++                            <LinearLayout
++                                android:layout_width="match_parent"
++                                android:layout_height="wrap_content"
++                                android:orientation="horizontal">
++
++                                <TextView
++                                    android:text="@string/etesian_widget_sample_name_3"
++                                    android:layout_width="0dp"
++                                    android:layout_height="wrap_content"
++                                    android:layout_weight="1"
++                                    android:ellipsize="end"
++                                    android:singleLine="true"
++                                    android:textAlignment="viewStart"
++                                    android:textColor="@color/etesian_widget_text_light"
++                                    android:textSize="16sp"
++                                    android:textStyle="bold" />
++
++                                <TextView
++                                    android:text="8:07 | XMPP"
++                                    android:layout_width="wrap_content"
++                                    android:layout_height="wrap_content"
++                                    android:layout_marginStart="8dp"
++                                    android:singleLine="true"
++                                    android:textColor="@color/etesian_widget_soft_light"
++                                    android:textSize="12sp" />
++                            </LinearLayout>
++
++                            <TextView
++                                android:text="@string/etesian_widget_sample_text_3"
++                                android:layout_width="match_parent"
++                                android:layout_height="wrap_content"
++                                android:ellipsize="end"
++                                android:singleLine="true"
++                                android:textAlignment="viewStart"
++                                android:textColor="@color/etesian_widget_soft_light"
++                                android:textSize="14sp" />
++                        </LinearLayout>
++                    </LinearLayout>
++
++                    <ImageView
++                        android:layout_width="match_parent"
++                        android:layout_height="2dp"
++                        android:importantForAccessibility="no"
++                        android:scaleType="fitXY"
++                        android:src="@drawable/etesian_widget_rule_light" />
++                </LinearLayout>
++            </LinearLayout>
++        </FrameLayout>
++    </LinearLayout>
++</FrameLayout>
+diff --git a/res/layout/etesian_widget_received.xml b/res/layout/etesian_widget_received.xml
+new file mode 100644
+index 0000000..b1be456
+--- /dev/null
++++ b/res/layout/etesian_widget_received.xml
+@@ -0,0 +1,56 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: a message received: on the right, in the bubble of the conversations (whose tail is on that side in every language). -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/widget_row"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:gravity="right"
++    android:orientation="horizontal"
++    android:paddingRight="12dp"
++    android:paddingTop="3dp"
++    android:paddingLeft="36dp"
++    android:paddingBottom="3dp">
++
++    <LinearLayout
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:background="@drawable/n9_bubble_incoming"
++        android:orientation="vertical"
++        android:paddingRight="21dp"
++        android:paddingTop="8dp"
++        android:paddingLeft="12dp"
++        android:paddingBottom="8dp">
++
++        <TextView
++            android:id="@+id/widget_sender"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:singleLine="true"
++            android:textColor="@color/timestamp_text_incoming"
++            android:textSize="12sp"
++            android:visibility="gone" />
++
++        <TextView
++            android:id="@+id/widget_text"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="8"
++            android:textColor="@color/message_text_color_incoming"
++            android:textSize="15sp" />
++
++        <TextView
++            android:id="@+id/widget_time"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="2dp"
++            android:singleLine="true"
++            android:textColor="@color/timestamp_text_incoming"
++            android:textSize="12sp" />
++    </LinearLayout>
++</LinearLayout>
+diff --git a/res/layout/etesian_widget_row.xml b/res/layout/etesian_widget_row.xml
+new file mode 100644
+index 0000000..4340a97
+--- /dev/null
++++ b/res/layout/etesian_widget_row.xml
+@@ -0,0 +1,100 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/widget_row"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:background="?android:attr/selectableItemBackground"
++    android:orientation="vertical">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:baselineAligned="false"
++        android:gravity="center_vertical"
++        android:orientation="horizontal"
++        android:paddingStart="16dp"
++        android:paddingTop="8dp"
++        android:paddingEnd="16dp"
++        android:paddingBottom="8dp">
++
++        <FrameLayout
++            android:id="@+id/widget_picture_box"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginEnd="12dp">
++
++            <ImageView
++                android:id="@+id/widget_picture"
++                android:layout_width="48dp"
++                android:layout_height="48dp"
++                android:importantForAccessibility="no" />
++
++            <ImageView
++                android:id="@+id/widget_unread"
++                android:layout_width="16dp"
++                android:layout_height="16dp"
++                android:layout_gravity="top|end"
++                android:importantForAccessibility="no"
++                android:src="@drawable/n9_unread_badge"
++                android:visibility="gone" />
++        </FrameLayout>
++
++        <LinearLayout
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:orientation="vertical">
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="horizontal">
++
++                <TextView
++                    android:id="@+id/widget_name"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:ellipsize="end"
++                    android:singleLine="true"
++                    android:textAlignment="viewStart"
++                    android:textColor="@color/etesian_widget_text_light"
++                    android:textSize="16sp"
++                    android:textStyle="bold" />
++
++                <TextView
++                    android:id="@+id/widget_time"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="8dp"
++                    android:ellipsize="end"
++                    android:maxWidth="150dp"
++                    android:singleLine="true"
++                    android:textColor="@color/etesian_widget_soft_light"
++                    android:textSize="12sp" />
++            </LinearLayout>
++
++            <TextView
++                android:id="@+id/widget_text"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:ellipsize="end"
++                android:singleLine="true"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="14sp" />
++        </LinearLayout>
++    </LinearLayout>
++
++    <ImageView
++        android:id="@+id/widget_row_rule"
++        android:layout_width="match_parent"
++        android:layout_height="2dp"
++        android:importantForAccessibility="no"
++        android:scaleType="fitXY"
++        android:src="@drawable/etesian_widget_rule_light" />
++</LinearLayout>
+diff --git a/res/layout/etesian_widget_row_small.xml b/res/layout/etesian_widget_row_small.xml
+new file mode 100644
+index 0000000..4cec5e4
+--- /dev/null
++++ b/res/layout/etesian_widget_row_small.xml
+@@ -0,0 +1,100 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/widget_row"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:background="?android:attr/selectableItemBackground"
++    android:orientation="vertical">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:baselineAligned="false"
++        android:gravity="center_vertical"
++        android:orientation="horizontal"
++        android:paddingStart="12dp"
++        android:paddingTop="6dp"
++        android:paddingEnd="12dp"
++        android:paddingBottom="6dp">
++
++        <FrameLayout
++            android:id="@+id/widget_picture_box"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginEnd="12dp">
++
++            <ImageView
++                android:id="@+id/widget_picture"
++                android:layout_width="40dp"
++                android:layout_height="40dp"
++                android:importantForAccessibility="no" />
++
++            <ImageView
++                android:id="@+id/widget_unread"
++                android:layout_width="16dp"
++                android:layout_height="16dp"
++                android:layout_gravity="top|end"
++                android:importantForAccessibility="no"
++                android:src="@drawable/n9_unread_badge"
++                android:visibility="gone" />
++        </FrameLayout>
++
++        <LinearLayout
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:orientation="vertical">
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="horizontal">
++
++                <TextView
++                    android:id="@+id/widget_name"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:ellipsize="end"
++                    android:singleLine="true"
++                    android:textAlignment="viewStart"
++                    android:textColor="@color/etesian_widget_text_light"
++                    android:textSize="16sp"
++                    android:textStyle="bold" />
++
++                <TextView
++                    android:id="@+id/widget_time"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="8dp"
++                    android:ellipsize="end"
++                    android:maxWidth="150dp"
++                    android:singleLine="true"
++                    android:textColor="@color/etesian_widget_soft_light"
++                    android:textSize="12sp" />
++            </LinearLayout>
++
++            <TextView
++                android:id="@+id/widget_text"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:ellipsize="end"
++                android:singleLine="true"
++                android:textAlignment="viewStart"
++                android:textColor="@color/etesian_widget_soft_light"
++                android:textSize="14sp" />
++        </LinearLayout>
++    </LinearLayout>
++
++    <ImageView
++        android:id="@+id/widget_row_rule"
++        android:layout_width="match_parent"
++        android:layout_height="2dp"
++        android:importantForAccessibility="no"
++        android:scaleType="fitXY"
++        android:src="@drawable/etesian_widget_rule_light" />
++</LinearLayout>
+diff --git a/res/layout/etesian_widget_sent.xml b/res/layout/etesian_widget_sent.xml
+new file mode 100644
+index 0000000..3711f8f
+--- /dev/null
++++ b/res/layout/etesian_widget_sent.xml
+@@ -0,0 +1,46 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: a message written here: on the left, in the bubble of the conversations (whose tail is on that side in every language). -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/widget_row"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:gravity="left"
++    android:orientation="horizontal"
++    android:paddingLeft="12dp"
++    android:paddingTop="3dp"
++    android:paddingRight="36dp"
++    android:paddingBottom="3dp">
++
++    <LinearLayout
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:background="@drawable/n9_bubble_outgoing"
++        android:orientation="vertical"
++        android:paddingLeft="21dp"
++        android:paddingTop="8dp"
++        android:paddingRight="12dp"
++        android:paddingBottom="8dp">
++
++        <TextView
++            android:id="@+id/widget_text"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:ellipsize="end"
++            android:maxLines="8"
++            android:textColor="@color/message_text_color_outgoing"
++            android:textSize="15sp" />
++
++        <TextView
++            android:id="@+id/widget_time"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="2dp"
++            android:singleLine="true"
++            android:textColor="@color/timestamp_text_outgoing"
++            android:textSize="12sp" />
++    </LinearLayout>
++</LinearLayout>
+diff --git a/res/layout/etesian_widget_settings.xml b/res/layout/etesian_widget_settings.xml
+new file mode 100644
+index 0000000..9dc786b
+--- /dev/null
++++ b/res/layout/etesian_widget_settings.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:orientation="vertical">
++
++    <FrameLayout
++        android:id="@+id/widget_settings"
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1" />
++
++    <Button
++        android:id="@+id/widget_done"
++        style="?android:attr/borderlessButtonStyle"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_gravity="end"
++        android:layout_margin="8dp"
++        android:text="@string/etesian_widget_done"
++        android:textColor="@color/etesian_widget_done" />
++</LinearLayout>
+diff --git a/res/values/etesian_widget.xml b/res/values/etesian_widget.xml
+new file mode 100644
+index 0000000..6896ad5
+--- /dev/null
++++ b/res/values/etesian_widget.xml
+@@ -0,0 +1,49 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: the home screen's widgets (etesian/widget). -->
++<resources>
++    <string name="etesian_widget_messages">Messages</string>
++    <string name="etesian_widget_messages_about">The latest conversations of every kind</string>
++    <string name="etesian_widget_conversation">Conversation</string>
++    <string name="etesian_widget_conversation_about">One conversation, with a line to write in</string>
++
++    <string name="etesian_widget_none">No conversations yet</string>
++    <string name="etesian_widget_quiet">No messages yet</string>
++    <string name="etesian_widget_gone">This conversation is no longer here. Tap to choose another.</string>
++    <string name="etesian_widget_choose">Tap to choose a conversation</string>
++    <string name="etesian_widget_hidden">Text hidden</string>
++    <string name="etesian_widget_encrypted">Encrypted message</string>
++    <string name="etesian_widget_message">Message</string>
++    <string name="etesian_widget_not_sent">Not sent</string>
++    <string name="etesian_widget_unread">Unread</string>
++    <!-- Read out loud on the line to write in; the person's name -->
++    <string name="etesian_widget_write">Write to %s</string>
++
++    <string name="etesian_widget_which">Conversation</string>
++    <string name="etesian_widget_which_title">Choose a conversation</string>
++    <string name="etesian_widget_which_none">Choose whose messages the widget shows</string>
++    <string name="etesian_widget_hide">Hide the text</string>
++    <string name="etesian_widget_hide_about">The widget shows only names and times</string>
++    <string name="etesian_widget_show_encrypted">Show the text of encrypted chats</string>
++    <string name="etesian_widget_show_encrypted_about">These chats are encrypted so that only you and your contacts can read them. The home screen app can read everything in a widget, so their text is left out until you turn this on.</string>
++    <string name="etesian_widget_done">Done</string>
++
++    <!-- The pictures of the widgets in the home screen app's list -->
++    <string name="etesian_widget_sample_name_1">Anna</string>
++    <string name="etesian_widget_sample_name_2">Nikos</string>
++    <string name="etesian_widget_sample_name_3">Maria</string>
++    <string name="etesian_widget_sample_text_1">See you at the harbour?</string>
++    <string name="etesian_widget_sample_text_2">Yes, I am on my way</string>
++    <string name="etesian_widget_sample_text_3">Thank you!</string>
++
++    <!-- by name and not as night resources: the home screen app has a mode of its own -->
++    <color name="etesian_widget_text_light">#191919</color>
++    <color name="etesian_widget_text_dark">#FFFFFF</color>
++    <color name="etesian_widget_soft_light">#6E6E6E</color>
++    <color name="etesian_widget_soft_dark">#B0B0B0</color>
++    <color name="etesian_widget_wrong_light">#C62828</color>
++    <color name="etesian_widget_wrong_dark">#FF8A80</color>
++</resources>
+diff --git a/res/xml/etesian_widget_conversation.xml b/res/xml/etesian_widget_conversation.xml
+new file mode 100644
+index 0000000..5189acb
+--- /dev/null
++++ b/res/xml/etesian_widget_conversation.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++    android:description="@string/etesian_widget_conversation_about"
++    android:initialLayout="@layout/etesian_widget_conversation"
++    android:configure="com.android.messaging.etesian.widget.WidgetSettingsActivity"
++    android:minWidth="250dp"
++    android:minHeight="180dp"
++    android:minResizeWidth="110dp"
++    android:minResizeHeight="110dp"
++    android:previewLayout="@layout/etesian_widget_conversation_preview"
++    android:resizeMode="horizontal|vertical"
++    android:targetCellWidth="4"
++    android:targetCellHeight="3"
++    android:updatePeriodMillis="0"
++    android:widgetCategory="home_screen|not_keyguard"
++    android:widgetFeatures="reconfigurable" />
+diff --git a/res/xml/etesian_widget_messages.xml b/res/xml/etesian_widget_messages.xml
+new file mode 100644
+index 0000000..8c66254
+--- /dev/null
++++ b/res/xml/etesian_widget_messages.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++    android:description="@string/etesian_widget_messages_about"
++    android:initialLayout="@layout/etesian_widget_messages"
++    android:configure="com.android.messaging.etesian.widget.WidgetSettingsActivity"
++    android:minWidth="250dp"
++    android:minHeight="180dp"
++    android:minResizeWidth="110dp"
++    android:minResizeHeight="56dp"
++    android:previewLayout="@layout/etesian_widget_messages_preview"
++    android:resizeMode="horizontal|vertical"
++    android:targetCellWidth="4"
++    android:targetCellHeight="3"
++    android:updatePeriodMillis="0"
++    android:widgetCategory="home_screen|not_keyguard"
++    android:widgetFeatures="reconfigurable|configuration_optional" />
+diff --git a/res/xml/widget_conversation.xml b/res/xml/widget_conversation.xml
+index d1a573b..ce15b54 100644
+--- a/res/xml/widget_conversation.xml
++++ b/res/xml/widget_conversation.xml
+@@ -23,7 +23,8 @@
+     android:updatePeriodMillis="0"
+     android:initialLayout="@layout/widget_conversation"
+     android:resizeMode="horizontal|vertical"
+-    android:widgetCategory="home_screen|keyguard"
++    android:widgetCategory=""
++    android:widgetFeatures="hide_from_picker"
+     android:previewImage="@drawable/messenger_widget_conversation_preview"
+     android:configure="com.android.messaging.ui.WidgetPickConversationActivity">
+ </appwidget-provider>
+diff --git a/res/xml/widget_conversation_list.xml b/res/xml/widget_conversation_list.xml
+index b294acb..2d4bc70 100644
+--- a/res/xml/widget_conversation_list.xml
++++ b/res/xml/widget_conversation_list.xml
+@@ -24,5 +24,6 @@
+     android:initialLayout="@layout/widget_conversation_list"
+     android:resizeMode="horizontal|vertical"
+     android:previewImage="@drawable/messenger_widget_preview"
+-    android:widgetCategory="home_screen|keyguard">
++    android:widgetCategory=""
++    android:widgetFeatures="hide_from_picker">
+ </appwidget-provider>
+diff --git a/src/com/android/messaging/datamodel/MessagingContentProvider.java b/src/com/android/messaging/datamodel/MessagingContentProvider.java
+index 7ca66c1..06351cb 100644
+--- a/src/com/android/messaging/datamodel/MessagingContentProvider.java
++++ b/src/com/android/messaging/datamodel/MessagingContentProvider.java
+@@ -108,6 +108,7 @@ public class MessagingContentProvider extends ContentProvider {
+ 
+         // Notify any conversations widgets the conversation list has changed.
+         BugleWidgetProvider.notifyConversationListChanged(context);
++        com.android.messaging.etesian.widget.Widgets.INSTANCE.changed(context);
+ 
+         // Notify all conversation widgets to update.
+         WidgetConversationProvider.notifyMessagesChanged(context, null /*conversationId*/);
+@@ -215,6 +216,7 @@ public class MessagingContentProvider extends ContentProvider {
+ 
+         // Notify the widget the conversation list changed
+         BugleWidgetProvider.notifyConversationListChanged(context);
++        com.android.messaging.etesian.widget.Widgets.INSTANCE.changed(context);
+     }
+ 
+     /**
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index a363866..2ea9473 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -12,6 +12,7 @@ import android.content.Context
+ import android.content.Intent
+ import android.os.Handler
+ import android.os.Looper
++import android.text.Html
+ import android.util.Log
+ import com.android.messaging.R
+ import com.android.messaging.datamodel.MessagingContentProvider
+@@ -26,6 +27,7 @@ import com.bompotis.etesian.messaging.ai.CloudCompanion
+ import com.bompotis.etesian.messaging.ai.GlanceImport
+ import com.bompotis.etesian.messaging.ai.Message
+ import com.bompotis.etesian.messaging.ai.Providers
++import java.util.concurrent.ConcurrentHashMap
+ import java.util.concurrent.CopyOnWriteArraySet
+ import java.util.concurrent.Executors
+ 
+@@ -163,15 +165,41 @@ object AiChats : ChatSource {
+ 
+     override fun resumed() { refresh() }
+ 
+-    override fun rows(): List<ChatRow> = if (!on) emptyList() else chats.map {
+-        ChatRow(id(it.id), it.title, it.backendLabel, it.last, it.updated, it.unread, it.lastRole == "user")
+-    }
++    override fun rows(): List<ChatRow> = if (!on) emptyList() else chats.map { row(it) }
++    private fun row(c: Chat, kind: ChatKind = ChatKind.CHAT) = ChatRow(id(c.id), c.title, c.backendLabel, c.last, c.updated, c.unread, c.lastRole == "user", kind)
+ 
+     /** The backend shown as the chat's account: "16:03 | Open WebUI". */
+     override fun label(id: String): String = chats.firstOrNull { it.id == chatOf(id) }?.backendLabel.orEmpty()
+     override fun numericId(id: String) = -(1L shl 40) - chatOf(id)
+     override fun intent(ctx: Context, id: String): Intent = AiChatActivity.intent(ctx, chatOf(id))
+ 
++    override fun current(ctx: Context): List<ChatRow> {
++        init(ctx)
++        if (config().backends().isEmpty()) return emptyList()
++        chats = read(0) // label() asks these
++        return chats.map { c -> row(c, if (encryptedFrom(c) != null) ChatKind.ENCRYPTED else ChatKind.CHAT) }
++    }
++
++    /** From which message on the assistant may repeat what it read in encrypted chats: there the widgets are as strict as in those. */
++    private fun encryptedFrom(c: Chat): Long? = known[c.id]?.takeIf { it.first == c.updated }?.second.let { was ->
++        if (was != null) return was.takeIf { it > 0 }
++        ChatRows.encryptedFrom(store().messages(c.id)).also { known[c.id] = c.updated to (it ?: 0L) }
++    }
++    /** Each chat's answer to that with the time it was last written in: not read again until there is more. */
++    private val known = ConcurrentHashMap<Long, Pair<Long, Long>>()
++
++    override fun page(ctx: Context, id: String, limit: Int): ChatThread.Page? {
++        init(ctx)
++        val c = chat(chatOf(id))?.takeIf { config().backends().isNotEmpty() } ?: return null
++        val secret = ChatRows.encryptedFrom(store().messages(c.id)) ?: Long.MAX_VALUE
++        // an answer without words is one being written, or one that never came
++        return ChatThread.Page(c.title, messages(c.id).filter { it.kind != "tool" && (it.text.isNotEmpty() || c.busy) }.takeLast(limit).map { m ->
++            val mine = m.kind == "user"
++            val text = if (mine) m.text else if (m.text.isEmpty()) ctx.getString(R.string.etesian_ai_writing) else Html.fromHtml(m.html(), Html.FROM_HTML_MODE_COMPACT).toString().trim()
++            ChatThread.Line(m.id, if (mine) ChatThread.Side.OUT else ChatThread.Side.IN, text, m.created, dim = m.text.isEmpty(), encrypted = m.id >= secret)
++        }, false)
++    }
++
+     override val newItems get() = listOf(R.id.etesian_new_ai_chat, R.id.etesian_action_new_ai_chat)
+     override fun newChat(ctx: Context): Intent? = if (on) AiChatActivity.intent(ctx, 0) else null
+ }
+diff --git a/src/com/android/messaging/etesian/ChatList.kt b/src/com/android/messaging/etesian/ChatList.kt
+index d403233..4db1ca9 100644
+--- a/src/com/android/messaging/etesian/ChatList.kt
++++ b/src/com/android/messaging/etesian/ChatList.kt
+@@ -7,8 +7,11 @@ package com.android.messaging.etesian
+ /** What a conversation is to whoever asks for messages: a text, a chat over a network, or an end-to-end encrypted chat. */
+ enum class ChatKind { TEXT, CHAT, ENCRYPTED }
+ 
+-/** A conversation that is not a text, as the conversation list shows it. [avatar]: the name its picture is made from. */
+-class ChatRow(val id: String, val name: String, val avatar: String, val last: String, val time: Long, val unread: Boolean, val outgoing: Boolean)
++/**
++ * A conversation that is not a text, as the conversation list shows it. [avatar]: the name its picture is made from.
++ * [kind]: what [last] was written in; ENCRYPTED also while the conversation is, whatever its last message was.
++ */
++class ChatRow(val id: String, val name: String, val avatar: String, val last: String, val time: Long, val unread: Boolean, val outgoing: Boolean, val kind: ChatKind)
+ 
+ /**
+  * Etesian: how chats and texts become one list ([Chats] does it with Messaging's cursors). Everything here needs no
+diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
+index 2268726..3de7cc2 100644
+--- a/src/com/android/messaging/etesian/ChatThread.kt
++++ b/src/com/android/messaging/etesian/ChatThread.kt
+@@ -11,9 +11,13 @@ import android.view.MenuItem
+ interface ChatThread {
+     enum class Side { IN, OUT, NOTE }
+ 
+-    /** One line: a message, or (NOTE) a few words about the chat. [after]: a word behind the time, such as "Read". */
++    /**
++     * One line: a message, or (NOTE) a few words about the chat. [after]: a word behind the time, such as "Read".
++     * [encrypted]: end-to-end encrypted, or written in a conversation that is.
++     */
+     class Line(val id: Long, val side: Side, val text: String, val time: Long, val sender: String = "", val after: String = "",
+-               val sending: Boolean = false, val failed: Boolean = false, val dim: Boolean = false)
++               val sending: Boolean = false, val failed: Boolean = false, val dim: Boolean = false,
++               val encrypted: Boolean = false)
+ 
+     /**
+      * The conversation as last read. [more]: there are older lines. [badge]: a word at the end of the title bar, grey
+diff --git a/src/com/android/messaging/etesian/Chats.kt b/src/com/android/messaging/etesian/Chats.kt
+index 544a169..98e77f3 100644
+--- a/src/com/android/messaging/etesian/Chats.kt
++++ b/src/com/android/messaging/etesian/Chats.kt
+@@ -11,6 +11,7 @@ import android.database.CursorWrapper
+ import android.database.MatrixCursor
+ import android.database.MergeCursor
+ import android.view.Menu
++import com.android.messaging.R
+ import com.android.messaging.datamodel.data.ConversationListItemData
+ import com.android.messaging.datamodel.data.MessageData
+ import com.android.messaging.etesian.search.SearchApi
+@@ -45,6 +46,17 @@ interface ChatSource {
+     fun search(ctx: Context, words: List<String>, since: Long, limit: Int): List<SearchApi.Hit> = emptyList()
+     /** Its latest conversations, newest first. */
+     fun recent(ctx: Context, limit: Int): List<SearchApi.Hit> = emptyList()
++
++    // ---- the widgets (etesian/widget), which are drawn before any list was on the screen. Never on the main thread ----
++
++    /** Whether there can be end-to-end encrypted chats here. */
++    val encrypts: Boolean get() = false
++    /** The squircle of the conversation's network, as beside the composer on its screen. */
++    fun icon(id: String): Int = R.drawable.n9_service_chat
++    /** Its conversations, read now. */
++    fun current(ctx: Context): List<ChatRow>
++    /** The newest [limit] lines of a conversation; null when it is not there (any more). */
++    fun page(ctx: Context, id: String, limit: Int): ChatThread.Page?
+ }
+ 
+ /**
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index a782d20..1f3db47 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -324,19 +324,40 @@ object CompanionChat : ChatSource {
+ 
+     override fun resumed() = readAgain(false)
+ 
++    private fun row(c: Conv) = ChatRow(c.id, c.name, c.name, c.last, c.ts * 1000, c.unread > 0, c.lastDir == "out", ChatKind.CHAT)
+     override fun rows(): List<ChatRow> = shownRows.takeIf { app?.let(::shown) == true }.orEmpty()
+ 
+     override fun label(id: String) = service(connOf(id))
+     override fun numericId(id: String) = -1L - (id.hashCode().toLong() and 0x7fffffffL)
+     override fun intent(ctx: Context, id: String): Intent = ChatActivity.intent(ctx, connOf(id), peerOf(id))
+ 
++    // ---- the widgets ----
++
++    override fun icon(id: String) = serviceIcon(connOf(id))
++    override fun current(ctx: Context): List<ChatRow> { init(ctx); return if (shown(ctx)) convs().map(::row) else emptyList() }
++
++    /** What was last asked for each conversation a widget shows: once for each new message, whatever comes back. */
++    private val asked = HashMap<String, Long>()
++    override fun page(ctx: Context, id: String, limit: Int): ChatThread.Page? {
++        init(ctx)
++        val conn = connOf(id); val peer = peerOf(id)
++        val c = (if (shown(ctx)) conv(conn, peer) else null) ?: return null
++        val lines = CompanionThread(conn, peer).read(Int.MAX_VALUE).lines
++        // its messages are kept here from when it was last on the screen: the newest is asked for, and meanwhile known
++        // from the conversation itself
++        if ((lines.maxOfOrNull { it.id } ?: 0) >= c.seq || c.last.isEmpty()) return ChatThread.Page(c.name, lines.takeLast(limit), lines.size > limit)
++        post { if (online() && asked.put(id, c.seq) != c.seq) fetch(conn, peer) }
++        val last = ChatThread.Line(c.seq, if (c.lastDir == "out") ChatThread.Side.OUT else ChatThread.Side.IN, c.last, c.ts * 1000)
++        return ChatThread.Page(c.name, (lines + last).takeLast(limit), lines.size >= limit)
++    }
++
+     /** The conversations as the list shows them are read again in the background; [tell]: the screens hear of it after. */
+     private fun readAgain(tell: Boolean) = io.execute {
+         val now = runCatching { if (app?.let(::shown) == true) convs() else emptyList() }
+             .onFailure { Log.w(TAG, "conversations: $it") }.getOrDefault(emptyList())
+         val first = !read
+         read = true
+-        shownRows = now.map { ChatRow(it.id, it.name, it.name, it.last, it.ts * 1000, it.unread > 0, it.lastDir == "out") }
++        shownRows = now.map(::row)
+         if (!tell && !(first && now.isNotEmpty())) return@execute
+         runCatching { MessagingContentProvider.notifyConversationListChanged() }
+         main.post { listeners.forEach { it.run() } }
+diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
+index 40190bd..c790c04 100644
+--- a/src/com/android/messaging/etesian/OwnChats.kt
++++ b/src/com/android/messaging/etesian/OwnChats.kt
+@@ -48,10 +48,7 @@ object OwnChats : ChatSource, Chat.App {
+     override fun init(ctx: Context) {}
+     private fun changed() = Chat.io.execute {
+         val ctx = app ?: return@execute
+-        shownRows = Chat.engine().db.convs().map { c ->
+-            val last = Words.of(ctx, c.last, c.lastWhy)
+-            ChatRow(id(c.account, c.peer), c.title, c.title, last, c.time, c.unread > 0, c.lastWay == Way.OUT)
+-        }
++        shownRows = current(ctx)
+         runCatching { MessagingContentProvider.notifyConversationListChanged() }
+     }
+ 
+@@ -75,6 +72,18 @@ object OwnChats : ChatSource, Chat.App {
+         SearchApi.Hit(id(c.account, c.peer), "", c.title, c.peer, Words.of(ctx, c.last, c.lastWhy), c.time, c.lastWay == Way.IN, "xmpp", c.unread, kind(c.encrypted || c.lastEncrypted))
+     }
+ 
++    // ---- the widgets ----
++
++    override val encrypts get() = Chat.available
++    override fun icon(id: String) = R.drawable.n9_service_xmpp
++    override fun current(ctx: Context): List<ChatRow> = if (!Chat.available) emptyList() else Chat.engine().db.convs().map { c ->
++        ChatRow(id(c.account, c.peer), c.title, c.title, Words.of(ctx, c.last, c.lastWhy), c.time, c.unread > 0, c.lastWay == Way.OUT, kind(c.encrypted || c.lastEncrypted))
++    }
++    override fun page(ctx: Context, id: String, limit: Int): ChatThread.Page? {
++        if (!Chat.available || Chat.engine().db.conv(accountOf(id), peerOf(id)) == null) return null
++        return OwnThread(ctx, accountOf(id), peerOf(id)).read(limit)
++    }
++
+     // ---- what the library asks of Messaging ----
+ 
+     override fun conversation(ctx: Context, account: Long, peer: String): Intent = ChatActivity.own(ctx, account, peer)
+@@ -123,7 +132,7 @@ class OwnThread(ctx: Context, val account: Long, val peer: String) : ChatThread
+         val plain = if (encryptedChat && !m.encrypted) app.getString(R.string.etesian_chat_not_encrypted) else ""
+         return ChatThread.Line(m.id, if (m.way == Way.IN) ChatThread.Side.IN else ChatThread.Side.OUT, Words.of(app, m.text, m.why), m.time,
+             after = listOf(plain, if (stage == 0) "" else app.getString(stage)).filter { it.isNotEmpty() }.joinToString(" | "),
+-            sending = m.way == Way.OUT && m.stage < Stage.SENT, failed = m.stage == Stage.FAILED, dim = m.text.isEmpty())
++            sending = m.way == Way.OUT && m.stage < Stage.SENT, failed = m.stage == Stage.FAILED, dim = m.text.isEmpty(), encrypted = encryptedChat || m.encrypted)
+     }
+ 
+     override fun send(text: String) = Chat.io.execute { Chat.engine().write(account, peer, text) }
+diff --git a/src/com/android/messaging/etesian/widget/WidgetData.kt b/src/com/android/messaging/etesian/widget/WidgetData.kt
+new file mode 100644
+index 0000000..06254e0
+--- /dev/null
++++ b/src/com/android/messaging/etesian/widget/WidgetData.kt
+@@ -0,0 +1,101 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.widget
++
++import android.content.Context
++import android.util.Log
++import com.android.messaging.R
++import com.android.messaging.datamodel.MessagingContentProvider
++import com.android.messaging.datamodel.data.ConversationListData
++import com.android.messaging.datamodel.data.ConversationListItemData
++import com.android.messaging.datamodel.data.ConversationMessageData
++import com.android.messaging.datamodel.data.MessageData
++import com.android.messaging.etesian.ChatKind
++import com.android.messaging.etesian.ChatRow
++import com.android.messaging.etesian.ChatThread
++import com.android.messaging.etesian.Chats
++import com.android.messaging.util.AvatarUriUtil
++import android.support.v7.mms.pdu.ContentType
++
++/** Etesian: what the widgets show, read now: the texts and every kind of chat of the register ([Chats]). Never on the main thread. */
++object WidgetData {
++    private const val TAG = "EtesianWidget"
++
++    /** The newest conversations. A kind of chat that can't be read is left out, not the others with it. */
++    fun rows(ctx: Context, c: Choice, limit: Int = WidgetRules.ROWS): List<WidgetRow> = WidgetRules.latest(
++        ok("texts", emptyList()) { texts(ctx, c, null, limit) } + Chats.sources.flatMap { s -> ok(s.prefix, emptyList()) { s.current(ctx).map { row(it, s.label(it.id), c) } } }, limit)
++
++    /** One conversation; null when it is not there (any more). */
++    fun row(ctx: Context, id: String, c: Choice): WidgetRow? {
++        val s = Chats.of(id) ?: return ok("text", null) { texts(ctx, c, id, 1).firstOrNull() }
++        return ok(s.prefix, null) { s.current(ctx).firstOrNull { it.id == id }?.let { row(it, s.label(id), c) } }
++    }
++
++    /** What it is written in; null when it is not there. */
++    fun kind(ctx: Context, id: String): ChatKind? {
++        val s = Chats.of(id) ?: return ChatKind.TEXT.takeIf { row(ctx, id, Choice(hide = true)) != null }
++        return ok(s.prefix, null) { s.current(ctx).firstOrNull { it.id == id }?.kind }
++    }
++
++    /** Its newest messages, oldest first. */
++    fun lines(ctx: Context, id: String, c: Choice): List<WidgetLine> {
++        val s = Chats.of(id)
++        val l = if (s == null) ok("text", null) { messages(ctx, id) } else ok(s.prefix, null) { s.page(ctx, id, WidgetRules.LINES)?.lines }
++        return WidgetRules.lines(l.orEmpty(), c)
++    }
++
++    private fun row(r: ChatRow, label: String, c: Choice) = WidgetRules.row(
++        WidgetRow(r.id, r.name, label, AvatarUriUtil.createAvatarUri(null, r.avatar, r.id, null)?.toString(), Words.TEXT, "", r.time, r.unread), r.kind, r.last, c)
++
++    /** The texts as Messaging's own list has them: the archived ones are not among them. */
++    private fun texts(ctx: Context, c: Choice, one: String?, limit: Int): List<WidgetRow> {
++        val uri = if (one == null) MessagingContentProvider.CONVERSATIONS_URI else MessagingContentProvider.buildConversationMetadataUri(one)
++        val where = if (one == null) ConversationListData.WHERE_NOT_ARCHIVED else null
++        return ctx.contentResolver.query(uri, ConversationListItemData.PROJECTION, where, null, ConversationListData.SORT_ORDER)?.use { q ->
++            val out = ArrayList<WidgetRow>()
++            while (out.size < limit && q.moveToNext()) {
++                val d = ConversationListItemData().apply { bind(q) }
++                val draft = d.showDraft
++                val state = if (draft) WidgetRow.State.DRAFT else if (d.isFailedStatus) WidgetRow.State.FAILED else WidgetRow.State.NONE
++                val text = (if (draft) d.draftSnippetText else d.snippetText).orEmpty()
++                    .ifEmpty { attached(ctx, if (draft) d.draftPreviewContentType else d.previewContentType) }
++                out += WidgetRules.row(WidgetRow(d.conversationId, d.name.orEmpty(), "", d.icon, Words.TEXT, "", d.timestamp, !d.isRead && !draft, state), ChatKind.TEXT, text, c)
++            }
++            out
++        }.orEmpty()
++    }
++
++    private fun messages(ctx: Context, id: String): List<ChatThread.Line> =
++        ctx.contentResolver.query(MessagingContentProvider.buildConversationMessagesUri(id), ConversationMessageData.getProjection(), null, null, null)?.use { q ->
++            val out = ArrayList<ChatThread.Line>() // the newest is first
++            while (out.size < WidgetRules.LINES && q.moveToNext()) {
++                val m = ConversationMessageData().apply { bind(q) }
++                val words = listOfNotNull(m.text?.takeIf { it.isNotEmpty() } ?: m.mmsSubject?.takeIf { it.isNotEmpty() },
++                    m.attachments.map { attached(ctx, it.contentType) }.firstOrNull { it.isNotEmpty() })
++                val downloads = !m.isIncoming || m.status == MessageData.BUGLE_STATUS_INCOMING_COMPLETE
++                out += ChatThread.Line(m.messageId.toLongOrNull() ?: 0, if (m.isIncoming) ChatThread.Side.IN else ChatThread.Side.OUT,
++                    words.joinToString("\n").ifEmpty { ctx.getString(if (downloads) R.string.etesian_widget_message else R.string.message_title_manual_download) },
++                    m.receivedTimeStamp, sender = if (m.isIncoming) m.senderDisplayName.orEmpty() else "",
++                    sending = !m.isIncoming && m.status in SENDING, failed = !m.isIncoming && m.status in FAILED, dim = words.isEmpty())
++            }
++            out.asReversed()
++        }.orEmpty()
++
++    private val SENDING = setOf(MessageData.BUGLE_STATUS_OUTGOING_YET_TO_SEND, MessageData.BUGLE_STATUS_OUTGOING_SENDING,
++        MessageData.BUGLE_STATUS_OUTGOING_RESENDING, MessageData.BUGLE_STATUS_OUTGOING_AWAITING_RETRY)
++    private val FAILED = setOf(MessageData.BUGLE_STATUS_OUTGOING_FAILED, MessageData.BUGLE_STATUS_OUTGOING_FAILED_EMERGENCY_NUMBER)
++
++    /** What the list says of a picture or a sound without words. */
++    private fun attached(ctx: Context, type: String?) = when {
++        ContentType.isAudioType(type) -> R.string.conversation_list_snippet_audio_clip
++        ContentType.isImageType(type) -> R.string.conversation_list_snippet_picture
++        ContentType.isVideoType(type) -> R.string.conversation_list_snippet_video
++        ContentType.isVCardType(type) -> R.string.conversation_list_snippet_vcard
++        else -> 0
++    }.let { if (it == 0) "" else ctx.getString(it) }
++
++    private fun <T> ok(what: String, otherwise: T, read: () -> T): T =
++        runCatching(read).onFailure { Log.w(TAG, "$what could not be read: ${it.javaClass.simpleName}") }.getOrDefault(otherwise)
++}
+diff --git a/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt b/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt
+new file mode 100644
+index 0000000..d200425
+--- /dev/null
++++ b/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt
+@@ -0,0 +1,45 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.widget
++
++import android.app.Activity
++import android.content.Intent
++import android.os.Bundle
++import android.util.Log
++import com.android.messaging.etesian.Chats
++import com.android.messaging.ui.BugleActionBarActivity
++import com.android.messaging.ui.UIIntents
++
++/** Etesian: what was tapped in a widget opens: a conversation, ready to write when [WRITE], or the list. */
++class WidgetOpenActivity : Activity() {
++    companion object {
++        const val CONVERSATION = "conversation"
++        const val WRITE = "write"
++    }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val id = intent.getStringExtra(CONVERSATION)
++        val write = intent.getBooleanExtra(WRITE, false)
++        if (id == null) return open(null)
++        // the widget may be older than what is there: a conversation that is gone opens the list
++        Thread {
++            val there = WidgetData.kind(this, id) != null
++            runOnUiThread {
++                open(if (!there) null else (Chats.intent(this, id) ?: UIIntents.get().getIntentForConversationActivity(this, id, null))
++                    .putExtra(BugleActionBarActivity.EXTRA_WRITE, write))
++            }
++        }.start()
++    }
++
++    private fun open(target: Intent?) {
++        if (isFinishing || isDestroyed) return
++        runCatching {
++            if (target != null) startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
++            else UIIntents.get().launchConversationListActivity(this)
++        }.onFailure { Log.w("EtesianWidget", "open: $it") }
++        finish()
++    }
++}
+diff --git a/src/com/android/messaging/etesian/widget/WidgetRules.kt b/src/com/android/messaging/etesian/widget/WidgetRules.kt
+new file mode 100644
+index 0000000..0c98251
+--- /dev/null
++++ b/src/com/android/messaging/etesian/widget/WidgetRules.kt
+@@ -0,0 +1,81 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.widget
++
++import com.android.messaging.etesian.ChatKind
++import com.android.messaging.etesian.ChatThread
++import java.time.Instant
++import java.time.ZoneId
++
++/** What the user chose for one widget. [conversation]: whose messages it shows; null in the widget of all of them. */
++data class Choice(val hide: Boolean = false, val encrypted: Boolean = false, val conversation: String? = null)
++
++/** What stands in the place of a message's words. */
++enum class Words { TEXT, HIDDEN, ENCRYPTED }
++
++/** One conversation as a widget shows it. [icon]: Messaging's own address of its picture. */
++data class WidgetRow(val id: String, val name: String, val label: String, val icon: String?, val words: Words, val text: String,
++                     val time: Long, val unread: Boolean, val state: State = State.NONE) {
++    enum class State { NONE, DRAFT, FAILED }
++}
++
++/** One message as a widget shows it. */
++data class WidgetLine(val mine: Boolean, val sender: String, val words: Words, val text: String, val time: Long,
++                      val sending: Boolean, val failed: Boolean, val dim: Boolean)
++
++/**
++ * Etesian: what may stand in a widget and what fits in it. Whoever shows a widget (the home screen app) can read
++ * everything in it, so words that are not to be seen are left out here, before a widget is made. Needs no Android.
++ */
++object WidgetRules {
++    /** More than anybody scrolls to in a widget; the app has the rest. */
++    const val ROWS = 25
++    const val LINES = 20
++
++    fun words(kind: ChatKind, c: Choice) = when {
++        c.hide -> Words.HIDDEN
++        kind == ChatKind.ENCRYPTED && !c.encrypted -> Words.ENCRYPTED
++        else -> Words.TEXT
++    }
++
++    /** The row with [text] only when it may be seen. */
++    fun row(r: WidgetRow, kind: ChatKind, text: String, c: Choice): WidgetRow {
++        val w = words(kind, c)
++        return r.copy(words = w, text = if (w == Words.TEXT) text else "")
++    }
++
++    /** The newest conversations of every kind together. */
++    fun latest(rows: List<WidgetRow>, limit: Int = ROWS) = rows.sortedByDescending { it.time }.take(limit)
++
++    /**
++     * The messages of a conversation, oldest first, without the notes about it. Of messages whose words are not to be
++     * seen only the newest is there: it says that there is one, and when.
++     */
++    fun lines(lines: List<ChatThread.Line>, c: Choice, limit: Int = LINES): List<WidgetLine> {
++        val all = lines.filter { it.side != ChatThread.Side.NOTE }.takeLast(limit).map { l ->
++            val w = words(if (l.encrypted) ChatKind.ENCRYPTED else ChatKind.CHAT, c)
++            WidgetLine(l.side == ChatThread.Side.OUT, l.sender, w, if (w == Words.TEXT) l.text else "", l.time, l.sending, l.failed, l.dim)
++        }
++        return all.filterIndexed { i, l -> l.words == Words.TEXT || i == all.size - 1 }
++    }
++
++    /**
++     * What a widget of this size (dp) has room for beside its rows. [title]: the line at the top; [picture]: the size of
++     * the people's pictures, 0 for none; [time]: beside the name; [label]: the network after the time; [strip]: the
++     * line to write in.
++     */
++    data class Fit(val title: Boolean, val picture: Int, val time: Boolean, val label: Boolean, val strip: Boolean)
++
++    fun fit(width: Float, height: Float) = Fit(
++        title = height >= 150,
++        picture = if (width < 160) 0 else if (width < 260 || height < 80) 40 else 48,
++        time = width >= 200,
++        label = width >= 300,
++        strip = height >= 104)
++
++    /** When the day is over: "18:26" is no longer enough then. */
++    fun nextDay(now: Long, zone: ZoneId): Long =
++        Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
++}
+diff --git a/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt b/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt
+new file mode 100644
+index 0000000..0df701a
+--- /dev/null
++++ b/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt
+@@ -0,0 +1,162 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.widget
++
++import android.app.Activity
++import android.appwidget.AppWidgetManager
++import android.content.Context
++import android.content.Intent
++import android.os.Bundle
++import android.view.MenuItem
++import android.view.View
++import android.view.ViewGroup
++import android.widget.BaseAdapter
++import android.widget.Button
++import androidx.appcompat.app.AlertDialog
++import androidx.preference.Preference
++import androidx.preference.PreferenceDataStore
++import androidx.preference.PreferenceFragmentCompat
++import androidx.preference.SwitchPreferenceCompat
++import com.android.messaging.R
++import com.android.messaging.etesian.ChatKind
++import com.android.messaging.etesian.Chats
++import com.android.messaging.ui.BugleActionBarActivity
++import com.bompotis.etesian.theme.EtesianBackground
++
++/**
++ * Etesian: what one widget shows: the conversation (chosen when that widget is placed), and whether the words of the
++ * messages are in it. Android starts it for a new widget, and from the widget's menu on the home screen.
++ */
++class WidgetSettingsActivity : BugleActionBarActivity() {
++    companion object {
++        private const val CHOSEN = "chosen"
++        fun intent(ctx: Context, id: Int): Intent = Intent(ctx, WidgetSettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
++    }
++
++    private var id = AppWidgetManager.INVALID_APPWIDGET_ID
++    /** The widget of one conversation; the other shows all. */
++    var one = false
++        private set
++    var choice = Choice()
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        if (isFinishing) return
++        setResult(Activity.RESULT_CANCELED)
++        id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
++        // only for a widget of this app: anybody can start this screen
++        val of = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.takeIf { it.packageName == packageName }?.className
++        one = of == ConversationWidget::class.java.name
++        if (!one && of != MessagesWidget::class.java.name) return finish()
++        val kept = savedInstanceState?.getStringArray(CHOSEN)
++        choice = if (kept == null) Widgets.choice(this, id) else Choice(kept[0] == "1", kept[1] == "1", kept[2])
++        setTitle(if (one) R.string.etesian_widget_conversation else R.string.etesian_widget_messages)
++        supportActionBar?.setDisplayHomeAsUpEnabled(true)
++        setContentView(R.layout.etesian_widget_settings)
++        findViewById<Button>(R.id.widget_done).setOnClickListener { done() }
++        chosen()
++        if (savedInstanceState == null) supportFragmentManager.beginTransaction().replace(R.id.widget_settings, Page()).commit()
++    }
++
++    override fun onSaveInstanceState(out: Bundle) {
++        super.onSaveInstanceState(out)
++        out.putStringArray(CHOSEN, arrayOf(if (choice.hide) "1" else "0", if (choice.encrypted) "1" else "0", choice.conversation))
++    }
++
++    fun chosen() { findViewById<View>(R.id.widget_done).isEnabled = !one || choice.conversation != null }
++
++    private fun done() {
++        Widgets.choose(this, id, choice)
++        Widgets.again(this)
++        setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
++        finish()
++    }
++
++    override fun onOptionsItemSelected(item: MenuItem): Boolean {
++        if (item.itemId == android.R.id.home) { finish(); return true }
++        return super.onOptionsItemSelected(item)
++    }
++
++    class Page : PreferenceFragmentCompat() {
++        private val screen get() = activity as? WidgetSettingsActivity
++        private var which: Preference? = null
++        private var encrypted: SwitchPreferenceCompat? = null
++
++        override fun onCreatePreferences(state: Bundle?, root: String?) {
++            val a = requireActivity() as WidgetSettingsActivity
++            // nothing is kept before Done
++            preferenceManager.preferenceDataStore = object : PreferenceDataStore() {
++                override fun getBoolean(k: String, d: Boolean) = if (k == "hide") a.choice.hide else a.choice.encrypted
++                override fun putBoolean(k: String, v: Boolean) {
++                    a.choice = if (k == "hide") a.choice.copy(hide = v) else a.choice.copy(encrypted = v)
++                    encrypted?.isEnabled = !a.choice.hide
++                }
++            }
++            val s = preferenceManager.createPreferenceScreen(a)
++            if (a.one) which = Preference(a).apply {
++                key = "conversation"; isPersistent = false; setTitle(R.string.etesian_widget_which); setSummary(R.string.etesian_widget_which_none)
++                setOnPreferenceClickListener { choose(); true }
++            }.also { s.addPreference(it) }
++            s.addPreference(SwitchPreferenceCompat(a).apply { key = "hide"; setTitle(R.string.etesian_widget_hide); setSummary(R.string.etesian_widget_hide_about) })
++            encrypted = SwitchPreferenceCompat(a).apply {
++                key = "encrypted"; setTitle(R.string.etesian_widget_show_encrypted); setSummary(R.string.etesian_widget_show_encrypted_about)
++                isVisible = !a.one && Chats.sources.any { it.encrypts }
++            }
++            s.addPreference(encrypted!!)
++            preferenceScreen = s
++            encrypted?.isEnabled = !a.choice.hide
++            if (!a.one) return
++            if (a.choice.conversation != null) named() else if (state == null) choose()
++        }
++
++        /** The chosen conversation's name, and whether it is an encrypted one: then there is that to choose too. */
++        private fun named() {
++            val a = screen ?: return
++            val id = a.choice.conversation ?: return
++            Thread {
++                val row = WidgetData.row(a, id, Choice(hide = true))
++                val secret = WidgetData.kind(a, id) == ChatKind.ENCRYPTED
++                a.runOnUiThread {
++                    if (screen == null || a.choice.conversation != id) return@runOnUiThread
++                    if (row == null) { // it is gone: another one is chosen
++                        a.choice = a.choice.copy(conversation = null, encrypted = false)
++                        a.chosen()
++                        return@runOnUiThread choose()
++                    }
++                    which?.summary = listOf(drawn(row.name), row.label).filter { it.isNotEmpty() }.joinToString(" | ")
++                    encrypted?.isVisible = secret
++                }
++            }.start()
++        }
++
++        private fun choose() {
++            val a = screen ?: return
++            Thread {
++                // names and times: the words are not needed to choose by
++                val rows = WidgetData.rows(a, Choice(), Int.MAX_VALUE).map { it.copy(words = Words.TEXT, text = "") }
++                val views = WidgetViews(a, a.id, EtesianBackground.Style.N9_LIGHT)
++                val fit = WidgetRules.fit(320f, 400f)
++                val made = rows.map { views.choosable(it, fit) }
++                a.runOnUiThread {
++                    if (a.isFinishing || !isAdded) return@runOnUiThread
++                    if (rows.isEmpty()) { which?.setSummary(R.string.etesian_widget_none); return@runOnUiThread }
++                    val list = object : BaseAdapter() {
++                        override fun getCount() = rows.size
++                        override fun getItem(p: Int) = rows[p]
++                        override fun getItemId(p: Int) = p.toLong()
++                        // not with the activity itself, whose inflater puts AppCompat's views in the place of the platform's
++                        override fun getView(p: Int, old: View?, parent: ViewGroup): View = made[p].apply(a.applicationContext, parent)
++                    }
++                    AlertDialog.Builder(a).setTitle(R.string.etesian_widget_which_title).setAdapter(list) { _, i ->
++                        // another conversation: whether its encrypted text shows is chosen again
++                        a.choice = a.choice.copy(conversation = rows[i].id, encrypted = false)
++                        encrypted?.isChecked = false
++                        a.chosen(); named()
++                    }.setNegativeButton(android.R.string.cancel, null).show()
++                }
++            }.start()
++        }
++    }
++}
+diff --git a/src/com/android/messaging/etesian/widget/WidgetViews.kt b/src/com/android/messaging/etesian/widget/WidgetViews.kt
+new file mode 100644
+index 0000000..3a8ad51
+--- /dev/null
++++ b/src/com/android/messaging/etesian/widget/WidgetViews.kt
+@@ -0,0 +1,240 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.widget
++
++import android.app.PendingIntent
++import android.appwidget.AppWidgetManager
++import android.content.Context
++import android.content.Intent
++import android.graphics.Bitmap
++import android.graphics.Typeface
++import android.net.Uri
++import android.os.Bundle
++import android.text.BidiFormatter
++import android.text.SpannableString
++import android.text.Spanned
++import android.text.TextDirectionHeuristics
++import android.text.style.StyleSpan
++import android.util.LruCache
++import android.util.SizeF
++import android.view.View
++import android.widget.RemoteViews
++import com.android.messaging.R
++import com.android.messaging.datamodel.media.AvatarGroupRequestDescriptor
++import com.android.messaging.datamodel.media.AvatarRequestDescriptor
++import com.android.messaging.datamodel.media.ImageResource
++import com.android.messaging.datamodel.media.MediaResourceManager
++import com.android.messaging.etesian.Chats
++import com.android.messaging.util.AvatarUriUtil
++import com.android.messaging.util.Dates
++import com.android.messaging.util.N9Squircle
++import com.bompotis.etesian.theme.EtesianBackground
++
++/** [name] in its own direction: a phone number keeps its order also where the language is read from the right. */
++internal fun drawn(name: String): String = BidiFormatter.getInstance().unicodeWrap(name, TextDirectionHeuristics.FIRSTSTRONG_LTR)
++
++/**
++ * Etesian: how the widgets look: the app's list and bubbles, light or dark as the app itself is (the Etesian background).
++ * The home screen app takes night resources by its own mode, so every colour and background is set here by its name. It
++ * also uses the views of the widget before again: whatever may differ is set each time, never only when it is special.
++ */
++class WidgetViews(private val ctx: Context, private val id: Int, style: EtesianBackground.Style) {
++    companion object {
++        /** The sizes (dp) the home screen shows the widget in, such as upright and on its side. */
++        fun sizes(o: Bundle): List<SizeF> {
++            val said = o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java).orEmpty().distinct().take(8)
++            if (said.isNotEmpty()) return said
++            fun dp(k: String, otherwise: Int) = (o.getInt(k).takeIf { it > 0 } ?: otherwise).toFloat()
++            return listOf(SizeF(dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250), dp(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)),
++                SizeF(dp(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 250), dp(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180))).distinct()
++        }
++
++        private val pictures = LruCache<String, Bitmap>(60)
++    }
++
++    private val dark = style.dark
++    private val panel = when (style) {
++        EtesianBackground.Style.N9_LIGHT -> R.drawable.etesian_widget_light
++        EtesianBackground.Style.BLACK -> R.drawable.etesian_widget_black
++        EtesianBackground.Style.DARK_GREY -> R.drawable.etesian_widget_grey
++        EtesianBackground.Style.WALLPAPER -> R.drawable.etesian_widget_glass
++    }
++    private val rule = if (dark) R.drawable.etesian_widget_rule_dark else R.drawable.etesian_widget_rule_light
++    private val strong = ctx.getColor(if (dark) R.color.etesian_widget_text_dark else R.color.etesian_widget_text_light)
++    private val soft = ctx.getColor(if (dark) R.color.etesian_widget_soft_dark else R.color.etesian_widget_soft_light)
++    private val wrong = ctx.getColor(if (dark) R.color.etesian_widget_wrong_dark else R.color.etesian_widget_wrong_light)
++
++    /** [make]s the widget for each of the [sizes]; sizes with room for the same are made once. */
++    fun fitted(sizes: List<SizeF>, make: (WidgetRules.Fit) -> RemoteViews): RemoteViews {
++        val fits = sizes.associateWith { WidgetRules.fit(it.width, it.height) }
++        if (fits.values.distinct().size == 1) return make(fits.values.first())
++        return RemoteViews(fits.mapValues { make(it.value) })
++    }
++
++    // ---- the two widgets ----
++
++    fun messages(rows: List<WidgetRow>, fit: WidgetRules.Fit): RemoteViews {
++        val v = frame(R.layout.etesian_widget_messages)
++        v.setViewVisibility(R.id.widget_head, if (fit.title) View.VISIBLE else View.GONE)
++        v.setTextColor(R.id.widget_title, strong)
++        v.setOnClickPendingIntent(R.id.widget_head, open("list", null, false))
++        v.setTextViewText(R.id.widget_empty, ctx.getString(R.string.etesian_widget_none))
++        v.setOnClickPendingIntent(R.id.widget_empty, open("list", null, false))
++        list(v, rows.mapIndexed { i, r -> row(r, fit, i < rows.size - 1, into(r.id)) })
++        return v
++    }
++
++    /** [row] is null when there is no such conversation (any more), or, not [chosen], none was chosen yet. */
++    fun conversation(row: WidgetRow?, lines: List<WidgetLine>, chosen: Boolean, fit: WidgetRules.Fit): RemoteViews {
++        if (row != null && !fit.title) return low(row, fit)
++        val v = frame(R.layout.etesian_widget_conversation)
++        listOf(R.id.widget_head, R.id.widget_rule, R.id.widget_strip).forEach { v.setViewVisibility(it, if (row == null) View.GONE else View.VISIBLE) }
++        v.setInt(R.id.widget_body, "setBackgroundResource", if (dark || row == null) 0 else R.drawable.n9_conversation_background)
++        if (row == null) {
++            v.setTextViewText(R.id.widget_empty, ctx.getString(if (chosen) R.string.etesian_widget_gone else R.string.etesian_widget_choose))
++            v.setOnClickPendingIntent(R.id.widget_empty, settings())
++            list(v, emptyList())
++            return v
++        }
++        v.setTextColor(R.id.widget_title, strong)
++        v.setTextViewText(R.id.widget_title, drawn(row.name))
++        v.setTextColor(R.id.widget_label, soft)
++        v.setTextViewText(R.id.widget_label, row.label)
++        v.setViewVisibility(R.id.widget_label, if (fit.label && row.label.isNotEmpty()) View.VISIBLE else View.GONE)
++        v.setViewVisibility(R.id.widget_picture, if (fit.picture > 0) View.VISIBLE else View.GONE)
++        if (fit.picture > 0) v.setImageViewBitmap(R.id.widget_picture, picture(row.icon))
++        v.setContentDescription(R.id.widget_head, said(row.name, row.label))
++        v.setOnClickPendingIntent(R.id.widget_head, open("open", row.id, false))
++        v.setTextViewText(R.id.widget_empty, ctx.getString(R.string.etesian_widget_quiet))
++        v.setOnClickPendingIntent(R.id.widget_empty, open("open", row.id, false))
++        val several = lines.filter { !it.mine }.map { it.sender }.distinct().size > 1
++        list(v, lines.map { line(row, it, several) }, 2)
++        strip(v, row)
++        return v
++    }
++
++    private fun low(row: WidgetRow, fit: WidgetRules.Fit): RemoteViews {
++        val v = RemoteViews(ctx.packageName, R.layout.etesian_widget_conversation_low)
++        v.setInt(android.R.id.background, "setBackgroundResource", panel)
++        v.removeAllViews(R.id.widget_body)
++        v.addView(R.id.widget_body, row(row, fit, false, null))
++        v.setOnClickPendingIntent(R.id.widget_body, open("open", row.id, false))
++        v.setViewVisibility(R.id.widget_strip, if (fit.strip) View.VISIBLE else View.GONE)
++        strip(v, row)
++        return v
++    }
++
++    private fun strip(v: RemoteViews, row: WidgetRow) {
++        v.setInt(R.id.widget_strip, "setBackgroundResource", if (dark) R.drawable.etesian_widget_strip_dark else R.drawable.n9_compose_strip)
++        v.setImageViewResource(R.id.widget_service, Chats.of(row.id)?.icon(row.id) ?: R.drawable.n9_service_sms)
++        v.setTextColor(R.id.widget_hint, soft)
++        v.setContentDescription(R.id.widget_strip, ctx.getString(R.string.etesian_widget_write, row.name))
++        v.setOnClickPendingIntent(R.id.widget_strip, open("write", row.id, true))
++    }
++
++    private fun frame(layout: Int) = RemoteViews(ctx.packageName, layout).apply {
++        setInt(android.R.id.background, "setBackgroundResource", panel)
++        setImageViewResource(R.id.widget_rule, rule)
++        setTextColor(R.id.widget_empty, soft)
++    }
++
++    private fun list(v: RemoteViews, rows: List<RemoteViews>, types: Int = 1) {
++        val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(types)
++        rows.forEachIndexed { i, r -> items.addItem(i.toLong(), r) }
++        v.setRemoteAdapter(R.id.widget_list, items.build())
++        v.setEmptyView(R.id.widget_list, R.id.widget_empty)
++        // the tapped row says which conversation (into)
++        v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(ctx, 0, intent("row"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
++    }
++
++    // ---- a conversation in the list ----
++
++    /** [tap]: what the row adds to the list's intent; null where a tap is somebody else's. */
++    private fun row(r: WidgetRow, fit: WidgetRules.Fit, ruled: Boolean, tap: Intent?): RemoteViews {
++        val v = RemoteViews(ctx.packageName, if (fit.picture == 48) R.layout.etesian_widget_row else R.layout.etesian_widget_row_small)
++        v.setViewVisibility(R.id.widget_picture_box, if (fit.picture > 0) View.VISIBLE else View.GONE)
++        if (fit.picture > 0) v.setImageViewBitmap(R.id.widget_picture, picture(r.icon))
++        v.setViewVisibility(R.id.widget_unread, if (r.unread) View.VISIBLE else View.GONE)
++        v.setTextViewText(R.id.widget_name, drawn(r.name))
++        v.setTextColor(R.id.widget_name, strong)
++        val words = words(r.words, r.text)
++        // without its picture (and the badge on it) an unread conversation is still told from the others
++        v.setTextViewText(R.id.widget_text, styled(words, if (r.unread) Typeface.BOLD else if (r.words != Words.TEXT || r.state == WidgetRow.State.DRAFT) Typeface.ITALIC else Typeface.NORMAL))
++        v.setTextColor(R.id.widget_text, if (r.unread) strong else soft)
++        v.setViewVisibility(R.id.widget_text, if (words.isEmpty()) View.GONE else View.VISIBLE)
++        val time = when (r.state) {
++            WidgetRow.State.DRAFT -> ctx.getString(R.string.conversation_list_item_view_draft_message)
++            WidgetRow.State.FAILED -> ctx.getString(R.string.etesian_widget_not_sent)
++            else -> Dates.getWidgetTimeString(r.time, true).toString()
++        }
++        v.setTextViewText(R.id.widget_time, if (fit.label && r.label.isNotEmpty()) "$time | ${r.label}" else time)
++        v.setTextColor(R.id.widget_time, if (r.state == WidgetRow.State.FAILED) wrong else soft)
++        v.setViewVisibility(R.id.widget_time, if (fit.time) View.VISIBLE else View.GONE)
++        v.setImageViewResource(R.id.widget_row_rule, rule)
++        v.setViewVisibility(R.id.widget_row_rule, if (ruled) View.VISIBLE else View.GONE)
++        v.setContentDescription(R.id.widget_row, said(r.name, r.label, if (r.unread) ctx.getString(R.string.etesian_widget_unread) else "", words, time))
++        if (tap != null) v.setOnClickFillInIntent(R.id.widget_row, tap) else v.setInt(R.id.widget_row, "setBackgroundResource", 0)
++        return v
++    }
++
++    /** A conversation in the list one is chosen from. */
++    fun choosable(r: WidgetRow, fit: WidgetRules.Fit) = row(r, fit, true, null)
++
++    // ---- a message in its bubble ----
++
++    private fun line(r: WidgetRow, l: WidgetLine, several: Boolean): RemoteViews {
++        val v = RemoteViews(ctx.packageName, if (l.mine) R.layout.etesian_widget_sent else R.layout.etesian_widget_received)
++        val words = words(l.words, l.text)
++        v.setTextViewText(R.id.widget_text, styled(words, if (l.words != Words.TEXT || l.dim) Typeface.ITALIC else Typeface.NORMAL))
++        if (!l.mine) {
++            v.setTextViewText(R.id.widget_sender, l.sender)
++            v.setViewVisibility(R.id.widget_sender, if (several && l.sender.isNotEmpty()) View.VISIBLE else View.GONE)
++        }
++        val time = when {
++            l.sending -> ctx.getString(R.string.message_status_sending)
++            l.failed -> ctx.getString(R.string.etesian_widget_not_sent)
++            else -> Dates.getWidgetTimeString(l.time, false).toString()
++        }
++        v.setTextViewText(R.id.widget_time, time)
++        // on the bubbles, which are the same on every background
++        v.setTextColor(R.id.widget_time, ctx.getColor(if (l.failed) R.color.etesian_widget_wrong_light else if (l.mine) R.color.timestamp_text_outgoing else R.color.timestamp_text_incoming))
++        val who = if (l.mine) ctx.getString(R.string.outgoing_text_sender_content_description)
++            else ctx.getString(R.string.incoming_text_sender_content_description, if (several) l.sender.ifEmpty { r.name } else r.name)
++        v.setContentDescription(R.id.widget_row, said(who, words, time))
++        v.setOnClickFillInIntent(R.id.widget_row, into(r.id))
++        return v
++    }
++
++    // ---- parts ----
++
++    private fun words(w: Words, text: String) = when (w) {
++        Words.TEXT -> text
++        Words.HIDDEN -> ctx.getString(R.string.etesian_widget_hidden)
++        Words.ENCRYPTED -> ctx.getString(R.string.etesian_widget_encrypted)
++    }
++
++    private fun styled(s: String, style: Int) = SpannableString(s).apply { if (style != Typeface.NORMAL) setSpan(StyleSpan(style), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
++    private fun said(vararg parts: String) = parts.filter { it.isNotEmpty() }.joinToString(", ")
++
++    /** The person's picture (or its letter), in the squircle of the app's list. */
++    private fun picture(icon: String?): Bitmap? {
++        if (icon == null) return null
++        val px = (48 * ctx.resources.displayMetrics.density).toInt()
++        val key = "$px $icon"
++        pictures.get(key)?.let { return it }
++        val uri = Uri.parse(icon)
++        val ask = if (AvatarUriUtil.TYPE_GROUP_URI == AvatarUriUtil.getAvatarType(uri)) AvatarGroupRequestDescriptor(uri, px, px) else AvatarRequestDescriptor(uri, px, px)
++        val r: ImageResource = runCatching { MediaResourceManager.get().requestMediaResourceSync(ask.buildSyncMediaRequest(ctx)) }.getOrNull() ?: return null
++        return try { N9Squircle.bitmap(r.bitmap, px, px)?.also { pictures.put(key, it) } } finally { r.release() }
++    }
++
++    /** [what] keeps the intents of one widget's parts apart. */
++    private fun intent(what: String) = Intent(ctx, WidgetOpenActivity::class.java).setData(Uri.parse("etesian-widget:$id/$what"))
++    private fun into(conversation: String) = Intent().putExtra(WidgetOpenActivity.CONVERSATION, conversation)
++    private fun open(what: String, conversation: String?, write: Boolean) = PendingIntent.getActivity(ctx, 0,
++        intent(what).putExtra(WidgetOpenActivity.CONVERSATION, conversation).putExtra(WidgetOpenActivity.WRITE, write), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
++    private fun settings() = PendingIntent.getActivity(ctx, 0, WidgetSettingsActivity.intent(ctx, id).setData(Uri.parse("etesian-widget:$id/settings")),
++        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
++}
+diff --git a/src/com/android/messaging/etesian/widget/Widgets.kt b/src/com/android/messaging/etesian/widget/Widgets.kt
+new file mode 100644
+index 0000000..c0f9c05
+--- /dev/null
++++ b/src/com/android/messaging/etesian/widget/Widgets.kt
+@@ -0,0 +1,155 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Etesian: the home screen's widgets, "Messages" (the latest conversations of every kind) and "Conversation" (one).
++ *  - Nothing is asked again and again: a widget is made anew when a conversation changed (MessagingContentProvider tells
++ *    it), when its size or its choices did, and when the day, the clock, the language or the Etesian background did.
++ *  - None of that wakes the phone: the day's end is an alarm that waits until the phone is awake anyway.
++ */
++package com.android.messaging.etesian.widget
++
++import android.app.AlarmManager
++import android.app.PendingIntent
++import android.app.job.JobInfo
++import android.app.job.JobParameters
++import android.app.job.JobScheduler
++import android.app.job.JobService
++import android.appwidget.AppWidgetManager
++import android.appwidget.AppWidgetProvider
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.os.Bundle
++import android.provider.Settings
++import android.util.Log
++import com.bompotis.etesian.theme.EtesianBackground
++import java.time.ZoneId
++import java.util.concurrent.Executors
++import java.util.concurrent.TimeUnit
++
++object Widgets {
++    private const val TAG = "EtesianWidget"
++    private const val PREFS = "etesian_widgets"
++    /** Many changes come together (a sync, an answer being written): they are one. */
++    private const val TOGETHER_MS = 800L
++    private const val JOB = 1002
++    const val ACTION_DAY = "com.android.messaging.etesian.widget.DAY"
++
++    private val io = Executors.newSingleThreadScheduledExecutor()
++    @Volatile private var waiting = false
++    /** What each widget was last made from: made from the same, it is not sent again. Only on [io]. */
++    private val shown = HashMap<Int, Any>()
++
++    /** A conversation, or several, may be different now. Any thread. */
++    fun changed(ctx: Context) {
++        if (waiting) return
++        waiting = true
++        io.schedule({ waiting = false; update(ctx.applicationContext, false) }, TOGETHER_MS, TimeUnit.MILLISECONDS)
++    }
++
++    /** Every widget anew, then [done]. */
++    fun again(ctx: Context, done: () -> Unit = {}) = io.execute { update(ctx.applicationContext, true); done() }
++
++    private fun ids(ctx: Context, provider: Class<*>): IntArray =
++        runCatching { AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, provider)) }.getOrNull() ?: IntArray(0)
++
++    private fun update(ctx: Context, all: Boolean) {
++        try {
++            val lists = ids(ctx, MessagesWidget::class.java)
++            val ones = ids(ctx, ConversationWidget::class.java)
++            shown.keys.retainAll((lists + ones).toSet())
++            if (lists.isEmpty() && ones.isEmpty()) return rest(ctx)
++            if (all) shown.clear()
++            val style = EtesianBackground.content(ctx)
++            val rows = HashMap<Choice, List<WidgetRow>>() // most widgets have the same choices
++            for (id in lists) {
++                val c = choice(ctx, id)
++                show(ctx, id, style, rows.getOrPut(c) { WidgetData.rows(ctx, c) }, null)
++            }
++            for (id in ones) {
++                val c = choice(ctx, id)
++                val row = c.conversation?.let { WidgetData.row(ctx, it, c) }
++                show(ctx, id, style, listOfNotNull(row), if (row == null) emptyList() else WidgetData.lines(ctx, row.id, c))
++            }
++            watch(ctx)
++        } catch (e: Exception) { Log.w(TAG, "update: $e") }
++    }
++
++    /** [lines]: null for the widget of all the conversations. */
++    private fun show(ctx: Context, id: Int, style: EtesianBackground.Style, rows: List<WidgetRow>, lines: List<WidgetLine>?) {
++        val awm = AppWidgetManager.getInstance(ctx)
++        val sizes = WidgetViews.sizes(awm.getAppWidgetOptions(id))
++        val chosen = choice(ctx, id).conversation != null
++        val from = listOf(style, sizes, rows, lines, chosen)
++        if (shown[id] == from) return
++        val look = WidgetViews(ctx, id, style)
++        awm.updateAppWidget(id, look.fitted(sizes) { fit -> if (lines == null) look.messages(rows, fit) else look.conversation(rows.firstOrNull(), lines, chosen, fit) })
++        shown[id] = from
++    }
++
++    // ---- what the user chose ----
++
++    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++    fun choice(ctx: Context, id: Int) = prefs(ctx).run { Choice(getBoolean("$id.hide", false), getBoolean("$id.encrypted", false), getString("$id.conversation", null)) }
++    fun choose(ctx: Context, id: Int, c: Choice) = prefs(ctx).edit()
++        .putBoolean("$id.hide", c.hide).putBoolean("$id.encrypted", c.encrypted).putString("$id.conversation", c.conversation).apply()
++    fun forget(ctx: Context, ids: IntArray) = prefs(ctx).edit().apply { ids.forEach { id -> listOf("hide", "encrypted", "conversation").forEach { remove("$id.$it") } } }.apply()
++
++    // ---- what changes without a message: the day, and the background the user chose for Etesian's apps ----
++
++    private fun day(ctx: Context) = PendingIntent.getBroadcast(ctx, 0, Intent(ctx, MessagesWidget::class.java).setAction(ACTION_DAY), PendingIntent.FLAG_IMMUTABLE)
++
++    private fun watch(ctx: Context) {
++        val now = System.currentTimeMillis()
++        ctx.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, WidgetRules.nextDay(now, ZoneId.systemDefault()), day(ctx))
++        val jobs = ctx.getSystemService(JobScheduler::class.java)
++        if (jobs.getPendingJob(JOB) == null) background(ctx)
++    }
++
++    /** Android starts the job when the setting changes, also when this app is not running. */
++    fun background(ctx: Context) {
++        ctx.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(JOB, ComponentName(ctx, BackgroundJob::class.java))
++            .addTriggerContentUri(JobInfo.TriggerContentUri(Settings.Secure.getUriFor("etesian_light_bg"), 0))
++            .setTriggerContentUpdateDelay(300).setTriggerContentMaxDelay(1000).build())
++    }
++
++    /** No widget is placed: nothing is waited for. */
++    private fun rest(ctx: Context) {
++        ctx.getSystemService(AlarmManager::class.java).cancel(day(ctx))
++        ctx.getSystemService(JobScheduler::class.java).run { if (getPendingJob(JOB) != null) cancel(JOB) }
++    }
++}
++
++/** The user chose another Etesian background. */
++class BackgroundJob : JobService() {
++    override fun onStartJob(p: JobParameters): Boolean {
++        Widgets.again(this) { jobFinished(p, false); Widgets.background(applicationContext) }
++        return true
++    }
++    override fun onStopJob(p: JobParameters) = false
++}
++
++/** What both widgets do: be made anew when Android asks, and when the clock, the zone or the language is another. */
++abstract class EtesianWidget : AppWidgetProvider() {
++    override fun onReceive(ctx: Context, i: Intent) {
++        when (i.action) {
++            Widgets.ACTION_DAY, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_LOCALE_CHANGED -> again(ctx)
++            else -> super.onReceive(ctx, i)
++        }
++    }
++    override fun onUpdate(ctx: Context, awm: AppWidgetManager, ids: IntArray) = again(ctx)
++    override fun onAppWidgetOptionsChanged(ctx: Context, awm: AppWidgetManager, id: Int, o: Bundle) = again(ctx)
++    override fun onDeleted(ctx: Context, ids: IntArray) = Widgets.forget(ctx, ids)
++    override fun onDisabled(ctx: Context) = again(ctx)
++
++    private fun again(ctx: Context) {
++        val r = goAsync()
++        Widgets.again(ctx) { r?.finish() }
++    }
++}
++
++/** The latest conversations of every kind. */
++class MessagesWidget : EtesianWidget()
++/** One conversation, chosen when the widget is placed. */
++class ConversationWidget : EtesianWidget()
+diff --git a/src/com/android/messaging/ui/BugleActionBarActivity.java b/src/com/android/messaging/ui/BugleActionBarActivity.java
+index 4666dc0..3f717b6 100644
+--- a/src/com/android/messaging/ui/BugleActionBarActivity.java
++++ b/src/com/android/messaging/ui/BugleActionBarActivity.java
+@@ -152,6 +152,24 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
+         }
+     }
+ 
++    /** Etesian: in an intent for a conversation's screen, it opens ready to write (the widgets). */
++    public static final String EXTRA_WRITE = "com.android.messaging.etesian.WRITE";
++
++    @Override
++    public void onWindowFocusChanged(final boolean hasFocus) {
++        super.onWindowFocusChanged(hasFocus);
++        if (!hasFocus || !getIntent().getBooleanExtra(EXTRA_WRITE, false)) {
++            return;
++        }
++        final View text = findViewById(R.id.compose_message_text);
++        if (text == null || !text.isShown()) {
++            return;
++        }
++        getIntent().removeExtra(EXTRA_WRITE); // once: not again when the screen comes back
++        text.requestFocus();
++        text.post(() -> ImeUtil.get().showImeKeyboard(this, text));
++    }
++
+     @Override
+     protected void onStart() {
+         super.onStart();
+diff --git a/src/com/android/messaging/widget/BaseWidgetProvider.java b/src/com/android/messaging/widget/BaseWidgetProvider.java
+index 49086ed..9196dc0 100644
+--- a/src/com/android/messaging/widget/BaseWidgetProvider.java
++++ b/src/com/android/messaging/widget/BaseWidgetProvider.java
+@@ -22,7 +22,6 @@ import android.appwidget.AppWidgetProvider;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+-import android.content.IntentFilter;
+ import android.os.Bundle;
+ 
+ import com.android.messaging.util.LogUtil;
+@@ -75,12 +74,6 @@ public abstract class BaseWidgetProvider extends AppWidgetProvider {
+         }
+     }
+ 
+-    @Override
+-    public void onEnabled(Context context) {
+-        super.onEnabled(context);
+-        context.getApplicationContext().registerReceiver(this, new IntentFilter(getAction()));
+-    }
+-
+     protected abstract String getAction();
+ 
+     protected abstract int getListId();
+diff --git a/src/com/android/messaging/widget/BugleWidgetProvider.java b/src/com/android/messaging/widget/BugleWidgetProvider.java
+index b2b52bd..588dfed 100644
+--- a/src/com/android/messaging/widget/BugleWidgetProvider.java
++++ b/src/com/android/messaging/widget/BugleWidgetProvider.java
+@@ -101,7 +101,8 @@ public class BugleWidgetProvider extends BaseWidgetProvider {
+      */
+     public static void notifyConversationListChanged(final Context context) {
+         LogUtil.v(TAG, "notifyConversationListChanged");
+-        final Intent intent = new Intent(ACTION_NOTIFY_CONVERSATIONS_CHANGED);
++        final Intent intent = new Intent(ACTION_NOTIFY_CONVERSATIONS_CHANGED)
++                .setClass(context, BugleWidgetProvider.class);
+         context.sendBroadcast(intent);
+     }
+ }
+diff --git a/src/com/android/messaging/widget/WidgetConversationProvider.java b/src/com/android/messaging/widget/WidgetConversationProvider.java
+index 2fda640..937866e 100644
+--- a/src/com/android/messaging/widget/WidgetConversationProvider.java
++++ b/src/com/android/messaging/widget/WidgetConversationProvider.java
+@@ -159,7 +159,8 @@ public class WidgetConversationProvider extends BaseWidgetProvider {
+      */
+     public static void notifyMessagesChanged(final Context context, final String conversationId) {
+         LogUtil.v(TAG, "notifyMessagesChanged");
+-        final Intent intent = new Intent(ACTION_NOTIFY_MESSAGES_CHANGED);
++        final Intent intent = new Intent(ACTION_NOTIFY_MESSAGES_CHANGED)
++                .setClass(context, WidgetConversationProvider.class);
+         intent.putExtra(UIIntents.UI_INTENT_EXTRA_CONVERSATION_ID, conversationId);
+         context.sendBroadcast(intent);
+     }

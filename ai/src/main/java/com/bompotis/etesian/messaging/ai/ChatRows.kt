@@ -1,8 +1,16 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.Capability
+
 /** A chat's messages as a screen shows them; needs no phone (tests use it). */
 object ChatRows {
     val MESSAGE_COLUMNS = arrayOf("_id", "kind", "text", "detail", "error", "created", "html")
+
+    /**
+     * The message from which on a chat may hold what was read in end-to-end encrypted chats: the first tool step that
+     * searched them ([ToolJson.reads]); null when none did.
+     */
+    fun encryptedFrom(messages: List<Stored>): Long? = messages.firstOrNull { Capability.ENCRYPTED in ToolJson.reads(it.message) }?.id
 
     /** A tool step's arguments and result, as the chat shows them when the step is opened. */
     fun detail(args: String, result: String): String = "Given\n" + pretty(args) + "\n\nGave back\n" + pretty(result).take(4000)

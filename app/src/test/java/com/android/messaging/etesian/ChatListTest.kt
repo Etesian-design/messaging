@@ -23,14 +23,14 @@ class ChatListTest {
     }
 
     @Test fun aChatFillsOnlyItsOwnColumns() {
-        val row = ChatRow("etesian-chat:irc:1\tbob", "Bob", "Bob", "hello", 1234, unread = true, outgoing = false)
+        val row = ChatRow("etesian-chat:irc:1\tbob", "Bob", "Bob", "hello", 1234, unread = true, outgoing = false, ChatKind.CHAT)
         val c = ChatList.columns(row, 32, "messaging://avatar/l", 100)
         assertEquals(32, c.size)
         assertEquals(listOf<Any?>("etesian-chat:irc:1\tbob", "Bob", "messaging://avatar/l", "hello", 1234L, 0), c.take(6))
         assertEquals(1, c[11])
         assertEquals(100, c[14])
         assertEquals(setOf(0, 1, 2, 3, 4, 5, 11, 14), c.indices.filter { c[it] != null }.toSet())
-        assertEquals(1, ChatList.columns(ChatRow("x", "", "", "", 0, unread = false, outgoing = true), 32, null, 1)[5])
+        assertEquals(1, ChatList.columns(ChatRow("x", "", "", "", 0, unread = false, outgoing = true, ChatKind.CHAT), 32, null, 1)[5])
         assertNull(ChatList.columns(row, 32, null, 1)[2])
     }
 

@@ -27,6 +27,9 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - Those chats are encrypted with OMEMO where the contact's app can, so that only your devices and your contact's can
   read them; the servers still see who writes to whom and when, and the encryption code (libsignal-protocol-java) is an
   older version that its makers no longer update.
+- Two widgets for the home screen: "Messages" with the latest conversations of every kind, and "Conversation" with one
+  that you choose and a line to write in. The home screen app can read what a widget shows, so each has "Hide the text",
+  and the text of encrypted chats is left out until you turn it on for that widget.
 - Chats from other networks come from another Etesian app (Cloud Companion). They are not available on other phones
   yet.
 - With [Etesian Glance](https://github.com/Etesian-design/glance) installed too, Glance's search finds your

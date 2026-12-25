@@ -1,5 +1,6 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.Capability
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,6 +34,15 @@ class ChatRowsTest {
         assertEquals("tool", r[1]); assertEquals("Searched the phone for “anna”", r[2]); assertEquals(0, r[4])
         val detail = r[3] as String
         assertTrue(detail, detail.startsWith("Given\n{") && detail.contains("\"query\": \"anna\"") && detail.contains("Gave back\n[") && detail.contains("\"title\": \"Anna\""))
+    }
+
+    /** The widgets leave the text of encrypted chats out, and so what an answer may repeat of them. */
+    @Test fun fromTheFirstStepThatReadEncryptedChatsOnAChatMayHoldTheirWords() {
+        fun step(id: Long, vararg c: Capability) = st(id, ToolJson.result(ToolCall("c$id", PhoneTools.SEARCH_MESSAGES, "{}"), ToolResult("the PIN is 1234", reads = c.toSet())))
+        val before = listOf(st(1, Message(Message.USER, "hi")), step(2, Capability.TEXTS, Capability.CHATS), st(3, Message(Message.ASSISTANT, "hello")))
+        assertNull(ChatRows.encryptedFrom(before))
+        assertNull(ChatRows.encryptedFrom(emptyList()))
+        assertEquals(4L, ChatRows.encryptedFrom(before + step(4, Capability.TEXTS, Capability.ENCRYPTED) + st(5, Message(Message.ASSISTANT, "1234")) + step(6, Capability.ENCRYPTED)))
     }
 
     @Test fun aRefusedToolIsAnErrorNamedByItsTool() {
