@@ -163,7 +163,7 @@ open class AgentsProvider : ContentProvider() {
         Access.told(app, who, v)?.let { out.extras = it; return out }
         val config = Ai.config(app)
         val store = ChatStore.of(app)
-        val shown = Readback(Access.gate, who!!) { store.messages(it) }
+        val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }) { store.messages(it) }
         store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), shown::may).forEachIndexed { n, h ->
             val b = config.backend(h.chat.backend)
             val row = Agents.searchRow(n, h, b?.label ?: Providers.of(b?.provider ?: "").name, app.packageName)

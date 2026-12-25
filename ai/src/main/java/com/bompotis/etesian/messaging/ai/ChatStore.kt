@@ -201,7 +201,7 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
         if (fts) runCatching {
             db.rawQuery("SELECT $chatCols, m.id, snippet(messages_fts, '', '', '…', -1, 10) FROM messages_fts " +
                 "JOIN messages m ON m.id = messages_fts.docid JOIN chats c ON c.id = m.chat " +
-                "WHERE messages_fts MATCH ? ORDER BY c.updated DESC, m.id LIMIT 500", arrayOf(match)).use { c ->
+                "WHERE messages_fts MATCH ? ORDER BY c.updated DESC, m.id", arrayOf(match)).use { c ->
                 while (c.moveToNext() && hits.size < limit) {
                     val ch = chat(c)
                     if (ch.id !in hits && may(ch.id, c.getLong(7))) hits[ch.id] = Hit(ch, c.getLong(7), c.getString(8).replace(Regex("\\s+"), " ").trim())
@@ -213,7 +213,7 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             val where = words.joinToString(" AND ") { "m.content LIKE ? ESCAPE '\\'" }
             val args = words.map { "%" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" }.toTypedArray()
             db.rawQuery("SELECT $chatCols, m.id, m.content FROM messages m JOIN chats c ON c.id = m.chat WHERE $where " +
-                "ORDER BY c.updated DESC, m.id LIMIT 500", args).use { c ->
+                "ORDER BY c.updated DESC, m.id", args).use { c ->
                 while (c.moveToNext() && hits.size < limit) {
                     val ch = chat(c)
                     if (ch.id !in hits && may(ch.id, c.getLong(7))) hits[ch.id] = Hit(ch, c.getLong(7), snippet(c.getString(8), q))

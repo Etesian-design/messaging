@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.People
+import com.bompotis.etesian.messaging.access.Scope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZonedDateTime
@@ -12,12 +14,16 @@ import java.util.Locale
 
 /** A message Messaging's own search found ([MessageSearch]): where it is and a piece of its text. */
 data class FoundMessage(val conversation: String, val message: String, val name: String, val address: String, val snippet: String,
-                        val timestamp: Long, val incoming: Boolean, val protocol: String)
+                        val timestamp: Long, val incoming: Boolean, val protocol: String,
+                        /** Which kind of message it is ([Capability.MESSAGES]). */
+                        val kind: Capability = Capability.TEXTS)
 
 /** Messaging's own search of its messages (texts, and chats from other networks while they show), in this process. */
 interface MessageSearch {
-    /** Only messages of [kinds] ([Capability.MESSAGES]) are looked at. */
-    fun search(query: String, limit: Int, kinds: Set<Capability>): List<FoundMessage>
+    /** Only messages of the kinds in [scope] ([Capability.MESSAGES]) are looked at, and only of the people it names. */
+    fun search(query: String, limit: Int, scope: Scope): List<FoundMessage>
+    /** Whether everyone in [conversation] is among each of [people] now. */
+    fun within(conversation: String, people: List<People>): Boolean = people.all { it.kind == People.Kind.EVERYONE }
     /** The kinds of messages there are on this phone. */
     fun kinds(): Set<Capability> = setOf(Capability.TEXTS)
     /** The intent that opens the conversation at the message. */
@@ -130,12 +136,12 @@ class PhoneTools(
         }
     }
 
-    override fun run(call: ToolCall, scope: Set<Capability>): ToolResult {
+    override fun run(call: ToolCall, scope: Scope): ToolResult {
         val a = call.args()
         // a tool that is not offered in this chat is not run either
         if (specs.none { it.name == call.name }) return ToolResult("No such tool: ${call.name}", true)
         return when (call.name) {
-            SEARCH -> search(call, a, scope)
+            SEARCH -> search(call, a, scope.caps)
             SEARCH_MESSAGES -> searchMessages(a, scope)
             DATETIME -> now().let { t ->
                 ToolResult(JSONObject().put("datetime", t.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
@@ -192,13 +198,13 @@ class PhoneTools(
         return ToolResult(out.toString(), reads = reads)
     }
 
-    private fun searchMessages(a: JSONObject, scope: Set<Capability>): ToolResult {
-        val kinds = scope.filter { it in Capability.MESSAGES }.toSet()
+    private fun searchMessages(a: JSONObject, scope: Scope): ToolResult {
+        val kinds = scope.caps.filter { it in Capability.MESSAGES }.toSet()
         if (kinds.isEmpty()) return ToolResult("Not allowed", true)
         val q = a.optString("query").trim()
         if (q.length < 2) return ToolResult("Give words to search for (two letters or more)", true)
-        val found = messages!!.search(q, 20, kinds)
-        if (found.isEmpty()) return ToolResult("No message the user lets you search holds “$q”", reads = kinds)
+        val found = messages!!.search(q, 20, scope)
+        if (found.isEmpty()) return ToolResult("No message the user lets you search holds “$q”", reads = kinds, from = kinds.associateWith { emptySet() })
         val out = JSONArray()
         found.take(20).forEach { m ->
             out.put(JSONObject().put("ref", ref(m)).put("with", m.name.ifEmpty { m.address }).apply {
@@ -207,6 +213,6 @@ class PhoneTools(
                 if (m.timestamp > 0) put("time", java.time.Instant.ofEpochMilli(m.timestamp).toString())
             })
         }
-        return ToolResult(out.toString(), reads = kinds)
+        return ToolResult(out.toString(), reads = kinds, from = kinds.associateWith { k -> found.filter { it.kind == k }.map { it.conversation }.toSet() })
     }
 }

@@ -117,4 +117,15 @@ class SearchApiTest {
         // no word in the text (the name matched): its start
         assertTrue(SearchApi.snippet("abc ".repeat(100), listOf("zzz")).startsWith("abc abc"))
     }
+
+    @Test fun aLimitToSomeConversationsIsPartOfTheQuery() {
+        val t = SearchApi.textSearch(listOf("ab"), 0, 5, setOf(7L, 9L))
+        assertTrue(t.sql, t.sql.contains(" AND m.conversation_id IN (7,9) AND (") && t.sql.endsWith(" LIMIT 5"))
+        assertTrue(SearchApi.textSearch(listOf("ab"), 0, 5, emptySet()).sql.contains(" IN () ")); assertTrue(" IN " !in SearchApi.textSearch(listOf("ab"), 0, 5).sql)
+        assertTrue(SearchApi.recentTexts(5, setOf(7L)).sql.contains(" AND c._id IN (7) ORDER BY"))
+        // a chat's id holds what the other side is called: it stays a string
+        val c = SearchApi.chatSearch(listOf("ab"), 0, 5, listOf("irc:1\tO'Brien') OR 1=1 --"))
+        assertTrue(c.sql, c.sql.contains(" IN ('irc:1\tO''Brien'') OR 1=1 --')"))
+        assertTrue(SearchApi.recentChats(Int.MAX_VALUE).sql.endsWith("ORDER BY ts DESC")); assertTrue(SearchApi.recentChats(500).sql.endsWith("LIMIT 100"))
+    }
 }

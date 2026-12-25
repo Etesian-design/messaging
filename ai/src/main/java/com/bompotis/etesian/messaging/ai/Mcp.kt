@@ -1,6 +1,7 @@
 package com.bompotis.etesian.messaging.ai
 
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Scope
 import com.bompotis.etesian.messaging.access.Place
 import org.json.JSONArray
 import org.json.JSONObject
@@ -200,7 +201,7 @@ class McpToolbox(private val servers: List<McpServer>) : Toolbox {
     }
 
     override fun specs() = entries.map { it.spec }
-    override fun run(call: ToolCall, scope: Set<Capability>): ToolResult {
+    override fun run(call: ToolCall, scope: Scope): ToolResult {
         val e = entries.firstOrNull { it.spec.name == call.name } ?: return ToolResult("No such tool: ${call.name}", true)
         return e.client.call(e.tool.name, call.args())
     }

@@ -97,18 +97,40 @@ class Gate(
     /** The rule the user gave [who] itself for [c]; null while the default, or the whole backend's rule, holds. */
     @Synchronized fun given(who: Subject, c: Capability): Rule? = rules()?.let { own(it, who, who.key, c) }
 
-    /** Sets [who]'s rules; null takes a rule away (the default holds again). False when it could not be written. */
-    @Synchronized fun set(who: Subject, changes: Map<Capability, Rule?>, name: String = ""): Boolean {
+    /** Whose messages [who] gets of the kind [c]: as the rule itself, a model's own, its backend's, or the default. */
+    @Synchronized fun people(who: Subject, c: Capability): People = when (who) {
+        Self -> People.EVERYONE
+        is AppSubject -> peopleGiven(who, who.key, c) ?: who.people(c)
+        is ModelSubject -> (if (who.model.isEmpty()) null else peopleGiven(who, who.key, c)) ?: peopleGiven(who, who.serviceKey, c) ?: who.people(c)
+    }
+
+    /** What the user chose for [who] itself; null while the default, or the whole backend's, holds. */
+    @Synchronized fun peopleGiven(who: Subject, c: Capability): People? = peopleGiven(who, who.key, c)
+
+    private fun peopleGiven(who: Subject, key: String, c: Capability): People? {
+        val e = (rules() ?: return People.NOBODY).who[key] ?: return null
+        return e.people[c]?.takeIf { e.stamp == who.stamp || stays(who, it) }
+    }
+
+    /** A limit stays for another installation or address, as a refusal does. */
+    private fun stays(who: Subject, p: People) = p.kind != People.Kind.EVERYONE && (who as? AppSubject)?.foreign != true
+
+    /** Sets whose messages [who] gets of the kinds in [changes]; null takes the choice away. False when it could not be written. */
+    fun setPeople(who: Subject, changes: Map<Capability, People?>, name: String = ""): Boolean = set(who, emptyMap(), name, changes)
+
+    /** Sets [who]'s rules (and [people]); null takes one away (the default holds again). False when it could not be written. */
+    @Synchronized fun set(who: Subject, changes: Map<Capability, Rule?>, name: String = "", people: Map<Capability, People?> = emptyMap()): Boolean {
         val r = rules() ?: return false
         val e = r.who[who.key]
         val left = e?.rules.orEmpty().filter { e?.stamp == who.stamp || stays(who, it.value) }.toMutableMap()
-        changes.forEach { (c, rule) ->
-            if (rule == null) left.remove(c) else left[c] = rule
-            slot(who, c).let { granted.remove(it); refused.remove(it) }
-        }
+        val whose = e?.people.orEmpty().filter { e?.stamp == who.stamp || stays(who, it.value) }.toMutableMap()
+        changes.forEach { (c, rule) -> if (rule == null) left.remove(c) else left[c] = rule }
+        people.forEach { (c, p) -> if (p == null) whose.remove(c) else whose[c] = p }
+        // what was answered was about the choice before
+        (changes.keys + people.keys).forEach { c -> slot(who, c).let { granted.remove(it); refused.remove(it) } }
         val pkg = (who as? AppSubject)?.pkg ?: e?.pkg.orEmpty()
         return write(r.copy(who = r.who + (who.key to Entry(who.stamp, pkg, name.ifEmpty { e?.name.orEmpty() }, left,
-            (who as? AppSubject)?.foreign == true))))
+            (who as? AppSubject)?.foreign == true, whose))))
     }
 
     /** "Remove all access": a no to everything [who] could be allowed; a backend's models lose rules of their own. */

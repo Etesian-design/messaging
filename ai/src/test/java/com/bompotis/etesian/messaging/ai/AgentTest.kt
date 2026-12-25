@@ -1,8 +1,8 @@
 package com.bompotis.etesian.messaging.ai
 
-import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Decision
 import com.bompotis.etesian.messaging.access.Guard
+import com.bompotis.etesian.messaging.access.Scope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,7 +14,7 @@ class AgentTest {
 
     private inner class Box : Toolbox {
         override fun specs() = listOf(ToolSpec("look", "Look", ToolSpec.schema(emptyMap())), ToolSpec("open", "Open", ToolSpec.schema(emptyMap()), confirm = true))
-        override fun run(call: ToolCall, scope: Set<Capability>): ToolResult { log += "ran ${call.name}"; return ToolResult("${call.name} done") }
+        override fun run(call: ToolCall, scope: Scope): ToolResult { log += "ran ${call.name}"; return ToolResult("${call.name} done") }
         override fun describe(call: ToolCall) = "line ${call.name}"
     }
 
@@ -22,9 +22,9 @@ class AgentTest {
     private inner class G(val yes: Boolean = true) : Guard {
         override fun offers(spec: ToolSpec) = true
         override fun check(call: ToolCall, spec: ToolSpec): Decision {
-            if (!spec.confirm) return Decision.Go(emptySet())
+            if (!spec.confirm) return Decision.Go(Scope.NONE)
             log += "ask ${call.name}"
-            return if (yes) Decision.Go(emptySet()) else Decision.No(ToolResult("The user did not allow this", true))
+            return if (yes) Decision.Go(Scope.NONE) else Decision.No(ToolResult("The user did not allow this", true))
         }
         override fun outgoing(messages: List<Message>) = messages
     }

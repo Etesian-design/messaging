@@ -41,6 +41,38 @@ class AccessWords(private val ctx: Context) {
 
     fun list(caps: Set<Capability>, between: String = "\n") = Capability.entries.filter { it in caps }.joinToString(between) { capability(it) }
 
+    /** The same for a question, with whose messages: "Search your texts: saved contacts". */
+    fun listWhose(caps: Set<Capability>, whose: (Capability) -> List<People>) = Capability.entries.filter { it in caps }.joinToString("\n") { c ->
+        if (c !in Capability.MESSAGES) capability(c)
+        else s(R.string.access_of, capability(c), whose(c).ifEmpty { listOf(People.EVERYONE) }.joinToString(s(R.string.access_and)) { who(it) })
+    }
+
+    fun people(k: People.Kind) = s(when (k) {
+        People.Kind.EVERYONE -> R.string.access_everyone
+        People.Kind.SAVED -> R.string.access_saved
+        People.Kind.UNKNOWN -> R.string.access_unknown
+        People.Kind.CHOSEN -> R.string.access_chosen
+    })
+
+    /** "Saved contacts", or the names of those chosen. */
+    fun who(p: People) = when {
+        p.kind != People.Kind.CHOSEN -> people(p.kind)
+        p.chosen.isEmpty() -> s(R.string.access_nobody)
+        p.chosen.size <= 3 -> p.chosen.joinToString(", ") { it.name }
+        else -> ctx.resources.getQuantityString(R.plurals.access_names_and_others, p.chosen.size - 2,
+            p.chosen.take(2).joinToString(", ") { it.name }, p.chosen.size - 2)
+    }
+
+    /** What needs saying beside the choice of people; null when nothing does. */
+    fun peopleNote(c: Capability, p: People): String? = when {
+        p.kind == People.Kind.EVERYONE -> null
+        !ContactCards.readable(ctx) -> s(R.string.access_no_contacts)
+        c == Capability.TEXTS && p.kind == People.Kind.SAVED -> s(R.string.access_saved_codes)
+        c != Capability.TEXTS && p.kind != People.Kind.UNKNOWN -> s(R.string.access_saved_chats)
+        c != Capability.TEXTS -> s(R.string.access_unknown_chats)
+        else -> null
+    }
+
     /** An app by the name it shows on this phone. Apps that share a user id share the access: that is said. */
     fun app(a: AppSubject): String {
         val pm = ctx.packageManager
@@ -92,7 +124,7 @@ class AccessWords(private val ctx: Context) {
             else -> s(R.string.access_q_do, line.take(500))
         }
         val detail = listOfNotNull(
-            list(q.caps).takeIf { search },
+            listWhose(q.caps) { q.whose[it].orEmpty() }.takeIf { search },
             sent(Place.of(b, model)).takeIf { search },
             recipient?.let { s(R.string.access_q_mcp_sent, q.call.arguments.ifBlank { "{}" }.take(600)) },
             origin?.let { s(R.string.access_q_started, app(it)) })

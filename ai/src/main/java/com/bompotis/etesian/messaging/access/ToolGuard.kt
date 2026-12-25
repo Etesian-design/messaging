@@ -10,6 +10,8 @@ import com.bompotis.etesian.messaging.ai.ToolSpec
 
 /** What the user is asked in a chat before a tool runs: the call, and which capabilities it needs their yes for. */
 data class ToolQuestion(val call: ToolCall, val spec: ToolSpec, val caps: Set<Capability>,
+                        /** For each kind of message in [caps], whose are read; none: everyone's. */
+                        val whose: Map<Capability, List<People>>,
                         /** A yes can hold for this model from now on: only for searches, and when it is the model's own rule that asks. */
                         val always: Boolean)
 
@@ -18,7 +20,7 @@ enum class Reply { NO, YES, ALWAYS }
 
 /** What a call may do: run and read [Go.scope], or not run at all ([No.result] is what the model is told). */
 sealed interface Decision {
-    data class Go(val scope: Set<Capability>) : Decision
+    data class Go(val scope: Scope) : Decision
     data class No(val result: ToolResult) : Decision
 }
 
@@ -34,7 +36,8 @@ interface Guard {
 
 /**
  * The rules in one turn of a chat: the [model]'s, and when an app started the chat the stricter of the app's and the
- * model's, so that no app gets at messages through the assistant that it may not search itself. Rules are read at
+ * model's (of the people, only those both may read), so that no app gets at messages through the assistant that it may
+ * not search itself. Rules are read at
  * every step: a change holds at once.
  */
 class ToolGuard(
@@ -46,6 +49,8 @@ class ToolGuard(
     private val kinds: () -> Set<Capability>,
     /** Puts the question to the user and waits for the answer. */
     private val ask: (ToolQuestion) -> Reply,
+    /** Whether everyone in a conversation is among each of the people ([com.bompotis.etesian.messaging.ai.MessageSearch.within]). */
+    private val within: (String, List<People>) -> Boolean = { _, _ -> false },
     /** Told of each use, and of each one the user or a rule refused. */
     private val used: (Set<Capability>, Boolean) -> Unit = { _, _ -> },
 ) : Guard {
@@ -58,6 +63,11 @@ class ToolGuard(
     fun rule(c: Capability): Rule =
         if (app != null && c.apps) gate.rule(model, c) and gate.now(app, c) else gate.rule(model, c)
 
+    /** Whose messages of the kind [c]: they must be among each of these; none: everyone's. */
+    private fun whose(c: Capability): List<People> =
+        listOfNotNull(gate.people(model, c), app?.let { gate.people(it, c) }).filter { it.kind != People.Kind.EVERYONE }.distinct()
+    private fun scope(s: Set<Capability>) = Scope(s, s.filter { it in Capability.MESSAGES }.associateWith { whose(it) }.filterValues { it.isNotEmpty() })
+
     override fun offers(spec: ToolSpec): Boolean = spec.free || when (val c = spec.capability) {
         null -> false
         Capability.TEXTS -> kinds().any { rule(it) != Rule.DENY }
@@ -65,7 +75,7 @@ class ToolGuard(
     }
 
     override fun check(call: ToolCall, spec: ToolSpec): Decision {
-        if (spec.free) return Decision.Go(emptySet())
+        if (spec.free) return Decision.Go(Scope.NONE)
         var yes = emptySet<Capability>()
         while (true) {
             // read again after each answer: the rules may have changed while the user was asked
@@ -74,9 +84,9 @@ class ToolGuard(
             if (open.isEmpty()) {
                 if (n.scope.any { it in Capability.MESSAGES || it == Capability.PHONE }) read = true
                 used(n.scope, true)
-                return Decision.Go(n.scope)
+                return Decision.Go(scope(n.scope))
             }
-            when (ask(ToolQuestion(call, spec, open, always = spec.capability in SEARCHES && open.all { gate.rule(model, it) == Rule.ASK } &&
+            when (ask(ToolQuestion(call, spec, open, scope(open).whose, always = spec.capability in SEARCHES && open.all { gate.rule(model, it) == Rule.ASK } &&
                 (app == null || open.none { it.apps && gate.now(app, it) != Rule.ALLOW })))) {
                 Reply.NO -> return refuse(spec, "The user did not allow this")
                 Reply.YES -> yes = yes + open
@@ -101,10 +111,10 @@ class ToolGuard(
             Capability.TEXTS -> kinds().filter { rule(it) != Rule.DENY }.toSet().takeIf { it.isNotEmpty() }?.let { Need(it, asks(it)) }
             Capability.PHONE -> {
                 if (rule(c) == Rule.DENY) return null
-                // a notification holds a message's words: it is there only for who may have every kind of message there is
+                // a notification holds a message's words: it is there only for who may have every message there is
                 val wanted = PhoneTools.kinds(call)
                 val messages = kinds() + Capability.TEXTS
-                val with = PhoneTools.NOTIFICATIONS in wanted && messages.none { rule(it) == Rule.DENY }
+                val with = PhoneTools.NOTIFICATIONS in wanted && messages.none { rule(it) == Rule.DENY || whose(it).isNotEmpty() }
                 if (!with && wanted == setOf(PhoneTools.NOTIFICATIONS)) return null
                 val scope = setOf(c) + if (with) messages else emptySet()
                 Need(scope, asks(scope))
@@ -130,7 +140,7 @@ class ToolGuard(
             when {
                 m.role == Message.TOOL -> {
                     if (found.isNotEmpty()) read = true
-                    if (found.isEmpty() || found.all { r -> rule(r) == Rule.ALLOW || (rule(r) == Rule.ASK && ToolJson.by(m) == model.destination) }) m
+                    if (found.isEmpty() || found.all { r -> (rule(r) == Rule.ALLOW || (rule(r) == Rule.ASK && ToolJson.by(m) == model.destination)) && among(m, r, whose(r), within) }) m
                     else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
                 }
                 m.role == Message.ASSISTANT && left && ToolJson.by(m) != model.destination ->
@@ -143,24 +153,30 @@ class ToolGuard(
     companion object {
         /** What stands where something was left out, for the model. */
         const val LEFT_OUT = "(Left out: it came from messages this model may not read)"
+        /** Whether what a tool message holds of the kind [c] is only of [people]; in doubt it is not. */
+        fun among(m: Message, c: Capability, people: List<People>, within: (String, List<People>) -> Boolean): Boolean =
+            c !in Capability.MESSAGES || people.all { it.kind == People.Kind.EVERYONE } || ToolJson.from(m, c)?.all { within(it, people) } == true
+
         private val SEARCHES = setOf(Capability.TEXTS, Capability.PHONE)
     }
 }
 
 /**
  * What an app that searches the AI chats may see of them: an answer can hold the messages it was made from, so a hit
- * in a chat after messages were read there is given only to an app that may search those messages itself.
+ * in a chat after messages were read there is given only to an app that may search those messages itself, of all the
+ * people they are from.
  */
-class Readback(private val gate: Gate, private val app: Subject, private val chat: (Long) -> List<Stored>) {
-    private val chats = HashMap<Long, List<Pair<Long, Set<Capability>>>>()
+class Readback(private val gate: Gate, private val app: Subject, private val within: (String, List<People>) -> Boolean, private val chat: (Long) -> List<Stored>) {
+    private val chats = HashMap<Long, List<Stored>>()
 
     /** Whether [message] of [chat] may be shown to the app. */
     fun may(chat: Long, message: Long): Boolean {
         if (app === Self) return true
-        val reads = chats.getOrPut(chat) { this.chat(chat).mapNotNull { m -> ToolJson.reads(m.message).takeIf { it.isNotEmpty() }?.let { m.id to it } } }
-        return reads.filter { it.first <= message }.flatMap { it.second }.toSet().all { c ->
+        val reads = chats.getOrPut(chat) { this.chat(chat).filter { ToolJson.reads(it.message).isNotEmpty() } }.filter { it.id <= message }
+        return reads.flatMap { ToolJson.reads(it.message) }.toSet().all { c ->
             // what Glance found, Glance has
-            if (c == Capability.PHONE) (app as? AppSubject)?.glance == true else gate.now(app, c) == Rule.ALLOW
+            if (c == Capability.PHONE) (app as? AppSubject)?.glance == true else gate.now(app, c) == Rule.ALLOW &&
+                listOf(gate.people(app, c)).let { p -> reads.all { m -> c !in ToolJson.reads(m.message) || ToolGuard.among(m.message, c, p, within) } }
         }
     }
 }

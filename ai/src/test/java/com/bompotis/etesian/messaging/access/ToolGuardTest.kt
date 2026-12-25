@@ -22,9 +22,13 @@ class ToolGuardTest {
     private val asked = ArrayList<ToolQuestion>()
     private val uses = ArrayList<Pair<Set<Capability>, Boolean>>()
     private var reply = Reply.YES
+    private var scope = Scope.NONE
+    /** Who is among whom: "conversation" to the kinds of people it is of. */
+    private val of = HashMap<String, Set<People.Kind>>()
+    private val within = { id: String, p: List<People> -> p.all { it.kind == People.Kind.EVERYONE || it.kind in of[id].orEmpty() } }
 
     private fun guard(m: ModelSubject = cloud, by: AppSubject? = null, answer: (ToolQuestion) -> Reply = { reply }) =
-        ToolGuard(gate, m, by, { kinds }, { q -> asked += q; answer(q) }, { c, y -> uses += c to y })
+        ToolGuard(gate, m, by, { kinds }, { q -> asked += q; answer(q) }, within, { c, y -> uses += c to y })
     private fun spec(name: String, c: Capability?, confirm: Boolean = false, free: Boolean = false) =
         ToolSpec(name, "", ToolSpec.schema(emptyMap()), c, confirm, free)
     private val search = spec(PhoneTools.SEARCH_MESSAGES, Capability.TEXTS)
@@ -32,7 +36,7 @@ class ToolGuardTest {
     private val reads = spec("s__read", Capability.MCP)
     private val writes = spec("s__write", Capability.MCP, confirm = true)
     private fun call(s: ToolSpec, args: String = "{}") = ToolCall("1", s.name, args)
-    private fun ToolGuard.go(s: ToolSpec, args: String = "{}") = (check(call(s, args), s) as? Decision.Go)?.scope
+    private fun ToolGuard.go(s: ToolSpec, args: String = "{}") = (check(call(s, args), s) as? Decision.Go)?.scope?.also { scope = it }?.caps
 
     @Test fun aSearchAsksFirstAndTheAnswerIsForOneSearch() {
         val g = guard()
@@ -136,11 +140,55 @@ class ToolGuardTest {
     @Test fun anAppReadsBackOnlyWhatItMaySearch() {
         var n = 0L
         val chat = listOf(Message(Message.USER, "q"), found(Capability.TEXTS, local), said("It is 1234", local)).map { Stored(++n, 1, it, 0) }
-        fun may(a: Subject, m: Long) = Readback(gate, a) { chat }.may(1, m)
+        fun may(a: Subject, m: Long) = Readback(gate, a, within) { chat }.may(1, m)
         assertTrue(may(app, 1)); assertFalse(may(app, 2)); assertFalse(may(app, 3)); assertTrue(may(Self, 3))
         gate.set(app, mapOf(Capability.TEXTS to Rule.ALLOW)); assertTrue(may(app, 3))
         val glance = AppSubject(Access.GLANCE, "aa", "1", glance = true)
         val fromPhone = listOf(Stored(1, 1, found(Capability.PHONE, local), 0))
-        assertTrue(Readback(gate, glance) { fromPhone }.may(1, 1)); assertFalse(Readback(gate, app) { fromPhone }.may(1, 1))
+        assertTrue(Readback(gate, glance, within) { fromPhone }.may(1, 1)); assertFalse(Readback(gate, app, within) { fromPhone }.may(1, 1))
+    }
+
+    // ---- whose messages ----
+
+    private fun of(conversation: String, by: ModelSubject = local) = ToolJson.result(ToolCall("1", PhoneTools.SEARCH_MESSAGES, "{}"),
+        ToolResult("the PIN is 1234", reads = setOf(Capability.TEXTS), from = mapOf(Capability.TEXTS to setOf(conversation))), by = by.destination)
+
+    @Test fun aSearchIsOfThePeopleBothMayRead() {
+        gate.setPeople(local, mapOf(Capability.TEXTS to People.SAVED))
+        guard(local).go(search); assertEquals(mapOf(Capability.TEXTS to listOf(People.SAVED)), scope.whose)
+        val anna = People(People.Kind.CHOSEN, listOf(Chosen("k", "Anna", 1)))
+        gate.set(app, mapOf(Capability.TEXTS to Rule.ALLOW), people = mapOf(Capability.TEXTS to anna))
+        guard(local, app).go(search); assertEquals(mapOf(Capability.TEXTS to listOf(People.SAVED, anna)), scope.whose)
+        // the question says so too
+        gate.setPeople(cloud, mapOf(Capability.TEXTS to People.UNKNOWN))
+        guard().go(search); assertEquals(mapOf(Capability.TEXTS to listOf(People.UNKNOWN)), asked.single().whose)
+        // another developer's app: saved contacts until the user chose otherwise
+        val f = AppSubject("org.f", "bb", "1", foreign = true)
+        gate.setOthers(true); gate.set(f, mapOf(Capability.TEXTS to Rule.ALLOW)); gate.setPeople(local, mapOf(Capability.TEXTS to null))
+        guard(local, f).go(search); assertEquals(mapOf(Capability.TEXTS to listOf(People.SAVED)), scope.whose)
+    }
+
+    @Test fun notificationsAreOfEveryone() {
+        gate.setPeople(local, mapOf(Capability.TEXTS to People.SAVED))
+        assertEquals(setOf(Capability.PHONE), guard(local).go(phone))
+    }
+
+    @Test fun whatWasFoundOfSomeoneLeftOutSinceIsNotSentAgain() {
+        of["7"] = setOf(People.Kind.SAVED)
+        val chat = listOf(of("7"), of("8"), found(Capability.TEXTS, local))
+        assertEquals(chat, guard(local).outgoing(chat))
+        gate.setPeople(local, mapOf(Capability.TEXTS to People.SAVED))
+        // 7 is of a contact; 8 is not; of the last it is not known
+        assertEquals(listOf(chat[0].content, ToolGuard.LEFT_OUT, ToolGuard.LEFT_OUT), guard(local).outgoing(chat).map { it.content })
+        of["7"] = emptySet()   // the contact was deleted
+        assertEquals(ToolGuard.LEFT_OUT, guard(local).outgoing(chat)[0].content)
+    }
+
+    @Test fun anAppReadsBackOnlyOfItsPeople() {
+        of["7"] = setOf(People.Kind.SAVED)
+        gate.set(app, mapOf(Capability.TEXTS to Rule.ALLOW), people = mapOf(Capability.TEXTS to People.SAVED))
+        val chat = listOf(Stored(1, 1, of("7"), 0), Stored(2, 1, said("1234", local), 0), Stored(3, 1, of("8"), 0), Stored(4, 1, said("more", local), 0))
+        val r = Readback(gate, app, within) { chat }
+        assertEquals(listOf(true, true, false, false), (1L..4L).map { r.may(1, it) })
     }
 }

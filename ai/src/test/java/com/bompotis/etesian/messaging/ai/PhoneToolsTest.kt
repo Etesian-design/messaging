@@ -3,6 +3,7 @@ package com.bompotis.etesian.messaging.ai
 import android.content.ContextWrapper
 import android.content.Intent
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Scope
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -18,12 +19,12 @@ class PhoneToolsTest {
     private val askedMessages = ArrayList<Pair<String, Int>>()
     private val askedKinds = ArrayList<Set<Capability>>()
     /** Everything a search can be let read. */
-    private val all = Capability.MESSAGES + Capability.PHONE
+    private val all = Scope(Capability.MESSAGES + Capability.PHONE)
     private val anna = FoundMessage("7", "42", "Anna Smith", "+30210", "see you at nine", 1_766_000_000_000, true, "sms")
     private val opened = Intent("opened")
 
     private val messages = object : MessageSearch {
-        override fun search(query: String, limit: Int, kinds: Set<Capability>): List<FoundMessage> { askedMessages += query to limit; askedKinds += kinds; return if (query == "nothing") emptyList() else listOf(anna) }
+        override fun search(query: String, limit: Int, scope: Scope): List<FoundMessage> { askedMessages += query to limit; askedKinds += scope.caps; return if (query == "nothing") emptyList() else listOf(anna) }
         override fun open(m: FoundMessage) = opened
     }
 
@@ -124,18 +125,18 @@ class PhoneToolsTest {
     @Test fun aSearchReadsOnlyItsScope() {
         val phone = FakePhone(there = true)
         val t = tools(phone = phone)
-        val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), setOf(Capability.CHATS))
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), Scope(setOf(Capability.CHATS)))
         assertEquals(setOf(Capability.CHATS), askedKinds.single()); assertEquals(setOf(Capability.CHATS), r.reads)
         // nothing found says something as well: it is marked the same
-        assertEquals(setOf(Capability.TEXTS), t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nothing"}"""), setOf(Capability.TEXTS)).reads)
+        assertEquals(setOf(Capability.TEXTS), t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nothing"}"""), Scope(setOf(Capability.TEXTS))).reads)
         // no scope, no search
         assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}""")).isError)
         assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}""")).isError)
         assertEquals(2, askedMessages.size); assertTrue(phone.asked.isEmpty())
         // the phone without the messages: notifications are left out
-        assertEquals(setOf(Capability.PHONE), t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}"""), setOf(Capability.PHONE)).reads)
+        assertEquals(setOf(Capability.PHONE), t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}"""), Scope(setOf(Capability.PHONE))).reads)
         assertEquals(PhoneTools.KINDS.toSet() - PhoneTools.NOTIFICATIONS, phone.asked.single().second)
-        assertEquals(all, t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}"""), all).reads)
+        assertEquals(all.caps, t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}"""), all).reads)
         assertEquals(emptySet<String>(), phone.asked.last().second)
     }
 

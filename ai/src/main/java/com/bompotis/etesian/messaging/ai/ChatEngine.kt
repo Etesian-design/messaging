@@ -154,6 +154,7 @@ object ChatEngine {
         }
         val guard = ToolGuard(Access.gate, who, origin, { Ai.messages?.kinds() ?: setOf(Capability.TEXTS) },
             ask = { q -> ask(Access.words(app).ask(q, b, m, origin, toolbox.recipient(q.call), toolbox.describe(q.call))) },
+            within = { id, p -> Ai.messages?.within(id, p) == true },
             used = { caps, yes -> Access.history.add(who, Access.words(app).model(b, m), caps, yes) })
         val agent = Agent(b, m, toolbox, c, object : Agent.Listener {
             override fun text(piece: String) {

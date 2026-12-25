@@ -54,6 +54,8 @@ sealed interface Subject {
     val stamp: String
     /** The rule while the user has not decided. */
     fun default(c: Capability): Rule
+    /** Whose messages, while the user has not decided. */
+    fun people(c: Capability): People = People.EVERYONE
 }
 
 /** Messaging itself: always let through, also when the rules cannot be read. */
@@ -80,6 +82,8 @@ data class AppSubject(val pkg: String, val cert: String, override val stamp: Str
         glance && c != Capability.ENCRYPTED -> Rule.ALLOW
         else -> Rule.ASK
     }
+
+    override fun people(c: Capability) = if (foreign) People.SAVED else People.EVERYONE
 
     /** Kept with a chat the app started. */
     fun toJson(): String = JSONObject().put("package", pkg).put("cert", cert).put("stamp", stamp).put("shared", shared)
@@ -122,10 +126,11 @@ data class ModelSubject(val backend: String, val model: String, val address: Str
     }
 }
 
-/** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules.
+/** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules,
+ * [people] whose messages.
  * [foreign]: another developer's app. */
 data class Entry(val stamp: String, val pkg: String = "", val name: String = "", val rules: Map<Capability, Rule> = emptyMap(),
-                 val foreign: Boolean = false)
+                 val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap())
 
 /** Every decision of the user's, as kept on disk. [others]: other developers' apps may ask for access. */
 data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean = false) {
@@ -133,7 +138,7 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
         who.forEach { (k, e) ->
             put(k, JSONObject().put("stamp", e.stamp).put("package", e.pkg).put("name", e.name).put("foreign", e.foreign).put("rules", JSONObject().apply {
                 e.rules.forEach { (c, r) -> put(c.id, r.id) }
-            }))
+            }).put("people", JSONObject().apply { e.people.forEach { (c, p) -> put(c.id, p.toJson()) } }))
         }
     }).toString()
 
@@ -149,7 +154,8 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
                 val e = who.getJSONObject(k)
                 val r = e.getJSONObject("rules")
                 Entry(e.getString("stamp"), e.optString("package"), e.optString("name"),
-                    r.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to Rule.of(r.getString(id)) } }.toMap(), e.getBoolean("foreign"))
+                    r.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to Rule.of(r.getString(id)) } }.toMap(), e.getBoolean("foreign"),
+                    e.getJSONObject("people").let { p -> p.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to People.fromJson(p.getJSONObject(id)) } }.toMap() })
             }, o.getBoolean("others"))
         }
     }

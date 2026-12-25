@@ -218,4 +218,39 @@ class GateTest {
         val x = AppSubject.fromJson("{broken")!!
         assertNotNull(x); assertEquals(Rule.DENY, gate.rule(x, Capability.TEXTS))
     }
+
+    // ---- whose messages ----
+
+    private val anna = People(People.Kind.CHOSEN, listOf(Chosen("0r1-2A", "Anna", 7)))
+
+    @Test fun peopleDefaultsAndChoices() {
+        for (w in listOf(mine, glance, local, cloud)) assertEquals(People.EVERYONE, gate.people(w, Capability.TEXTS))
+        assertEquals(People.SAVED, gate.people(foreign, Capability.TEXTS)); assertEquals(People.EVERYONE, gate.people(Self, Capability.TEXTS))
+        gate.setPeople(mine, mapOf(Capability.TEXTS to anna))
+        assertEquals(anna, open().people(mine, Capability.TEXTS)); assertEquals(People.EVERYONE, open().people(mine, Capability.CHATS))
+        // the rule is as it was
+        assertEquals(Rule.ASK, open().rule(mine, Capability.TEXTS)); assertNull(open().given(mine, Capability.TEXTS))
+        disk.text = disk.text!!.replace("\"chosen\"", "\"friends\"")
+        assertEquals(People.NOBODY.kind, open().people(mine, Capability.TEXTS).kind); assertTrue(open().people(mine, Capability.TEXTS).chosen.isEmpty())
+        assertEquals(People.NOBODY, open(Memory("{")).people(mine, Capability.TEXTS))
+    }
+
+    @Test fun aModelsPeopleOverItsBackends() {
+        val all = cloud.copy(model = "")
+        gate.setPeople(all, mapOf(Capability.TEXTS to People.SAVED)); assertEquals(People.SAVED, gate.people(cloud, Capability.TEXTS))
+        gate.setPeople(cloud, mapOf(Capability.TEXTS to People.EVERYONE)); assertEquals(People.EVERYONE, gate.people(cloud, Capability.TEXTS))
+        // at another address the limit stays, the freedom does not
+        assertEquals(People.SAVED, gate.people(cloud.copy(address = "x"), Capability.TEXTS))
+    }
+
+    @Test fun aLimitStaysOverAnInstallationButAForeignAppStartsAnew() {
+        gate.setPeople(mine, mapOf(Capability.TEXTS to People.SAVED)); assertEquals(People.SAVED, gate.people(mine.copy(stamp = "2"), Capability.TEXTS))
+        gate.setOthers(true); gate.set(foreign, mapOf(Capability.TEXTS to Rule.ALLOW), people = mapOf(Capability.TEXTS to People.EVERYONE))
+        assertEquals(People.EVERYONE, gate.people(foreign, Capability.TEXTS)); assertEquals(People.SAVED, gate.people(foreign.copy(stamp = "2"), Capability.TEXTS))
+    }
+
+    @Test fun aYesWasForThePeopleItNamed() {
+        gate.answer(ask(mine, Capability.TEXTS).id, true); gate.setPeople(mine, mapOf(Capability.TEXTS to People.SAVED))
+        assertEquals(Rule.ASK, gate.now(mine, Capability.TEXTS))
+    }
 }

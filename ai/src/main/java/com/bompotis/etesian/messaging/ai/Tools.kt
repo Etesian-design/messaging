@@ -1,6 +1,7 @@
 package com.bompotis.etesian.messaging.ai
 
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Scope
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,15 +28,17 @@ data class ToolCall(val id: String, val name: String, val arguments: String) {
 
 /**
  * What a call gave back, as text for the model; [isError] when it failed or was not allowed. [reads]: what it was read
- * from, when that is the user's messages or phone.
+ * from, when that is the user's messages or phone; [from]: the conversations of each kind of message in it, null when
+ * that is not known.
  */
-data class ToolResult(val content: String, val isError: Boolean = false, val reads: Set<Capability> = emptySet())
+data class ToolResult(val content: String, val isError: Boolean = false, val reads: Set<Capability> = emptySet(),
+                      val from: Map<Capability, Set<String>>? = null)
 
 /** The tools offered in one chat: their specs, and running a call (off the main thread). */
 interface Toolbox {
     fun specs(): List<ToolSpec>
     /** [scope]: what the call may read, as it was allowed; nothing beyond it is looked at. */
-    fun run(call: ToolCall, scope: Set<Capability> = emptySet()): ToolResult
+    fun run(call: ToolCall, scope: Scope = Scope.NONE): ToolResult
     /** Who else gets what the call is given (an MCP server, by name); null when nobody does. */
     fun recipient(call: ToolCall): String? = null
     /** A short line for the chat: "Searched the phone for “x”". */
@@ -46,7 +49,7 @@ interface Toolbox {
     companion object {
         val NONE = object : Toolbox {
             override fun specs() = emptyList<ToolSpec>()
-            override fun run(call: ToolCall, scope: Set<Capability>) = ToolResult("No such tool: ${call.name}", true)
+            override fun run(call: ToolCall, scope: Scope) = ToolResult("No such tool: ${call.name}", true)
         }
     }
 }
@@ -55,7 +58,7 @@ interface Toolbox {
 class Toolboxes(private val all: List<Toolbox>) : Toolbox {
     private fun owner(name: String) = all.firstOrNull { b -> b.specs().any { it.name == name } }
     override fun specs() = all.flatMap { it.specs() }.distinctBy { it.name }
-    override fun run(call: ToolCall, scope: Set<Capability>) = owner(call.name)?.run(call, scope) ?: ToolResult("No such tool: ${call.name}", true)
+    override fun run(call: ToolCall, scope: Scope) = owner(call.name)?.run(call, scope) ?: ToolResult("No such tool: ${call.name}", true)
     override fun recipient(call: ToolCall) = owner(call.name)?.recipient(call)
     override fun describe(call: ToolCall) = owner(call.name)?.describe(call) ?: call.name
     override fun close() = all.forEach { runCatching { it.close() } }
@@ -64,8 +67,8 @@ class Toolboxes(private val all: List<Toolbox>) : Toolbox {
 /**
  * How tool calls and results live in a [Message]'s extra JSON, so a resumed chat replays them to the API:
  * - an assistant message that called tools: `{"tool_calls": [{"id", "name", "arguments"}]}`;
- * - a tool message (role "tool"): `{"tool_call_id", "name", "arguments", "is_error", "line", "reads"}`, its content the
- *   result; "reads" is what it was read from ([Capability] ids).
+ * - a tool message (role "tool"): `{"tool_call_id", "name", "arguments", "is_error", "line", "reads", "from"}`, its content
+ *   the result; "reads" is what it was read from ([Capability] ids), "from" the conversations by kind, when known.
  * Both also hold "by", the model that wrote it or was given it ([ModelSubject.destination]).
  */
 object ToolJson {
@@ -84,7 +87,8 @@ object ToolJson {
     /** [line]: what the chat shows for it ("Searched the phone for …"), kept so a resumed chat shows it too. */
     fun result(call: ToolCall, r: ToolResult, line: String = "", by: String = ""): Message = Message(Message.TOOL, r.content,
         JSONObject().put("tool_call_id", call.id).put("name", call.name).put("arguments", call.arguments).put("is_error", r.isError)
-            .put("line", line).put("reads", JSONArray(r.reads.map { it.id })).put("by", by).toString())
+            .put("line", line).put("reads", JSONArray(r.reads.map { it.id })).put("by", by)
+            .apply { r.from?.let { f -> put("from", JSONObject().apply { f.forEach { (c, ids) -> put(c.id, JSONArray(ids)) } }) } }.toString())
 
     /** [extra] with the model that wrote the message. */
     fun by(extra: String, by: String): String = (if (extra.isBlank()) JSONObject() else JSONObject(extra)).put("by", by).toString()
@@ -102,6 +106,12 @@ object ToolJson {
             o.optString("name") == PhoneTools.SEARCH -> setOf(Capability.PHONE, Capability.TEXTS, Capability.CHATS)
             else -> emptySet()
         }
+    }
+
+    /** The conversations of the kind [c] a tool message's result was read from; null when that is not known. */
+    fun from(m: Message, c: Capability): Set<String>? {
+        val a = runCatching { JSONObject(m.extra).optJSONObject("from")?.optJSONArray(c.id) }.getOrNull() ?: return null
+        return (0 until a.length()).map { a.optString(it) }.toSet()
     }
 
     fun line(m: Message): String = runCatching { JSONObject(m.extra).optString("line") }.getOrNull().orEmpty()

@@ -1,8 +1,12 @@
 package com.bompotis.etesian.messaging.access
 
+import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -16,18 +20,22 @@ import com.bompotis.etesian.messaging.ai.ChatStore
 import com.bompotis.etesian.messaging.ai.CloudCompanion
 import com.bompotis.etesian.messaging.ai.LocalCatalogue
 import com.bompotis.etesian.messaging.ai.R
+import java.util.concurrent.Executors
 
 /**
  * What other apps and AI models may do with Messaging, as pages of its settings (as the assistant's are:
  * [com.bompotis.etesian.messaging.ai.AiSettingsFragment]): Etesian's apps, other developers' (with the switch that lets them in),
  * the AI models by backend, and the recent uses. One fragment per page ([page]: "access", "app:<package>",
- * "service:<backend>", "model:<backend>/<model>", "recent"); the host activity only shows it.
+ * "service:<backend>", "model:<backend>/<model>", "chosen:<capability>:<one of these>" for its chosen contacts, "recent");
+ * the host activity only shows it.
  */
 class AccessFragment : PreferenceFragmentCompat() {
     companion object {
         private const val PAGE = "page"
         const val MAIN = "access"
+        private const val CHOSEN = "chosen:"
         fun page(id: String) = AccessFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
+        private val io = Executors.newSingleThreadExecutor()
         fun service(backend: String) = page(ModelSubject.SERVICE + backend)
     }
 
@@ -53,6 +61,7 @@ class AccessFragment : PreferenceFragmentCompat() {
             p.startsWith(AppSubject.PREFIX) -> app(screen, p.removePrefix(AppSubject.PREFIX))
             p.startsWith(ModelSubject.SERVICE) -> service(screen, p.removePrefix(ModelSubject.SERVICE))
             p.startsWith(ModelSubject.MODEL) -> p.removePrefix(ModelSubject.MODEL).let { model(screen, it.substringBefore('/'), it.substringAfter('/')) }
+            p.startsWith(CHOSEN) -> p.removePrefix(CHOSEN).let { chosen(screen, Capability.of(it.substringBefore(':')), it.substringAfter(':')) }
             p == "recent" -> recent(screen)
             else -> main(screen)
         }
@@ -98,6 +107,88 @@ class AccessFragment : PreferenceFragmentCompat() {
                 false
             }
         })
+    }
+
+    /**
+     * Whose messages of the kind [c], beside its rule; not where nothing of that kind is given anyway. "Chosen contacts"
+     * opens the list of them. [inherited]: as in [choice].
+     */
+    private fun PreferenceGroup.whose(who: Subject, name: String, c: Capability, inherited: Pair<String, People>? = null) {
+        val named = who is AppSubject && listOf(Capability.CONVERSATIONS, Capability.OPEN).any { gate.rule(who, it) != Rule.DENY }
+        if (gate.rule(who, c) == Rule.DENY && !named) return
+        val given = gate.peopleGiven(who, c)
+        val now = gate.people(who, c)
+        val all = listOfNotNull(inherited?.let { it.first to "" }) + People.Kind.entries.map { words.people(it) to it.id }
+        addPreference(ListPreference(context).apply {
+            key = "whose_${c.id}"; isPersistent = false
+            title = s(when (c) { Capability.TEXTS -> R.string.access_whose_texts; Capability.CHATS -> R.string.access_whose_chats; else -> R.string.access_whose_encrypted })
+            dialogTitle = title
+            entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
+            value = if (inherited != null && given == null) "" else now.kind.id
+            val chosen = if (inherited != null && given == null) inherited.first else words.who(now)
+            summary = listOfNotNull(chosen, words.peopleNote(c, now)).joinToString("\n")
+            setOnPreferenceChangeListener { _, v ->
+                val kind = People.Kind.of(v as String)
+                saved(gate.setPeople(who, mapOf(c to kind?.let { People(it, if (it == People.Kind.CHOSEN) now.chosen else emptyList()) }), name))
+                if (kind == People.Kind.CHOSEN) open(CHOSEN + c.id + ":" + page) else view?.post { if (isAdded) build() }
+                false
+            }
+        })
+        if (given?.kind == People.Kind.CHOSEN) row(s(R.string.access_chosen), words.who(given), key = "chosen_${c.id}") { open(CHOSEN + c.id + ":" + page) }
+    }
+
+    /** The contacts chosen for [c] on the page [of]: one more from the phone's own contacts list, or one less. */
+    private fun chosen(screen: PreferenceGroup, c: Capability?, of: String) {
+        val ctx = requireContext()
+        val (who, name) = subject(of) ?: run { parentFragmentManager.popBackStack(); return }
+        c ?: return
+        activity?.title = s(R.string.access_chosen)
+        val now = gate.peopleGiven(who, c)?.takeIf { it.kind == People.Kind.CHOSEN } ?: People.NOBODY
+        screen.note(name + "\n" + words.capability(c) + "\n" + s(R.string.access_groups))
+        if (!ContactCards.readable(ctx)) screen.note(s(R.string.access_no_contacts))
+        screen.row(s(R.string.access_add_contact), key = "add") {
+            runCatching { pick.launch(ContactCards.picker()) }.onFailure { Toast.makeText(ctx, R.string.access_no_picker, Toast.LENGTH_SHORT).show() }
+        }
+        now.chosen.forEach { p ->
+            val row = Preference(screen.context).apply {
+                title = p.name; summary = s(R.string.access_remove_contact); isPersistent = false; key = "contact_${p.key}"
+                setOnPreferenceClickListener { saved(gate.setPeople(who, mapOf(c to now.copy(chosen = now.chosen - p)), name)); build(); true }
+            }
+            screen.addPreference(row)
+            away { if (ContactCards.find(ctx, p) == null) say { row.summary = s(R.string.access_contact_gone) } }
+        }
+    }
+
+    private val pick = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uri = r.data?.data?.takeIf { r.resultCode == Activity.RESULT_OK } ?: return@registerForActivityResult
+        val ctx = requireContext().applicationContext
+        val c = Capability.of(page.removePrefix(CHOSEN).substringBefore(':')) ?: return@registerForActivityResult
+        val (who, name) = subject(page.removePrefix(CHOSEN).substringAfter(':')) ?: return@registerForActivityResult
+        away {
+            val p = ContactCards.read(ctx, uri)
+            say {
+                if (p == null) return@say
+                val now = gate.peopleGiven(who, c)?.takeIf { it.kind == People.Kind.CHOSEN } ?: People.NOBODY
+                saved(gate.setPeople(who, mapOf(c to now.copy(chosen = now.chosen.filter { it.key != p.key } + p)), name)); build()
+            }
+        }
+    }
+
+    private fun away(run: () -> Unit) { io.execute(run) }
+    private fun say(run: () -> Unit) { Handler(Looper.getMainLooper()).post { if (isAdded) run() } }
+
+    /** Who a page is about, and their name; null when they are gone. */
+    private fun subject(page: String): Pair<Subject, String>? {
+        val c = requireContext()
+        fun backend(id: String) = Ai.config(c).backend(id)
+        return when {
+            page.startsWith(AppSubject.PREFIX) -> Access.app(c, page.removePrefix(AppSubject.PREFIX))?.let { it to words.app(it) }
+            page.startsWith(ModelSubject.SERVICE) -> backend(page.removePrefix(ModelSubject.SERVICE))?.let { it.subject() to it.label }
+            page.startsWith(ModelSubject.MODEL) -> page.removePrefix(ModelSubject.MODEL).let { p ->
+                backend(p.substringBefore('/'))?.let { it.subject(p.substringAfter('/')) to modelName(it, p.substringAfter('/')) }
+            }
+            else -> null
+        }
     }
 
     private fun PreferenceGroup.removeAll(who: Subject, name: String) = row(s(R.string.access_remove_all), key = "remove_all") {
@@ -178,7 +269,9 @@ class AccessFragment : PreferenceFragmentCompat() {
                 s(R.string.access_android_settings_summary), key = "android_app") { startActivity(Access.androidSettings(pkg)) }
             if (cap == Capability.TEXTS && Access.readsNotifications(c, pkg)) may.row(s(R.string.access_android_listeners),
                 s(R.string.access_android_listeners_summary), key = "android_listeners") { startActivity(Access.listenerSettings()) }
+            if (cap in Capability.MESSAGES) may.whose(a, name, cap)
         }
+        may.note(s(R.string.access_groups))
         screen.removeAll(a, name)
         if (a.foreign) screen.row(s(R.string.access_forget), key = "forget") {
             confirm(s(R.string.access_forget_q, name), s(R.string.access_forget)) {
@@ -194,10 +287,11 @@ class AccessFragment : PreferenceFragmentCompat() {
         activity?.title = b.label
         screen.note(words.runs(Place.of(b)) + "\n" + s(R.string.access_model_note, b.label))
         val may = screen.header(s(R.string.access_may))
-        Capability.entries.filter { it.models }.forEach { may.choice(who, b.label, it) }
+        Capability.entries.filter { it.models }.forEach { may.choice(who, b.label, it); if (it in Capability.MESSAGES) may.whose(who, b.label, it) }
+        may.note(s(R.string.access_groups))
         // the model in use, those chats were held with, and those with choices of their own
         val prefix = ModelSubject.MODEL + id + "/"
-        val own = gate.entries().filter { it.key.startsWith(prefix) && it.value.rules.isNotEmpty() }.keys.map { it.removePrefix(prefix) }
+        val own = gate.entries().filter { it.key.startsWith(prefix) && (it.value.rules.isNotEmpty() || it.value.people.isNotEmpty()) }.keys.map { it.removePrefix(prefix) }
         val used = runCatching { ChatStore.of(c).chats().filter { it.backend == id }.map { it.model } }.getOrDefault(emptyList())
         val all = (listOf(b.model) + own + used).filter { it.isNotEmpty() }.distinct()
         if (all.isNotEmpty()) {
@@ -221,6 +315,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         Capability.entries.filter { it.models }.forEach { c ->
             val r = gate.rule(all, c)
             may.choice(who, model, c, inherited = s(R.string.access_as_service, b.label, words.rule(r)) to r)
+            if (c in Capability.MESSAGES) gate.people(all, c).let { p -> may.whose(who, model, c, inherited = s(R.string.access_as_service, b.label, words.who(p)) to p) }
         }
         screen.removeAll(who, name)
     }
