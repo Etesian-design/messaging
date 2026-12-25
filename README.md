@@ -15,28 +15,35 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - Open the app and make it the phone's SMS app when it asks. Android gives texts to one app only.
 - The buttons for a new message and the menu are in the app's own pages. On Etesian they are on the system's toolbar
   at the bottom of the screen.
-- Chats with AI models are in the app: add a backend in Settings → AI assistants, then "New AI chat" in the menu.
-  A backend can be a server (OpenAI, Claude, Ollama, your own…) or "On this phone": a model downloaded to the
-  phone and run there (LiteRT-LM; arm64 phones and x86_64 PCs), with nothing sent anywhere.
-  Nothing is sent anywhere before you add one.
-- What each app and each AI model may do with your messages is up to you, in Settings → App and AI access: allow, ask
+- You can talk to AI agents as you talk to anyone else. An agent has a name, a picture and something it is for, and runs
+  on an AI service: a server (OpenAI, Claude, Ollama, your own…) or "On this phone", a model downloaded to the phone and
+  run there (LiteRT-LM; arm64 phones and x86_64 PCs) with nothing sent anywhere. Add a service in Settings → Agents, and
+  as many agents as you like, there or in the "To:" screen of a new message. Nothing is sent anywhere before you write to
+  one.
+- Agents are in the list of conversations, in search, notifications and widgets, with "Agent" beside the name. Type a
+  name in the "To:" field to write to one. "People & options" in the menu of the conversation has the agent's page.
+- Each agent has one conversation that goes on. When it gets long, the agent sums up the older part for itself; a quiet
+  line marks the place, and a tap on it shows the summary. All messages stay. "Compact now" in the menu does it at once,
+  and the agent's page can turn it off. "Clear" makes the agent forget what was said, and deletes the messages too if
+  you want.
+- What each app and each agent may do with your messages is up to you, in Settings → App and AI access: allow, ask
   each time or don't allow, and whose messages. Apps that are not Etesian's can ask only after you turn that on there.
   An app can also send for you, after you have seen the message, and be told of new ones, each only if you allow it.
-- The assistant can send a message for you, as a text or in a chat. It shows you the whole message and whom it goes to,
-  and sends it after your yes; a model you allow to may send without asking, but not to numbers that may cost extra, not
-  many at a time, and not in a chat where it has read messages or something from outside, such as a web page. In the
+- An agent can send a message for you, as a text or in a chat. It shows you the whole message and whom it goes to,
+  and sends it after your yes; an agent you allow to may send without asking, but not to numbers that may cost extra, not
+  many at a time, and not while it remembers messages or something from outside, such as a web page. In the
   conversation, for you alone, it says "By the assistant".
-- One model can tell you more about a message when it arrives, off until you turn it on on the model's page. You choose
+- One agent can tell you more about a message when it arrives, off until you turn it on on the agent's page. You choose
   the people and say what you want, such as "Say what it is about, and suggest replies". What it says shows above the text
   field and in a notification, for you alone, with up to three replies: a tap puts one into the text field, and you send
   it. It can also offer an event for your calendar, a place on the map, a number to dial or a link; nothing opens before
-  you tap it. A model elsewhere is sent each of those messages as it arrives, which may cost money.
+  you tap it. An agent that runs elsewhere is sent each of those messages as it arrives, which may cost money.
 - For that it may look things up on Wikipedia, read the days in question in your calendar, and use tools of your MCP
   servers that only read, each only after you switch it on. You see each time what was looked up. Once it has read your
   calendar it can look nothing up any more, and for encrypted chats nothing is looked up at all.
-- That model can also reply by itself to a contact you name for it, such as a bot or another assistant. This is a choice
+- That agent can also reply by itself to a contact you name for it, such as a bot. This is a choice
   of its own for each contact, with a limit of 5 replies a day, and you are told of every one.
-- "Summarise unread messages" in a conversation's menu has the assistant say in short what came in while you were away, as
+- "Summarise unread messages" in a conversation's menu has an agent say in short what came in while you were away, as
   far as it may read those messages.
 - XMPP (Jabber) chats are in the app: add an account in Settings → Chat accounts, then "New chat" in the menu. The app
   keeps its own connection to your server, with a notification that stays; each account can be set to connect only
@@ -49,7 +56,7 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   and the text of encrypted chats is left out until you turn it on for that widget.
 - On a new phone, where Android copies your apps over from the old one, add your XMPP accounts again: it becomes a new
   device of yours, and your contacts' apps may ask them to accept it. The accounts, their chats and keys stay on the old
-  phone, and so do your choices in App and AI access. AI chats and backends move, but not the backends' keys.
+  phone, and so do your choices in App and AI access. Agents, their conversations and the AI services move, but not the services' keys.
 - Chats from other networks come from another Etesian app (Cloud Companion). They are not available on other phones
   yet.
 - With [Etesian Glance](https://github.com/Etesian-design/glance) installed too, Glance's search finds your
@@ -78,11 +85,11 @@ Etesian's shared UI libraries come from GitHub Packages, which wants a token eve
 | `tools/fetch.sh` | Fetches the sources into `work/` and applies the patches. `--check` only says whether every patch applies |
 | `tools/regen.sh` | Writes one patch again from the files in `work/` |
 | `docs/search-api.md` | How other Etesian apps search the messages (Etesian Glance does) |
-| `docs/agents-api.md` | How other Etesian apps use the AI assistant |
-| `docs/access.md` | How the user decides what apps and AI models may do, and how an app by another developer asks for access |
-| `docs/ai-settings-contract.md` | How Etesian Settings can provide the assistant's settings |
-| `docs/search-phone-contract.md` | How the assistant searches the rest of the phone through Etesian Glance |
-| `ai/` | The AI assistant: ordinary source, with its unit tests (`./gradlew :ai:testDebugUnitTest`) |
+| `docs/agents-api.md` | How other Etesian apps use the user's agents |
+| `docs/access.md` | How the user decides what apps and agents may do, and how an app by another developer asks for access |
+| `docs/ai-settings-contract.md` | How Etesian Settings can provide the AI services |
+| `docs/search-phone-contract.md` | How agents search the rest of the phone through Etesian Glance |
+| `ai/` | The agents: ordinary source, with its unit tests (`./gradlew :ai:testDebugUnitTest`) |
 | `chat/` | The phone's own chat accounts (XMPP), with their unit tests (`./gradlew :chat:testDebugUnitTest`). `src/xmpp` holds what needs the XMPP and OMEMO libraries; the ROM builds `src/none` in its place |
 | `tools/prosody.sh` | Tests the chat accounts against a real XMPP server in Docker, on this computer only |
 | `app/`, `chips/`, `photoviewer/`, `vcard/`, `companion-client/` | The build of each part. The sources are in `work/` |

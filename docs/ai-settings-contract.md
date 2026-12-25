@@ -1,8 +1,9 @@
 # AI settings in Etesian Settings
 
-Messaging keeps its own AI settings (Settings → AI assistants) until Etesian Settings offers them. Once Etesian Settings has the
-provider below, Messaging uses its settings instead of its own. It does not copy them, and its AI page shows them read-only
-with a line saying they are managed in Etesian Settings. This page describes what Etesian Settings has to provide.
+Messaging keeps its own AI services (Settings → Agents) until Etesian Settings offers them. Once Etesian Settings has the
+provider below, Messaging uses its services instead of its own. It does not copy them, and its page shows them read-only
+with a line saying they are managed in Etesian Settings. The agents that run on them stay in Messaging.
+This page describes what Etesian Settings has to provide.
 
 ## Provider
 
@@ -17,17 +18,19 @@ provider and Messaging has been granted the permission. Otherwise it uses its ow
 
 ## `content://com.bompotis.etesian.settings.ai/backends`
 
-One row per backend, in the order they should be listed.
+One row per AI service, in the order they should be listed. Messaging makes an agent for each service it has not seen
+before. `label`, `model`, `system_prompt`, `use_tools` and `is_default` are what that agent begins with; from then on the
+user changes the agent in Messaging, and a change in these columns no longer reaches it.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `id` | text | Stable and unique. Chats remember the backend by this id |
+| `id` | text | Stable and unique. Agents remember the service by this id |
 | `provider` | text | A preset id: `openai`, `anthropic`, `nous`, `openrouter`, `ollama`, `open_webui`, `openai_compatible`, `on_device` |
 | `label` | text | The name shown ("Claude", "Ollama at home") |
 | `base_url` | text | The base the preset's paths are added to (see below). Empty means the preset's default |
-| `model` | text | The model id sent in requests; for `on_device`, the model's file name (see below) |
+| `model` | text | The model of the service's first agent; for `on_device`, the model's file name (see below) |
 | `system_prompt` | text | Optional, may be empty |
-| `is_default` | integer | 1 for the default backend (at most one row), else 0 |
+| `is_default` | integer | 1 for the default service (at most one row), else 0 |
 | `use_tools` | integer | Optional. 1 (or no column): the model is offered tools; 0: never |
 
 Never put API keys in this cursor.

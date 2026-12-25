@@ -78,7 +78,7 @@ A `q` under two characters gives no rows.
 
 Drafts are not searched. Chats from other networks are searched only while they show in Messaging (Cloud Companion
 connected and chats allowed), and those of the phone's own XMPP accounts always. End-to-end encrypted messages are a kind
-of their own, which the user allows separately. Chats with AI models are not here: see [agents-api.md](agents-api.md).
+of their own, which the user allows separately. Conversations with agents are not here: see [agents-api.md](agents-api.md).
 
 ### `content://<authority>/conversations?limit=<n>`
 

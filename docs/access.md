@@ -1,6 +1,6 @@
 # App and AI access
 
-The user decides what each app and each AI model may do with Etesian Messaging: **Allow**, **Ask each time** or
+The user decides what each app and each agent may do with Etesian Messaging: **Allow**, **Ask each time** or
 **Don't allow**, in Settings → App and AI access. A change holds at once, also for an answer or a chat under way. This
 page is for developers whose app calls Messaging's interfaces ([search-api.md](search-api.md),
 [agents-api.md](agents-api.md)): how an app is told that the user must be asked, and how an app by another developer
@@ -21,10 +21,10 @@ shown to the user as one that Android already lets read every text.
 | `send` | Send a message to one person in the user's name, as a text or in a chat |
 | `new_messages` | Be told when a message arrives. **Allow** or **Don't allow** only: nobody is there to be asked |
 | `conversations` | List the conversations: names and times, and the latest words of the kinds it may search |
-| `open` | Open a conversation or an AI chat on the screen |
-| `assistant` | Ask the AI assistant: `enabled` and `answer` |
-| `start_ai_chats` | Start and keep AI chats: `ask`, `save`, and `AI_CHAT` with a `prompt` |
-| `ai_chats` | Search the AI chats |
+| `open` | Open a conversation on the screen, an agent's too |
+| `assistant` | Ask an agent: `enabled` and `answer` |
+| `start_ai_chats` | Start and keep chats with an agent: `ask`, `save`, and `AI_CHAT` with a `prompt` |
+| `ai_chats` | Search the conversations with agents |
 
 To begin with, Etesian Glance may do all of these, but asks for encrypted chats and to send; every other Etesian app asks
 each time; an app by another developer may do nothing. No app is told of new messages until the user allows it.
@@ -33,8 +33,8 @@ For each kind of message the user also chooses whose: everyone, saved contacts, 
 contacts; and in the same way whom an app may write to, and of whose new messages it is told. A group counts only when everyone in it does. Messages of other people are left out before the limit is
 counted, and nothing tells that there are any: a conversation that is held back opens as one that no longer exists.
 
-An answer the assistant gave after it had read messages is found by `ai_chats` only for an app that may search those
-messages itself. A model that an app starts gets no more than that app: the stricter rule of the two holds.
+An answer an agent gave after it had read messages is found by `ai_chats` only for an app that may search those
+messages itself. An agent that an app asks gets no more than that app: the stricter rule of the two holds.
 
 ## When the user must be asked
 
@@ -110,8 +110,8 @@ Also where the rule is **Allow**, the user is asked
 - after 3 messages in 10 minutes, or 5 to one conversation in a day, that were sent without asking;
 - when the app may read messages, by any way: except for an answer to a conversation it was told of in the last hour.
 
-The same holds for an AI model in Messaging's own chats that may send without asking, and there the user is asked also
-once the chat has read anything that somebody else may have written, whoever the message goes to:
+The same holds for an agent that may send without asking, and there the user is asked also
+once the agent has read anything that somebody else may have written, whoever the message goes to:
 
 - the user's messages;
 - whatever an MCP server's tool gave back, an error included;
@@ -119,19 +119,20 @@ once the chat has read anything that somebody else may have written, whoever the
 - what any other tool gave back, unless it is Messaging's own fixed words: the date and time, that a page, the dialer or
   a draft was opened, that a message is on its way, and that something was not allowed.
 
-This stays so for the rest of that chat, with another model too. In a chat that an app started the user is always asked.
+This stays so until the user clears the conversation, so that the agent no longer gets any of it. A summary of earlier
+messages counts as what it was made from. In a chat that an app started the user is always asked.
 
 A message to an emergency number or a group always fails. A chat that is encrypted gets it encrypted. The user sees in the
 conversation that the message is by the app; the person who gets it does not.
 
-## AI models and new messages
+## Agents and new messages
 
-This part is for the user's own models, not for apps. On a model's page, "When a message arrives" is off to begin with. Once
-it is on, the model gets the new messages of the contacts the user named, each time they write to the user alone, and
+This part is for the user's own agents, not for apps. On an agent's page, "When a message arrives" is off to begin with. Once
+it is on, the agent gets the new messages of the contacts the user named, each time they write to the user alone, and
 nothing else: no older message, no other conversation. It also needs the right to search messages of that kind, and for
 encrypted chats that has to be **Allow**.
 
-| What the model can do | |
+| What the agent can do | |
 |---|---|
 | Say something | A sentence or two and up to 3 replies. Shown to the user alone, in the conversation and in a notification. A reply that is tapped goes into an empty text field; the user sends it |
 | Offer something | An event, a place, a number or a link, 3 at most. A number and a link must stand in the message or in what was found. A tap opens the calendar, the map, the dialer or the browser, filled in |
@@ -144,14 +145,14 @@ What one place gave is never handed to another:
 - once a tool of an MCP server was used, only that server is asked again;
 - nothing is looked up for a message from an encrypted chat;
 - a web address goes to a tool only when a search gave exactly that address, never one out of the message or of the
-  model's own making.
+  agent's own making.
 
-The user sees what was looked up, also when nothing else came of it. A model is asked at most 5 times an hour for one
+The user sees what was looked up, also when nothing else came of it. An agent is asked at most 5 times an hour for one
 person, 20 times an hour and 60 times a day for all, and not while the user is in the conversation. It replies by itself
 at most 5 times a day to one person, and every rule for sending above holds as well.
 
 "Summarise unread messages" in a conversation's menu follows the same rights: **Allow** reads at once, **Ask each time** asks
-first and says where the messages go. The model that does it gets no tools.
+first and says where the messages go. The agent that does it gets no tools.
 
 ## Being told of new messages
 
@@ -236,10 +237,10 @@ The interfaces are those of [search-api.md](search-api.md) and [agents-api.md](a
 | | Etesian apps | Other apps |
 |---|---|---|
 | Search provider | `<application id>.search` | `<application id>.apps.search` |
-| Assistant's provider | `<application id>.agents` | `<application id>.apps.agents` |
+| Agents provider | `<application id>.agents` | `<application id>.apps.agents` |
 | Opening a conversation | `com.bompotis.etesian.messaging.OPEN_CONVERSATION` | `com.bompotis.etesian.messaging.apps.OPEN_CONVERSATION` |
-| Opening an AI chat | `com.bompotis.etesian.messaging.AI_CHAT` | `com.bompotis.etesian.messaging.apps.AI_CHAT` |
-| The assistant's settings | `com.bompotis.etesian.messaging.AI_SETTINGS` | none |
+| Opening a conversation with an agent | `com.bompotis.etesian.messaging.AI_CHAT` | `com.bompotis.etesian.messaging.apps.AI_CHAT` |
+| The settings of agents | `com.bompotis.etesian.messaging.AI_SETTINGS` | none |
 
 - The `open` column of a row is already the right one.
 - The ids of messages and chats are numbers of Messaging's own making: they stay the same, and say nothing about how

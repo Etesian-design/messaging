@@ -1,8 +1,8 @@
 # Agents API
 
-Etesian Messaging holds the AI assistant: its backends and their keys, its chats, and the tools a model may use. Other
-Etesian apps use the assistant through Messaging instead of keeping keys of their own: they ask whether it is set up,
-get an answer streamed to them, start or keep a chat, search the chats, and open one. The code is in `ai/`
+Etesian Messaging holds the user's AI agents: what each is for, the AI service and model it runs on, its conversations,
+and what it may do. Other Etesian apps use them through Messaging instead of keeping keys of their own: they ask whether
+there is one, get an answer streamed to them, start or keep a chat, search the conversations, and open one. The code is in `ai/`
 (`AgentsProvider.kt`).
 
 ## Who may use it
@@ -13,7 +13,7 @@ apps, the ROM's key in the Etesian ROM. Every other app gets a `SecurityExceptio
 chat screen alike. Apps by other developers have an entry of their own, when the user turns it on: see
 [access.md](access.md).
 
-Holding the permission lets an app ask. Whether it may ask the assistant, start chats, search them and open them is the
+Holding the permission lets an app ask. Whether it may ask an agent, start chats, search them and open them is the
 user's choice, for each app. A caller must expect the extras `access`, `access_question` and `access_text` in the `Bundle`
 of a call and in `Cursor.getExtras()`; [access.md](access.md) says how to show them. With them `enabled` is false,
 `chat` is 0, and `answer` has an `error`.
@@ -35,7 +35,7 @@ Only Messaging defines the permission; a caller must not define it as well.
 The provider's authority is Messaging's application id followed by `.agents`: `com.bompotis.etesian.messaging.agents`
 for the standalone app, `com.android.messaging.agents` in the ROM. Resolve each with
 `PackageManager.resolveContentProvider` and use the one that is there. When neither is, or the permission was not
-granted, there is no assistant: offer nothing.
+granted, there is no agent: offer nothing.
 
 ## Calls
 
@@ -43,13 +43,17 @@ All are `ContentResolver.call(authority, method, arg, extras)` and return a `Bun
 
 | Method | In | Out |
 |---|---|---|
-| `enabled` | | `enabled` (boolean): a backend is set up. Then also `backend` (the default backend's id), `backend_label` (its name, for "Ask …" rows), `model`, and `on_phone` (boolean): that backend runs a model on the phone itself, which takes seconds to load: do not ask it at every pause in typing |
+| `enabled` | | `enabled` (boolean): an agent is set up. Then also `agent` (the id of the user's default agent), `agent_name` (its name, for "Ask …" rows), `model`, and `on_phone` (boolean): that agent runs on the phone itself, which takes seconds to load: do not ask it at every pause in typing |
 | `answer` | extras `text`; optional `backend`, `model` | `request` (an id), `stream` (a content URI, see below), `backend`, `backend_label`, `model`. Or `error` (words for a person) |
 | `cancel` | arg: a `request` id | `cancelled` (boolean): false when it had ended already |
 | `ask` | extras `text`; optional `backend`, `model` | `chat` (its id; 0 when it could not start) and `open` (below). A new chat is made and the model starts answering in it, with its tools |
 | `save` | extras `question`, `answer`; optional `backend`, `model` | `chat` and `open`. A new chat holding that finished question and answer; nothing is sent to a model |
 
-Without `backend` the default backend is used, without `model` that backend's model.
+`backend` in an extra is the id of an agent; without it the user's default agent is asked. `backend` and `backend_label` in
+a result are the same two values as `agent` and `agent_name`. The names are older than agents, and stay.
+
+An agent always answers with its own model. `model` only helps to find one: with another model than that of the agent
+named, the agent of the same service that has this model is asked, if there is one.
 
 ## A streamed answer
 
@@ -98,7 +102,7 @@ written in a chat after a model had read messages there is found only by an app 
 | `title` | The chat's title |
 | `snippet` | The text around the match, the matching words between `**` |
 | `updated` | When the chat last changed (ms) |
-| `backend_label` | The name of the chat's backend |
+| `backend_label` | The name of the chat's agent |
 | `open` | An intent URI that opens the chat at that message |
 
 ## Opening a chat
@@ -116,24 +120,25 @@ Or build the intent: action `com.bompotis.etesian.messaging.AI_CHAT`, the packag
 | `chat` (long) | The chat to open; a new chat when left out |
 | `message` (long) | Scroll to this message |
 | `prompt` (string) | Send this as the next message when the screen opens |
-| `backend` (string) | The backend id for a new chat |
+| `backend` (string) | The agent's id for a new chat |
 
 The caller needs the `AGENTS` permission to start it. When the user is to be asked first, Messaging does so and goes on
-after a yes. In a chat an app started, a model gets no more of the user's messages than that app does.
+after a yes. In a chat an app started, an agent gets no more of the user's messages than that app does.
 
 ## Opening the settings
 
-Start action `com.bompotis.etesian.messaging.AI_SETTINGS` with the package set to Messaging's: its "AI assistants"
-page (backends, keys, models, MCP servers). The caller needs the `AGENTS` permission. A caller declares the action in
+Start action `com.bompotis.etesian.messaging.AI_SETTINGS` with the package set to Messaging's: its "Agents"
+page (agents, AI services and their keys, MCP servers). The caller needs the `AGENTS` permission. A caller declares the action in
 its `<queries>`, with `AI_CHAT`, to be allowed to start them.
 
 ## What comes over from Etesian Glance
 
-The assistant used to be in Etesian Glance. When Glance is installed and still holds chats or backends, Messaging
-copies them once, the first time the assistant is used: the backends with their keys, the MCP servers, and every chat.
+AI chats used to be in Etesian Glance. When Glance is installed and still holds chats or backends, Messaging
+copies them once, the first time an agent is used: the backends with their keys, as AI services with an agent each, the
+MCP servers, and every chat.
 Nothing is removed from Glance. What was already copied is never copied again. Until the copy has completed once,
-Messaging tries again whenever the assistant is used after Glance was installed or updated (so the order the two apps
+Messaging tries again whenever an agent is used after Glance was installed or updated (so the order the two apps
 are installed in does not matter); once it has, it never asks Glance again.
 
 Backends for models that ran on the phone itself are left out: a model file cannot be moved from one app to another.
-Add "On this phone" in Messaging's AI assistants and download the model there, or add its file.
+Add "On this phone" in Messaging's settings, under Agents, and download the model there, or add its file.
