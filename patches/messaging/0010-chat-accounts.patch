@@ -320,7 +320,7 @@ index fecdf18..bdec82d 100644
  
      class Chat(val id: Long, val title: String, val backend: String, val backendLabel: String, val providerName: String,
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index 2dd2c57..ae327cb 100644
+index 2dd2c57..798d204 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
 @@ -1,12 +1,15 @@
@@ -678,7 +678,7 @@ index 2dd2c57..ae327cb 100644
              val onLeft = if (room) incoming else !incoming
              val bubble = v.findViewById<LinearLayout>(R.id.chat_bubble)
              val arrow = resources.getDimensionPixelSize(R.dimen.message_bubble_arrow_width)
-@@ -191,31 +340,32 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -191,31 +340,36 @@ class ChatActivity : BugleActionBarActivity() {
              bubble.setPaddingRelative(side + if (onLeft) arrow else 0, bubble.paddingTop, side + if (onLeft) 0 else arrow, bubble.paddingBottom)
              (v as LinearLayout).gravity = if (onLeft) Gravity.START else Gravity.END
              // the sender's picture beside what they wrote (the letter tile of the list, or their own in a room)
@@ -697,6 +697,10 @@ index 2dd2c57..ae327cb 100644
 +            sender.text = m.sender
              val body = v.findViewById<TextView>(R.id.message_text)
 -            body.text = m.body
++            // the picture comes after a received bubble, so a long text has to leave room for it by itself
++            val picture = resources.getDimensionPixelSize(R.dimen.conversation_message_contact_icon_size) + (8 * resources.displayMetrics.density).toInt()
++            val row = parent.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
++            body.maxWidth = row - v.paddingStart - v.paddingEnd - picture - 2 * side - arrow
 +            body.text = m.text
 +            body.setTypeface(null, if (m.dim) Typeface.ITALIC else Typeface.NORMAL)
              body.setTextColor(getColor(if (incoming) R.color.message_text_color_incoming else R.color.message_text_color_outgoing))
