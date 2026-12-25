@@ -113,14 +113,14 @@ open class AgentsProvider : ContentProvider() {
         val origin = who as? AppSubject
         // what Glance kept comes over before the first answer, also when another app asks before Messaging was opened
         GlanceImport.runIfDue(app)
-        val config = Ai.config(app)
         val out = Bundle()
         when (method) {
             Agents.ENABLED -> {
-                val b = config.default()
+                val b = AgentStore.main(app)?.let { AgentStore.on(app, it) }
                 out.putBoolean("enabled", b != null)
                 if (b != null) {
-                    out.putString("backend", b.id); out.putString("backend_label", b.label); out.putString("model", b.model)
+                    out.putString("backend", b.agent); out.putString("backend_label", b.label); out.putString("model", b.model)
+                    out.putString("agent", b.agent); out.putString("agent_name", b.label)
                     // a model on the phone takes seconds to load and the battery with it: not one to ask at every pause in typing
                     out.putBoolean("on_phone", b.preset.style == ApiStyle.ON_DEVICE)
                 }
@@ -128,13 +128,13 @@ open class AgentsProvider : ContentProvider() {
             Agents.ANSWER -> {
                 val text = extras?.getString("text")?.trim().orEmpty()
                 if (text.isEmpty() || text.length > Agents.MAX_TEXT) return out.apply { putString("error", "Nothing to answer") }
-                val b = (config.backend(extras?.getString(Agents.EXTRA_BACKEND)) ?: config.default())?.let { config.withKey(it) }
-                    ?: return out.apply { putString("error", "No AI backend is set up in Messaging") }
-                val model = extras?.getString("model")?.ifEmpty { null } ?: b.model
+                val b = AgentStore.find(app, extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"))
+                    ?.let { AgentStore.on(app, it) }?.let { Ai.config(app).withKey(it) }
+                    ?: return out.apply { putString("error", "No agent is set up in Messaging") }
                 // the answer is asked for when its stream is opened (openFile)
-                val id = answers.prepare(b, model, text, owner(who))
+                val id = answers.prepare(b, b.model, text, owner(who))
                 out.putString("request", id); out.putString("stream", Agents.answerUri(app.packageName + suffix, id))
-                out.putString("backend", b.id); out.putString("backend_label", b.label); out.putString("model", model)
+                out.putString("backend", b.agent); out.putString("backend_label", b.label); out.putString("model", b.model)
             }
             Agents.ASK -> {
                 val id = ChatEngine.send(app, 0, extras?.getString("text").orEmpty(), extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
@@ -163,13 +163,12 @@ open class AgentsProvider : ContentProvider() {
         val v = Access.gate.check(who, setOf(Capability.AI_CHATS))
         Access.used(app, who, v)
         Access.told(app, who, v)?.let { out.extras = it; return out }
-        val config = Ai.config(app)
+        val agents = AgentStore.all(app).associateBy { it.id }
         val store = ChatStore.of(app)
         val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }) { store.messages(it) }
         store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), shown::may).forEachIndexed { n, found ->
-            val b = config.backend(found.chat.backend)
             val h = found.copy(chat = found.chat.copy(id = id(found.chat.id)), messageId = id(found.messageId))
-            val row = Agents.searchRow(n, h, b?.label ?: Providers.of(b?.provider ?: "").name, app.packageName)
+            val row = Agents.searchRow(n, h, agents[found.chat.agent]?.name.orEmpty(), app.packageName)
             row[row.size - 1] = openUri(row.last() as String)
             out.addRow(row)
         }

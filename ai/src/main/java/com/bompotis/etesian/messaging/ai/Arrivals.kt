@@ -1,11 +1,11 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.AgentSubject
 import com.bompotis.etesian.messaging.access.Aids
 import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Decision
 import com.bompotis.etesian.messaging.access.Gate
 import com.bompotis.etesian.messaging.access.Guard
-import com.bompotis.etesian.messaging.access.ModelSubject
 import com.bompotis.etesian.messaging.access.Outbox
 import com.bompotis.etesian.messaging.access.People
 import com.bompotis.etesian.messaging.access.Rule
@@ -56,7 +56,7 @@ class Arrivals(
     private val within: (String, List<People>) -> Boolean,
     private val sources: Sources = Sources(),
     private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
-    private val used: (ModelSubject, Set<Capability>) -> Unit = { _, _ -> },
+    private val used: (AgentSubject, Set<Capability>) -> Unit = { _, _ -> },
     private val turn: ((Backend, String, Call) -> (List<Message>, List<ToolSpec>, (String) -> Unit) -> Reply)? = null,
 ) {
     companion object {
@@ -114,7 +114,7 @@ class Arrivals(
     }
 
     /** Whether [who] may have what has come in: it was let act on this person's, and may read messages of that kind of theirs. */
-    fun may(who: ModelSubject, a: Arrival): Boolean {
+    fun may(who: AgentSubject, a: Arrival): Boolean {
         if (gate.rule(who, Capability.NEWS) != Rule.ALLOW || gate.task(who).isBlank()) return false
         val read = gate.rule(who, a.kind)
         // there is nobody to ask: choosing the person is the yes for plain messages, encrypted ones need their own
@@ -125,11 +125,11 @@ class Arrivals(
     private fun enough(a: Arrival) = runs.count(HOUR, a.conversation) >= RUNS_HERE || runs.count(HOUR) >= RUNS_HOUR || runs.count(Sends.DAY) >= RUNS_DAY
 
     /**
-     * Asks [model] once about [a]; false when it was not to be. Throws what the model's server fails with, and a
+     * Asks the agent [b] is of ([Agent.on]) once about [a]; false when it was not to be. Throws what the model's server fails with, and a
      * [CancellationException] when [stop] was cancelled before anything was done.
      */
-    fun act(b: Backend, model: String, a: Arrival, stop: Call): Boolean {
-        val who = b.subject(model)
+    fun act(b: Backend, a: Arrival, stop: Call): Boolean {
+        val who = b.subject()
         if (a.texts.isEmpty() || !may(who, a) || desk.busy(a.conversation) || enough(a)) return false
         // a group, a sender nobody can answer: nothing here is for one person
         if (outbox.conversation(a.conversation) !is Whom.One) return false
@@ -150,7 +150,7 @@ class Arrivals(
         val quoted = JSONObject().put("note", PhoneTools.QUOTED).put("from", a.name).put("network", a.network).put("messages", JSONArray(a.texts)).toString()
         val chat = listOf(Message(Message.SYSTEM, prompt(gate.task(who), now(), b.tools)), Message(Message.USER, quoted))
         try {
-            (if (turn == null) ToolLoop(b, model, box, call, listener, Free) else ToolLoop(b, model, box, call, listener, Free, turn.invoke(b, model, call))).run(chat)
+            (if (turn == null) ToolLoop(b, b.model, box, call, listener, Free) else ToolLoop(b, b.model, box, call, listener, Free, turn = turn.invoke(b, b.model, call))).run(chat)
         } finally { stop.alsoCancel -= stopped; box.close() }
         if (stop.cancelled && !box.done) throw CancellationException()
         // words beside the tools, or of a model that takes none, are for the user
@@ -165,7 +165,7 @@ class Arrivals(
         override fun outgoing(messages: List<Message>) = messages
     }
 
-    private inner class Box(private val who: ModelSubject, private val a: Arrival, private val call: Call) : Toolbox {
+    private inner class Box(private val who: AgentSubject, private val a: Arrival, private val call: Call) : Toolbox {
         private val aids = gate.aids(who)
         /** Not where the user forbade this model MCP altogether. */
         private val more = if (aids.tools.isEmpty() || gate.rule(who, Capability.MCP) == Rule.DENY) null else sources.tools(aids.tools)

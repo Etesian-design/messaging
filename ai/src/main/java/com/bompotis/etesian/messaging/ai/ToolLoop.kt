@@ -18,6 +18,11 @@ class ToolLoop(
     private val call: Call,
     private val listener: Listener,
     private val guard: Guard,
+    /**
+     * Asked before each request for messages that take less room, and once more when the server refused them as too long
+     * ([Memory.tooLong]); null: they stay as they are.
+     */
+    private val fit: (List<Message>, List<ToolSpec>, AiException?) -> List<Message>? = { _, _, _ -> null },
     /** The model, one answer at a time: [Client.turn]; tests give a fake. */
     private val turn: (List<Message>, List<ToolSpec>, (String) -> Unit) -> Reply =
         { messages, tools, onText -> Client.turn(b, messages, model, call, tools, onText) },
@@ -49,20 +54,31 @@ class ToolLoop(
 
     /** Runs the request; [history] ends with the user's message. Throws [AiException] as [Client.turn] does. */
     fun run(history: List<Message>) {
-        val messages = history.toMutableList()
+        var messages = history.toMutableList()
         var specs = if (b.tools) toolbox.specs().filter { guard.offers(it) } else emptyList()
         var round = 0
         while (!call.cancelled) {
             // the tools stay offered (Anthropic wants them while the history holds tool calls); the last round's calls are not run
             val last = round == MAX_ROUNDS - 1
+            fit(messages, specs, null)?.let { messages = it.toMutableList() }
+            if (call.cancelled) return
             // before every request: what the rules no longer let this model have is taken out of the chat it is sent
-            val chat = guard.outgoing(messages)
-            val reply = try {
-                turn(chat, specs, listener::text)
-            } catch (e: AiException) {
-                if (specs.isEmpty() || !refusesTools(e)) throw e
-                specs = emptyList(); listener.toolsDropped()
-                turn(chat, specs, listener::text)
+            fun ask(): Reply {
+                val chat = guard.outgoing(messages)
+                return try {
+                    turn(chat, specs, listener::text)
+                } catch (e: AiException) {
+                    // "too long" may speak of the tools as well
+                    if (specs.isEmpty() || Memory.tooLong(e) || !refusesTools(e)) throw e
+                    specs = emptyList(); listener.toolsDropped()
+                    turn(chat, specs, listener::text)
+                }
+            }
+            val reply = try { ask() } catch (e: AiException) {
+                if (call.cancelled || !Memory.tooLong(e)) throw e
+                messages = (fit(messages, specs, e) ?: throw e).toMutableList()
+                if (call.cancelled) return
+                ask()
             }
             val calls = if (call.cancelled || last) emptyList() else reply.calls
             listener.answered(reply.text, calls)

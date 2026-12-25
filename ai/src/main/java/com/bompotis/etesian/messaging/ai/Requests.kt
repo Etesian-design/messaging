@@ -142,6 +142,29 @@ object Requests {
         return out.distinctBy { it.id }.sortedBy { it.name.lowercase() }
     }
 
+    /**
+     * Where a server may say how much a model holds: in its model list, for one model where that can be asked, and Ollama
+     * for the models it has loaded (with as much room as it gave them, not as much as they could have).
+     */
+    fun room(b: Backend): Request? = when (b.preset.models) {
+        ModelListing.ON_DEVICE_FILES -> null
+        ModelListing.OLLAMA_TAGS -> Request("GET", base(b) + "/api/ps", headers(b) - "Content-Type")
+        ModelListing.ANTHROPIC_MODELS -> Request("GET", base(b) + "/models/" + java.net.URLEncoder.encode(b.model, "UTF-8"), headers(b) - "Content-Type")
+        else -> models(b).first()
+    }
+
+    private val ROOM = listOf("loaded_context_length", "context_length", "max_model_len", "max_input_tokens", "context_window", "max_context_length", "n_ctx")
+
+    /** How many tokens [model] holds, as [body] says; null when it does not. */
+    fun parseRoom(body: String, model: String): Int? = runCatching {
+        val o = JSONObject(body)
+        val all = listOf("data", "models").mapNotNull { o.optJSONArray(it) }.flatMap { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } + o
+        val m = all.firstOrNull { x -> listOf("id", "model", "name").any { x.optString(it) == model } }
+        // OpenRouter's own provider may hold less than the model could; llama.cpp says it in "meta"
+        listOfNotNull(m?.optJSONObject("top_provider"), m, m?.optJSONObject("meta"))
+            .firstNotNullOfOrNull { x -> ROOM.firstNotNullOfOrNull { k -> x.optInt(k).takeIf { it > 0 } } }
+    }.getOrNull()
+
     /** The message in an error answer: {"error": {"message"}} (OpenAI, Anthropic), {"error": "..."}, {"detail": "..."}. */
     fun errorMessage(body: String): String? = runCatching {
         val o = JSONObject(body)

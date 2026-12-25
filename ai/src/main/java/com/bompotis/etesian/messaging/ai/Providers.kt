@@ -100,7 +100,7 @@ object Providers {
 }
 
 /**
- * One backend the user set up: a [Preset] with their address, key and model. [key] is the secret: kept encrypted
+ * One AI service the user set up: a [Preset] with their address, key and model. [key] is the secret: kept encrypted
  * ([Secrets]) or read from Etesian Settings, never logged ([toString] leaves it out) and given to no other app.
  */
 data class Backend(
@@ -113,6 +113,8 @@ data class Backend(
     val key: String = "",
     /** Offer the model tools (the phone's, MCP servers'); off for a model or server that cannot take them. */
     val tools: Boolean = true,
+    /** The [Agent] this is made for ([Agent.on]); empty for the service itself. */
+    val agent: String = "",
 ) {
     val preset: Preset get() = Providers.of(provider)
     override fun toString() = "Backend($id, $provider, $label, $baseUrl, $model)"

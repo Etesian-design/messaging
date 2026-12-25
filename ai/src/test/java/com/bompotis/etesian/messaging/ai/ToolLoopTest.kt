@@ -108,4 +108,30 @@ class ToolLoopTest {
         ToolLoop(b, "gpt", Box(), Call(), L(), g) { ms, _, _ -> assertEquals(listOf("x"), ms.map { it.content }); Reply("ok") }
             .run(listOf(Message(Message.USER, "secret")))
     }
+
+    // ---- too long ----
+
+    private val long = AiException("The server did not accept the request", 400, "maximum context length is 10 tokens: 4 in the messages, 8 in the functions")
+
+    @Test fun tooLongIsMadeShorterAndAskedOnceMore() {
+        val sent = ArrayList<List<String>>()
+        ToolLoop(b, "gpt", Box(), Call(), L(), G(), fit = { m, _, e -> if (e == null) null else m.takeLast(1) }) { ms, tools, _ ->
+            assertTrue(tools.isNotEmpty()); sent += ms.map { it.content }; if (ms.size > 1) throw long; Reply("ok")
+        }.run(listOf(Message(Message.USER, "old"), Message(Message.ASSISTANT, "x"), Message(Message.USER, "new")))
+        assertEquals(listOf(listOf("old", "x", "new"), listOf("new")), sent)
+    }
+
+    @Test fun stillTooLongOrNothingShorterIsAnError() {
+        var n = 0
+        fun run(fit: (List<Message>, List<ToolSpec>, AiException?) -> List<Message>?) = runCatching {
+            ToolLoop(b, "gpt", Box(), Call(), L(), G(), fit = fit) { _, _, _ -> n++; throw long }.run(listOf(Message(Message.USER, "new")))
+        }.exceptionOrNull()
+        assertEquals(long, run { _, _, _ -> null }); assertEquals(1, n)
+        assertEquals(long, run { m, _, e -> m.takeIf { e != null } }); assertEquals(3, n)
+    }
+
+    @Test fun whatIsShorterBeforehandIsWhatIsSent() {
+        ToolLoop(b, "gpt", Box(), Call(), L(), G(), fit = { m, _, _ -> m.drop(1) }) { ms, _, _ -> assertEquals(1, ms.size); Reply("ok") }
+            .run(listOf(Message(Message.USER, "old"), Message(Message.USER, "new")))
+    }
 }

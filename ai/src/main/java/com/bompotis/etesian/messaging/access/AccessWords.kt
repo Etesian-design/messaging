@@ -93,10 +93,11 @@ class AccessWords(private val ctx: Context) {
         return if (others > 0) ctx.resources.getQuantityString(R.plurals.access_app_and_others, others, name, others) else name
     }
 
-    /** "gpt-5 · OpenAI". */
-    fun model(b: Backend, model: String): String {
-        val name = LocalCatalogue.of(model)?.name ?: CloudCompanion.modelName(b, model)
-        return if (name.isEmpty()) b.label else "$name · ${b.label}"
+    /** What an agent runs on: "gpt-5 · OpenAI", or what is missing. [service]: [Backend] as it is set up, without the agent. */
+    fun model(service: Backend?, model: String): String {
+        if (service == null) return s(R.string.ai_agent_no_service)
+        val name = LocalCatalogue.of(model)?.name ?: CloudCompanion.modelName(service, model)
+        return if (name.isEmpty()) s(R.string.ai_agent_no_model) + " · " + service.label else name + " · " + service.label
     }
 
     /** What Android itself gives [pkg] of the texts, past the choices made here: told beside them. Null when nothing. */
@@ -104,7 +105,7 @@ class AccessWords(private val ctx: Context) {
         s(R.string.access_android_sms).takeIf { Access.readsSms(ctx, pkg) },
         s(R.string.access_android_notifications).takeIf { Access.readsNotifications(ctx, pkg) }).joinToString("\n").ifEmpty { null }
 
-    // ---- where a model runs ----
+    // ---- where an agent's model runs ----
 
     fun runs(p: Place): String = when {
         p.where == Where.PHONE -> s(R.string.access_runs_phone)
@@ -120,7 +121,7 @@ class AccessWords(private val ctx: Context) {
         else -> s(R.string.access_sent_to, p.name)
     }
 
-    /** Where messages go that the user gives a model once. */
+    /** Where messages go that the user gives an agent once. */
     fun given(p: Place): String = when {
         p.where == Where.PHONE -> s(R.string.access_given_phone)
         p.where == Where.OWN -> s(R.string.access_given_own, p.name)
@@ -142,7 +143,7 @@ class AccessWords(private val ctx: Context) {
     fun row(q: Question): String = s(R.string.access_row, app(q.app), list(q.caps, ", ").replaceFirstChar { it.lowercase() })
 
     /** The question in a chat before a tool runs. [recipient]: who else is sent what the call is given; [line]: what it does. */
-    fun ask(q: ToolQuestion, b: Backend, model: String, origin: AppSubject?, recipient: String?, line: String): ChatEngine.Ask {
+    fun ask(q: ToolQuestion, b: Backend, origin: AppSubject?, recipient: String?, line: String): ChatEngine.Ask {
         if (q.to != null) return ChatEngine.Ask(s(R.string.access_q_send, q.to.name), (listOf(address(q.to)) + cautions(q.cautions) +
             listOfNotNull(origin?.let { s(R.string.access_q_started, app(it)) })).joinToString("\n"), false, Sending.text(q.call.args().optString("text")))
         val search = q.spec.capability == Capability.TEXTS || q.spec.capability == Capability.PHONE
@@ -153,7 +154,7 @@ class AccessWords(private val ctx: Context) {
         }
         val detail = listOfNotNull(
             listWhose(q.caps) { q.whose[it].orEmpty() }.takeIf { search },
-            sent(Place.of(b, model)).takeIf { search },
+            sent(Place.of(b)).takeIf { search },
             recipient?.let { s(R.string.access_q_mcp_sent, q.call.arguments.ifBlank { "{}" }.take(600)) },
             origin?.let { s(R.string.access_q_started, app(it)) })
         return ChatEngine.Ask(title, detail.joinToString("\n"), q.always)

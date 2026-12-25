@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The AI settings, wherever they live: Messaging's own (its Settings → AI assistants) or Etesian Settings once it
+ * The AI services' settings, wherever they live: Messaging's own (its Settings → Agents) or Etesian Settings once it
  * offers them ([EtesianAiConfig]); [Ai.config] picks. Messaging never keeps a copy of Etesian's.
  */
 interface AiConfig {
@@ -49,6 +49,15 @@ object Ai {
         return choose({ EtesianAiConfig.present(app) }, { EtesianAiConfig(app) }, { OwnAiConfig(app) })
     }
 
+    /** What the pages here need of Messaging's screens: set by the app. */
+    interface Host {
+        /** The agent's photo or letter tile, as contacts have it. */
+        fun tile(ctx: Context, a: Agent): android.graphics.drawable.Drawable?
+        /** Opens a conversation with an agent, by its number. */
+        fun chat(ctx: Context, chat: Long): android.content.Intent
+    }
+    @Volatile var host: Host? = null
+
     /** Messaging's own search of its messages, for the search_messages tool: set by the app; null leaves the tool out. */
     @Volatile var messages: MessageSearch? = null
 
@@ -67,8 +76,8 @@ object Ai {
         if (phone == null) phone = GlancePhoneSearch(app)
     }
 
-    /** At least one backend is set up: until then nothing is ever sent anywhere. */
-    fun enabled(ctx: Context) = config(ctx).backends().isNotEmpty()
+    /** At least one agent is set up: until then nothing is ever sent anywhere. Not on the main thread. */
+    fun enabled(ctx: Context) = AgentStore.all(ctx).isNotEmpty()
 
     /** A new backend's id: short, unique, never reused. */
     fun newId() = java.util.UUID.randomUUID().toString().substring(0, 8)
@@ -155,8 +164,6 @@ class OwnAiConfig(private val ctx: Context) : AiConfig {
         prefs.edit().putString(BACKENDS, toJson(backends().filter { it.id != id })).remove(keyName(id)).apply {
             if (defaultId() == id) remove(DEFAULT)
         }.apply()
-        // the rules for this backend and its models go with it
-        com.bompotis.etesian.messaging.access.Access.forgetBackend(id)
     }
 
     fun setDefault(id: String) = prefs.edit().putString(DEFAULT, id).apply()

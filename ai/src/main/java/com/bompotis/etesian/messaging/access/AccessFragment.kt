@@ -14,22 +14,20 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreferenceCompat
+import com.bompotis.etesian.messaging.ai.AgentStore
 import com.bompotis.etesian.messaging.ai.Ai
 import com.bompotis.etesian.messaging.ai.Backend
-import com.bompotis.etesian.messaging.ai.ChatStore
-import com.bompotis.etesian.messaging.ai.CloudCompanion
-import com.bompotis.etesian.messaging.ai.LocalCatalogue
 import com.bompotis.etesian.messaging.ai.Mcp
 import com.bompotis.etesian.messaging.ai.PhoneAgenda
 import com.bompotis.etesian.messaging.ai.R
 import java.util.concurrent.Executors
 
 /**
- * What other apps and AI models may do with Messaging, as pages of its settings (as the assistant's are:
+ * What other apps and the user's agents may do with Messaging, as pages of its settings (as the assistant's are:
  * [com.bompotis.etesian.messaging.ai.AiSettingsFragment]): Etesian's apps, other developers' (with the switch that lets them in),
- * the AI models by backend, and the recent uses. One fragment per page ([page]: "access", "app:<package>",
- * "service:<backend>", "model:<backend>/<model>", "chosen:<capability>:<one of these>" for its chosen contacts,
- * "tools:<a model>" for the tools it may use when a message arrives, "recent");
+ * the agents, and the recent uses. One fragment per page ([page]: "access", "app:<package>",
+ * "agent:<id>", "chosen:<capability>:<one of these>" for its chosen contacts,
+ * "tools:<an agent>" for the tools it may use when a message arrives, "recent");
  * the host activity only shows it.
  */
 class AccessFragment : PreferenceFragmentCompat() {
@@ -40,7 +38,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         private const val TOOLS = "tools:"
         fun page(id: String) = AccessFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
         private val io = Executors.newSingleThreadExecutor()
-        fun service(backend: String) = page(ModelSubject.SERVICE + backend)
+        fun agent(id: String) = page(AgentSubject.PREFIX + id)
     }
 
     private val page get() = arguments?.getString(PAGE) ?: MAIN
@@ -72,8 +70,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         when {
             !gate.readable() -> unreadable(screen)
             p.startsWith(AppSubject.PREFIX) -> app(screen, p.removePrefix(AppSubject.PREFIX))
-            p.startsWith(ModelSubject.SERVICE) -> service(screen, p.removePrefix(ModelSubject.SERVICE))
-            p.startsWith(ModelSubject.MODEL) -> p.removePrefix(ModelSubject.MODEL).let { model(screen, it.substringBefore('/'), it.substringAfter('/')) }
+            p.startsWith(AgentSubject.PREFIX) -> agent(screen, p.removePrefix(AgentSubject.PREFIX))
             p.startsWith(CHOSEN) -> p.removePrefix(CHOSEN).let { chosen(screen, Capability.of(it.substringBefore(':')), it.substringAfter(':')) }
             p.startsWith(TOOLS) -> tools(screen, p.removePrefix(TOOLS))
             p == "recent" -> recent(screen)
@@ -100,26 +97,21 @@ class AccessFragment : PreferenceFragmentCompat() {
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    /**
-     * One capability of [who] with its three choices. [inherited]: what holds when it has no choice of its own, offered
-     * as a fourth. The summary is the choice, then what needs saying.
-     */
-    private fun PreferenceGroup.choice(who: Subject, name: String, c: Capability, extra: String? = null, inherited: Pair<String, Rule>? = null) {
+    /** One capability of [who] with its three choices. The summary is the choice, then what needs saying. */
+    private fun PreferenceGroup.choice(who: Subject, name: String, c: Capability, extra: String? = null) {
         val given = gate.given(who, c)
-        val now = given ?: inherited?.second ?: who.default(c)
-        val own = Rule.entries.filter { it != Rule.ASK || c != Capability.NEWS }.map { words.rule(it) to it.id }
-        val all = listOfNotNull(inherited?.let { it.first to "" }) + own
+        val now = given ?: who.default(c)
+        val all = Rule.entries.filter { it != Rule.ASK || c != Capability.NEWS }.map { words.rule(it) to it.id }
         addPreference(ListPreference(context).apply {
             key = "may_${c.id}"; isPersistent = false; isSingleLineTitle = false
             title = words.capability(c); dialogTitle = title
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
-            value = if (inherited != null && given == null) "" else now.id
-            val chosen = if (inherited != null && given == null) inherited.first else words.rule(now)
-            // taken away from a model, not merely never given: what it wrote before stays
-            val taken = now == Rule.DENY && who is ModelSubject && (c in Capability.MESSAGES || c == Capability.PHONE) && (given ?: gate.given(who.copy(model = ""), c)) != null
-            summary = listOfNotNull(chosen, extra, s(R.string.access_deny_note).takeIf { taken }, words.note(c, now, who is ModelSubject)).joinToString("\n")
+            value = now.id
+            // taken away from an agent, not merely never given: what it wrote before stays
+            val taken = now == Rule.DENY && who is AgentSubject && (c in Capability.MESSAGES || c == Capability.PHONE) && given != null
+            summary = listOfNotNull(words.rule(now), extra, s(R.string.access_deny_note).takeIf { taken }, words.note(c, now, who is AgentSubject)).joinToString("\n")
             setOnPreferenceChangeListener { _, v ->
-                saved(gate.set(who, mapOf(c to (v as String).ifEmpty { null }?.let { Rule.of(it) }), name))
+                saved(gate.set(who, mapOf(c to Rule.of(v as String)), name))
                 view?.post { if (isAdded) build() }
                 false
             }
@@ -128,22 +120,21 @@ class AccessFragment : PreferenceFragmentCompat() {
 
     /**
      * Whose messages of the kind [c], beside its rule; not where nothing of that kind is given anyway. "Chosen contacts"
-     * opens the list of them. [inherited]: as in [choice].
+     * opens the list of them.
      */
-    private fun PreferenceGroup.whose(who: Subject, name: String, c: Capability, inherited: Pair<String, People>? = null) {
+    private fun PreferenceGroup.whose(who: Subject, name: String, c: Capability) {
         val named = c in Capability.MESSAGES && who is AppSubject && listOf(Capability.CONVERSATIONS, Capability.OPEN).any { gate.rule(who, it) != Rule.DENY }
         if (gate.rule(who, c) == Rule.DENY && !named) return
         val given = gate.peopleGiven(who, c)
         val now = gate.people(who, c)
-        val all = listOfNotNull(inherited?.let { it.first to "" }) + People.Kind.entries.map { words.people(it) to it.id }
+        val all = People.Kind.entries.map { words.people(it) to it.id }
         addPreference(ListPreference(context).apply {
             key = "whose_${c.id}"; isPersistent = false; isSingleLineTitle = false
             title = s(when (c) { Capability.TEXTS -> R.string.access_whose_texts; Capability.CHATS -> R.string.access_whose_chats; Capability.SEND -> R.string.access_send_whom; Capability.NEWS -> R.string.access_whose_new; else -> R.string.access_whose_encrypted })
             dialogTitle = title
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
-            value = if (inherited != null && given == null) "" else now.kind.id
-            val chosen = if (inherited != null && given == null) inherited.first else words.who(now)
-            summary = listOfNotNull(chosen, words.peopleNote(who, c, now)).joinToString("\n")
+            value = now.kind.id
+            summary = listOfNotNull(words.who(now), words.peopleNote(who, c, now)).joinToString("\n")
             setOnPreferenceChangeListener { _, v ->
                 val kind = People.Kind.of(v as String)
                 saved(gate.setPeople(who, mapOf(c to kind?.let { People(it, if (it == People.Kind.CHOSEN) now.chosen else emptyList()) }), name))
@@ -161,7 +152,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         c ?: return
         activity?.title = s(R.string.access_chosen)
         val now = gate.peopleGiven(who, c)?.takeIf { it.kind == People.Kind.CHOSEN } ?: People.NOBODY
-        screen.note(name + "\n" + words.capability(c) + "\n" + s(when (c) { Capability.SEND -> R.string.access_send_people; Capability.NEWS -> if (who is ModelSubject) R.string.access_news_people else R.string.access_groups; else -> R.string.access_groups }))
+        screen.note(name + "\n" + words.capability(c) + "\n" + s(when (c) { Capability.SEND -> R.string.access_send_people; Capability.NEWS -> if (who is AgentSubject) R.string.access_news_people else R.string.access_groups; else -> R.string.access_groups }))
         if (!ContactCards.readable(ctx)) screen.note(s(R.string.access_no_contacts))
         screen.row(s(R.string.access_add_contact), key = "add") {
             runCatching { pick.launch(ContactCards.picker()) }.onFailure { Toast.makeText(ctx, R.string.access_no_picker, Toast.LENGTH_SHORT).show() }
@@ -194,16 +185,17 @@ class AccessFragment : PreferenceFragmentCompat() {
     private fun away(run: () -> Unit) { io.execute(run) }
     private fun say(run: () -> Unit) { Handler(Looper.getMainLooper()).post { if (isAdded) run() } }
 
+    /** The service of the agent [page] is about, as the agent uses it; null when one of them is gone. */
+    private fun agent(page: String): com.bompotis.etesian.messaging.ai.Backend? = requireContext().let { c ->
+        AgentStore.get(c, page.removePrefix(AgentSubject.PREFIX))?.let { AgentStore.on(c, it) }
+    }
+
     /** Who a page is about, and their name; null when they are gone. */
     private fun subject(page: String): Pair<Subject, String>? {
         val c = requireContext()
-        fun backend(id: String) = Ai.config(c).backend(id)
         return when {
             page.startsWith(AppSubject.PREFIX) -> Access.app(c, page.removePrefix(AppSubject.PREFIX))?.let { it to words.app(it) }
-            page.startsWith(ModelSubject.SERVICE) -> backend(page.removePrefix(ModelSubject.SERVICE))?.let { it.subject() to it.label }
-            page.startsWith(ModelSubject.MODEL) -> page.removePrefix(ModelSubject.MODEL).let { p ->
-                backend(p.substringBefore('/'))?.let { it.subject(p.substringAfter('/')) to modelName(it, p.substringAfter('/')) }
-            }
+            page.startsWith(AgentSubject.PREFIX) -> agent(page)?.let { it.subject() to it.label }
             else -> null
         }
     }
@@ -257,10 +249,12 @@ class AccessFragment : PreferenceFragmentCompat() {
         })
         others.apps(foreign)
 
-        val models = screen.header(s(R.string.access_models))
-        val backends = Ai.config(c).backends()
-        if (backends.isEmpty()) models.note(s(R.string.access_models_none))
-        backends.forEach { b -> models.row(b.label, words.runs(Place.of(b)), key = "service_${b.id}") { open(ModelSubject.SERVICE + b.id) } }
+        val agents = screen.header(s(R.string.access_agents))
+        val all = AgentStore.all(c)
+        if (all.isEmpty()) agents.note(s(R.string.access_agents_none))
+        all.forEach { a ->
+            agents.row(a.name, AgentStore.on(c, a)?.let { words.runs(Place.of(it)) } ?: s(R.string.ai_agent_no_service), key = "agent_${a.id}", icon = Ai.host?.tile(c, a)) { open(AgentSubject.PREFIX + a.id) }
+        }
 
         screen.row(s(R.string.access_recent), s(R.string.access_recent_summary), key = "recent") { open("recent") }
     }
@@ -297,45 +291,19 @@ class AccessFragment : PreferenceFragmentCompat() {
         }
     }
 
-    private fun service(screen: PreferenceGroup, id: String) {
-        val c = requireContext()
-        val b = Ai.config(c).backend(id) ?: run { parentFragmentManager.popBackStack(); return }
+    private fun agent(screen: PreferenceGroup, id: String) {
+        val b = agent(AgentSubject.PREFIX + id) ?: run {
+            AgentStore.get(requireContext(), id)?.let { activity?.title = it.name; screen.note(s(R.string.ai_agent_no_service_note)) } ?: parentFragmentManager.popBackStack()
+            return
+        }
         val who = b.subject()
         activity?.title = b.label
-        screen.note(words.runs(Place.of(b)) + "\n" + s(R.string.access_model_note, b.label))
+        screen.note(words.runs(Place.of(b)) + "\n" + s(R.string.access_place_note))
         val may = screen.header(s(R.string.access_may))
         Capability.entries.filter { it.models && it != Capability.NEWS }.forEach { may.choice(who, b.label, it); if (it in Capability.PEOPLE) may.whose(who, b.label, it) }
         may.note(s(R.string.access_groups))
-        // the model in use, those chats were held with, and those with choices of their own
-        val prefix = ModelSubject.MODEL + id + "/"
-        val own = gate.entries().filter { it.key.startsWith(prefix) && (it.value.rules.isNotEmpty() || it.value.people.isNotEmpty()) }.keys.map { it.removePrefix(prefix) }
-        val used = runCatching { ChatStore.of(c).chats().filter { it.backend == id }.map { it.model } }.getOrDefault(emptyList())
-        val all = (listOf(b.model) + own + used).filter { it.isNotEmpty() }.distinct()
-        if (all.isNotEmpty()) {
-            val models = screen.header(s(R.string.access_one_model))
-            all.forEach { m ->
-                models.row(modelName(b, m), s(if (m in own) R.string.access_one_model_own else R.string.access_one_model_same), key = "model_$m") { open(prefix + m) }
-            }
-        }
+        news(screen, b, who, b.label)
         screen.removeAll(who, b.label)
-    }
-
-    private fun modelName(b: Backend, m: String) = LocalCatalogue.of(m)?.name ?: CloudCompanion.modelName(b, m)
-
-    private fun model(screen: PreferenceGroup, id: String, model: String) {
-        val b = Ai.config(requireContext()).backend(id) ?: run { parentFragmentManager.popBackStack(); return }
-        val who = b.subject(model); val all = b.subject()
-        val name = modelName(b, model)
-        activity?.title = name
-        screen.note(words.runs(Place.of(b, model)))
-        val may = screen.header(s(R.string.access_may))
-        Capability.entries.filter { it.models && it != Capability.NEWS }.forEach { c ->
-            val r = gate.rule(all, c)
-            may.choice(who, model, c, inherited = s(R.string.access_as_service, b.label, words.rule(r)) to r)
-            if (c in Capability.PEOPLE) gate.people(all, c).let { p -> may.whose(who, model, c, inherited = s(R.string.access_as_service, b.label, words.who(p)) to p) }
-        }
-        news(screen, b, model, who, name)
-        screen.removeAll(who, name)
     }
 
     private fun PreferenceGroup.switch(key: String, title: String, summary: String?, on: Boolean, change: (Boolean) -> Unit) =
@@ -350,11 +318,11 @@ class AccessFragment : PreferenceFragmentCompat() {
      * "When a message arrives": off until the user turns it on, names the people and says what is to be done. What it does
      * with a message comes first, then what it may use for that, and answering by itself last.
      */
-    private fun news(screen: PreferenceGroup, b: com.bompotis.etesian.messaging.ai.Backend, model: String, who: ModelSubject, name: String) {
+    private fun news(screen: PreferenceGroup, b: com.bompotis.etesian.messaging.ai.Backend, who: AgentSubject, name: String) {
         val c = requireContext()
         val on = gate.rule(who, Capability.NEWS) == Rule.ALLOW
         val g = screen.header(s(R.string.access_news_title))
-        val goes = words.arrives(Place.of(b, model))
+        val goes = words.arrives(Place.of(b))
         g.switch("news", s(R.string.access_news), s(R.string.access_news_note) + "\n" + goes, on) { yes ->
             fun set() {
                 if (yes && gate.task(who).isBlank()) gate.setTask(who, s(R.string.access_news_task_first), name)
@@ -405,20 +373,20 @@ class AccessFragment : PreferenceFragmentCompat() {
         }
     }
 
-    /** The model whose calendar switch waits for Android's question. */
-    private var asking: ModelSubject? = null
+    /** The agent whose calendar switch waits for Android's question. */
+    private var asking: AgentSubject? = null
     private val calendar = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
-        val who = asking ?: (subject(page)?.first as? ModelSubject)
+        val who = asking ?: (subject(page)?.first as? AgentSubject)
         asking = null
         if (who != null && yes) saved(gate.setAids(who) { it.copy(calendar = true) })
         else if (!yes) Toast.makeText(requireContext(), R.string.access_aid_calendar_no, Toast.LENGTH_LONG).show()
         again()
     }
 
-    /** The tools of the user's MCP servers that only read, for the model on the page [of] to use when a message arrives. */
+    /** The tools of the user's MCP servers that only read, for the agent on the page [of] to use when a message arrives. */
     private fun tools(screen: PreferenceGroup, of: String) {
         val (who, _) = subject(of) ?: run { parentFragmentManager.popBackStack(); return }
-        who as? ModelSubject ?: return
+        who as? AgentSubject ?: return
         activity?.title = s(R.string.access_aid_tools)
         screen.note(s(R.string.access_aid_tools_note))
         val wait = Preference(screen.context).apply { summary = s(R.string.access_aid_tools_loading); isSelectable = false; isPersistent = false }

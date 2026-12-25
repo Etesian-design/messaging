@@ -33,8 +33,8 @@ class ArrivalsTest {
     private class Memory : Keep { var t: String? = null; override fun load() = t; override fun save(text: String) { t = text } }
     private val kept = Memory()
     private val gate = Gate(kept, { 5L })
-    private val b = Backend("o", "openai", "O", "https://api.openai.com", "gpt")
-    private val who = b.subject("gpt")
+    private val b = Backend("o", "openai", "O", "https://api.openai.com", "gpt", agent = "a")
+    private val who = b.subject()
     private var time = 1_000_000_000L
     private val sends = Sends(Memory(), { time })
     private val runs = Sends(Memory(), { time })
@@ -91,7 +91,7 @@ class ArrivalsTest {
 
     private fun arrival(text: String = "Are you coming?", id: String = "7", kind: Capability = Capability.TEXTS) = Arrival(id, "Anna", "SMS", kind, listOf(text))
     private fun on() { gate.setTask(who, "Say what it is about"); gate.setNews(who, true); gate.setPeople(who, mapOf(Capability.NEWS to anna)) }
-    private fun act(a: Arrival = arrival()) = arrivals.act(b, "gpt", a, Call())
+    private fun act(a: Arrival = arrival()) = arrivals.act(b, a, Call())
     private fun alone() { on(); assertTrue(gate.setAids(who) { it.copy(alone = listOf(card)) }); model = { Reply("", listOf(reply("On my way"))) } }
 
     @Test fun offUntilTheUserTurnsItOnAndNamesThePeople() {
@@ -107,12 +107,12 @@ class ArrivalsTest {
     @Test fun oneModelAtATimeAndKept() {
         alone(); gate.setAids(who) { it.copy(lookUp = true, tools = setOf(note)) }
         assertEquals(Aids(true, false, setOf(note), listOf(card)), Gate(kept, { 5L }).aids(who))
-        val elsewhere = b.copy(baseUrl = "https://other.example").subject("gpt"); assertEquals(Aids.NONE, gate.aids(elsewhere))
-        gate.setNews(b.subject("other"), true); assertEquals(b.subject("other").key, gate.news()); assertEquals(Rule.DENY, gate.rule(who, Capability.NEWS))
+        val elsewhere = b.copy(baseUrl = "https://other.example").subject(); assertEquals(Aids.NONE, gate.aids(elsewhere))
+        gate.setNews(b.copy(agent = "other").subject(), true); assertEquals(b.copy(agent = "other").subject().key, gate.news()); assertEquals(Rule.DENY, gate.rule(who, Capability.NEWS))
         // answering by itself has to be chosen again
         gate.setNews(who, true); assertEquals(emptyList<Chosen>(), gate.aids(who).alone); assertTrue(gate.aids(who).lookUp)
         assertEquals("Say what it is about", Gate(kept, { 5L }).task(who)); gate.denyAll(who); assertEquals(Aids.NONE, gate.aids(who))
-        gate.denyAll(b.subject()); assertEquals(null, gate.news())
+        gate.denyAll(b.copy(agent = "other").subject()); assertEquals(null, gate.news())
     }
 
     @Test fun itSaysWhatItIsAboutAndTheUserSends() {
@@ -248,13 +248,13 @@ class ArrivalsTest {
     @Test fun wordsWithoutAToolAreForTheUser() {
         alone(); model = { Reply("Nothing urgent") }; act(); assertEquals(listOf(Hint("Nothing urgent")), hints)
         // also those of a model that takes no tools: they never go to the person
-        arrivals.act(b.copy(tools = false), "gpt", arrival(), Call()); assertEquals(2, hints.size); assertTrue(sent.isEmpty() && offered.isEmpty())
+        arrivals.act(b.copy(tools = false), arrival(), Call()); assertEquals(2, hints.size); assertTrue(sent.isEmpty() && offered.isEmpty())
         model = { Reply("") }; act(); assertEquals(2, hints.size)
     }
 
     @Test fun whatWasStoppedIsDoneAgain() {
         on(); val stop = Call(); model = { stop.cancel(); Reply("") }
-        assertThrows(CancellationException::class.java) { arrivals.act(b, "gpt", arrival(), stop) }
+        assertThrows(CancellationException::class.java) { arrivals.act(b, arrival(), stop) }
         assertTrue(hints.isEmpty())
     }
 
@@ -268,7 +268,7 @@ class ArrivalsTest {
 
     @Test fun aSummaryFollowsTheRulesAndGetsNoTool() {
         val all = { p: List<People> -> among("7", p) }
-        fun rule(vararg k: Capability) = Summary.rule(gate, b, "gpt", k.toSet(), all)
+        fun rule(vararg k: Capability) = Summary.rule(gate, b, k.toSet(), all)
         assertEquals(Rule.ASK, rule(Capability.TEXTS)); assertEquals(Rule.DENY, rule(Capability.CHATS, Capability.ENCRYPTED)); assertEquals(Rule.DENY, rule())
         gate.set(who, mapOf(Capability.TEXTS to Rule.ALLOW)); assertEquals(Rule.ALLOW, rule(Capability.TEXTS))
         gate.setPeople(who, mapOf(Capability.TEXTS to People.UNKNOWN)); assertEquals(Rule.DENY, rule(Capability.TEXTS))

@@ -25,8 +25,8 @@ class GateTest {
     private val mine = AppSubject("org.mine", "aa", "1")
     private val glance = AppSubject(Access.GLANCE, "aa", "1", glance = true)
     private val foreign = AppSubject("org.other", "bb", "1", foreign = true)
-    private val local = ModelSubject("l", "gemma", "phone", onPhone = true)
-    private val cloud = ModelSubject("o", "gpt", "https://api.openai.com", onPhone = false)
+    private val local = AgentSubject("l", "phone", onPhone = true)
+    private val cloud = AgentSubject("o", "https://api.openai.com", onPhone = false)
 
     @Test fun defaults() {
         for (c in Capability.entries) {
@@ -95,19 +95,18 @@ class GateTest {
         assertEquals(Rule.ASK, gate.rule(again, Capability.TEXTS)); assertEquals(Rule.DENY, gate.rule(again, Capability.CHATS))
     }
 
-    @Test fun oneModelOverItsBackend() {
-        val all = cloud.copy(model = "")
-        gate.set(all, mapOf(Capability.TEXTS to Rule.DENY))
-        assertEquals(Rule.DENY, gate.rule(cloud, Capability.TEXTS))
-        gate.set(cloud, mapOf(Capability.TEXTS to Rule.ALLOW))
-        assertEquals(Rule.ALLOW, gate.rule(cloud, Capability.TEXTS)); assertEquals(Rule.DENY, gate.rule(cloud.copy(model = "gpt-2"), Capability.TEXTS))
-        // the same backend at another address: what was allowed is not
-        assertEquals(Rule.DENY, gate.rule(cloud.copy(address = "https://evil.example"), Capability.TEXTS))
-        gate.set(all, mapOf(Capability.TEXTS to Rule.ALLOW))
-        assertEquals(Rule.ASK, gate.rule(cloud.copy(address = "https://evil.example"), Capability.TEXTS))
-        // remove all access: also from a model with a yes of its own
-        gate.denyAll(all)
-        Capability.entries.forEach { assertEquals(Rule.DENY, gate.rule(cloud, it)) }
+    @Test fun anAgentSomewhereElseIsAskedAboutAgain() {
+        gate.set(cloud, mapOf(Capability.TEXTS to Rule.ALLOW, Capability.CHATS to Rule.DENY, Capability.MCP to Rule.ALLOW))
+        val there = cloud.copy(stamp = "https://evil.example")
+        assertEquals(Rule.ASK, gate.rule(there, Capability.TEXTS)); assertEquals(Rule.DENY, gate.rule(there, Capability.CHATS))
+        // back where it was, all is as the user chose it
+        assertEquals(Rule.ALLOW, gate.rule(cloud, Capability.TEXTS))
+        // a choice made there is for there, and the old ones are gone with it
+        gate.set(there, mapOf(Capability.PHONE to Rule.ALLOW))
+        assertEquals(Rule.ASK, gate.rule(cloud, Capability.PHONE)); assertEquals(Rule.ASK, gate.rule(there, Capability.MCP)); assertEquals(Rule.DENY, gate.rule(there, Capability.CHATS))
+        // another agent has none of it
+        assertEquals(Rule.ASK, gate.rule(cloud.copy(id = "p"), Capability.CHATS))
+        gate.denyAll(cloud); Capability.entries.forEach { assertEquals(Rule.DENY, gate.rule(cloud, it)) }
     }
 
     // ---- asking ----
@@ -235,12 +234,10 @@ class GateTest {
         assertEquals(People.NOBODY, open(Memory("{")).people(mine, Capability.TEXTS))
     }
 
-    @Test fun aModelsPeopleOverItsBackends() {
-        val all = cloud.copy(model = "")
-        gate.setPeople(all, mapOf(Capability.TEXTS to People.SAVED)); assertEquals(People.SAVED, gate.people(cloud, Capability.TEXTS))
-        gate.setPeople(cloud, mapOf(Capability.TEXTS to People.EVERYONE)); assertEquals(People.EVERYONE, gate.people(cloud, Capability.TEXTS))
-        // at another address the limit stays, the freedom does not
-        assertEquals(People.SAVED, gate.people(cloud.copy(address = "x"), Capability.TEXTS))
+    @Test fun aLimitGoesAlongAndTheFreedomDoesNot() {
+        gate.setPeople(cloud, mapOf(Capability.TEXTS to People.SAVED, Capability.CHATS to People.EVERYONE)); gate.set(cloud, mapOf(Capability.CHATS to Rule.ALLOW))
+        val there = cloud.copy(stamp = "x")
+        assertEquals(People.SAVED, gate.people(there, Capability.TEXTS)); assertNull(gate.peopleGiven(there, Capability.CHATS)); assertEquals(Rule.ASK, gate.rule(there, Capability.CHATS))
     }
 
     @Test fun aLimitStaysOverAnInstallationButAForeignAppStartsAnew() {

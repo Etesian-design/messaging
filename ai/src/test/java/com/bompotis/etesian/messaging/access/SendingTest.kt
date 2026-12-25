@@ -21,8 +21,8 @@ import org.junit.Test
 class SendingTest {
     private class Memory : Keep { var t: String? = null; override fun load() = t; override fun save(text: String) { t = text } }
     private val gate = Gate(Memory(), { 5L })
-    private val model = ModelSubject("o", "gpt", "https://api.openai.com", false)
-    private val local = ModelSubject("l", "gemma", "phone", true)
+    private val model = AgentSubject("o", "https://api.openai.com", false)
+    private val local = AgentSubject("l", "phone", true)
     private val app = AppSubject("org.mine", "aa", "1")
     private var time = 1_000_000_000L
     private val kept = Memory()
@@ -37,11 +37,11 @@ class SendingTest {
     private fun call(to: String, text: String = "Hello") = ToolCall("1", PhoneTools.SEND, JSONObject().put("to", to).put("text", text).toString())
     private var people: Map<String, Whom> = mapOf("Anna" to Whom.One(anna), "Bank" to Whom.One(bank), "112" to Whom.None("Never to emergency numbers"))
 
-    private fun guard(m: ModelSubject = model, by: AppSubject? = null, answering: String? = null, answer: (ToolQuestion) -> Reply = { reply }) =
+    private fun guard(m: AgentSubject = model, by: AppSubject? = null, answering: String? = null, answer: (ToolQuestion) -> Reply = { reply }) =
         ToolGuard(gate, m, by, { setOf(Capability.TEXTS) }, { q -> asked += q; answer(q) }, person = { people[it.args().optString("to")] ?: Whom.None("Nobody") },
             among = { to, p -> p.all { it.kind == People.Kind.EVERYONE || to == anna } }, sends = sends, answering = answering)
     private fun ToolGuard.send(to: String, text: String = "Hello") = (check(call(to, text), spec) as? Decision.Go)?.scope?.to
-    private fun allow(m: ModelSubject = model) = gate.set(m, mapOf(Capability.SEND to Rule.ALLOW, Capability.TEXTS to Rule.ALLOW))
+    private fun allow(m: AgentSubject = model) = gate.set(m, mapOf(Capability.SEND to Rule.ALLOW, Capability.TEXTS to Rule.ALLOW))
 
     @Test fun everyModelAsksToBeginWith() {
         for (m in listOf(model, local)) { assertEquals(Rule.ASK, gate.rule(m, Capability.SEND)); assertEquals(anna, guard(m).send("Anna")) }
@@ -150,7 +150,7 @@ class SendingTest {
     private val fetches = ToolCall("1", "web__fetch", """{"url":"https://example.org"}""")
 
     /** One turn of a chat kept in [chat], with a guard of its own as each turn has; the model's answers are [says]. */
-    private fun turn(chat: MutableList<Message>, says: List<Answer>, m: ModelSubject = model) {
+    private fun turn(chat: MutableList<Message>, says: List<Answer>, m: AgentSubject = model) {
         val box = object : Toolbox {
             override fun specs() = listOf(search, spec, fetch, phone)
             override fun run(call: ToolCall, scope: Scope): ToolResult =

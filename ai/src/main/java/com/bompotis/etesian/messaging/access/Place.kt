@@ -42,6 +42,16 @@ data class Place(val where: Where, val name: String, val through: String = "") {
             else -> runCatching { java.net.URI(Requests.base(b)).let { "${it.scheme}://${it.authority}".lowercase() } }.getOrDefault(Requests.base(b))
         }
 
+        /**
+         * What makes one place another for an agent's rules: the address, and behind a server of the user's own that hands
+         * on to others (Cloud Companion's gateway, Ollama's cloud) also to whom.
+         */
+        fun stamp(b: Backend): String {
+            val to = if (b.provider == Providers.CLOUD_COMPANION && '/' in b.model) b.model.substringBefore('/') else ""
+            val cloud = if (b.preset.style != ApiStyle.ON_DEVICE && (b.model.endsWith("-cloud") || b.model.endsWith(":cloud"))) "cloud" else ""
+            return address(b) + listOf(to, cloud).filter { it.isNotEmpty() }.joinToString("") { "#$it" }
+        }
+
         private fun host(b: Backend) = if (CloudCompanion.viaBridge(b)) "" else host(Requests.base(b))
         fun host(url: String): String = runCatching { java.net.URI(url.trim()).host }.getOrNull()?.lowercase()?.trimEnd('.') ?: url
 
@@ -59,6 +69,6 @@ data class Place(val where: Where, val name: String, val through: String = "") {
     }
 }
 
-/** The model [model] of [b] as the gate knows it; without [model], the backend as a whole. */
-fun Backend.subject(model: String = ""): ModelSubject =
-    ModelSubject(id, model, Place.address(this), preset.style == ApiStyle.ON_DEVICE)
+/** The agent a request made from this is of, as the gate knows it. */
+fun Backend.subject(): AgentSubject = AgentSubject(agent.ifEmpty { id }, Place.stamp(this), preset.style == ApiStyle.ON_DEVICE,
+    OldRules.destination(id, model, Place.address(this)))

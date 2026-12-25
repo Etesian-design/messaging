@@ -12,12 +12,12 @@ import com.bompotis.etesian.messaging.ai.ToolSpec
 data class ToolQuestion(val call: ToolCall, val spec: ToolSpec, val caps: Set<Capability>,
                         /** For each kind of message in [caps], whose are read; none: everyone's. */
                         val whose: Map<Capability, List<People>>,
-                        /** A yes can hold for this model from now on: only for searches, and when it is the model's own rule that asks. */
+                        /** A yes can hold for this agent from now on: only for searches, and when it is the agent's own rule that asks. */
                         val always: Boolean,
                         /** Whom a message goes to, and why this one is asked about beside the rule; null when none is sent. */
                         val to: Recipient? = null, val cautions: Set<Caution> = emptySet())
 
-/** The user's answer to a [ToolQuestion]. [ALWAYS]: yes, and from now on without asking for this model. */
+/** The user's answer to a [ToolQuestion]. [ALWAYS]: yes, and from now on without asking for this agent. */
 enum class Reply { NO, YES, ALWAYS }
 
 /** What a call may do: run and read [Go.scope], or not run at all ([No.result] is what the model is told). */
@@ -37,14 +37,14 @@ interface Guard {
 }
 
 /**
- * The rules in one turn of a chat: the [model]'s, and when an app started the chat the stricter of the app's and the
- * model's (of the people, only those both may read), so that no app gets at messages through the assistant that it may
+ * The rules in one turn of a chat: the [agent]'s, and when an app started the chat the stricter of the app's and the
+ * agent's (of the people, only those both may read), so that no app gets at messages through the assistant that it may
  * not search itself. Rules are read at
  * every step: a change holds at once.
  */
 class ToolGuard(
     private val gate: Gate,
-    private val model: ModelSubject,
+    private val agent: AgentSubject,
     /** The app that started the chat; null when the user did. */
     private val app: AppSubject?,
     /** The kinds of messages there are on this phone ([Capability.MESSAGES]): nobody is asked about kinds there are none of. */
@@ -76,11 +76,11 @@ class ToolGuard(
         private set
 
     fun rule(c: Capability): Rule =
-        if (app != null && c.apps) gate.rule(model, c) and gate.now(app, c) else gate.rule(model, c)
+        if (app != null && c.apps) gate.rule(agent, c) and gate.now(app, c) else gate.rule(agent, c)
 
     /** Whose messages of the kind [c]: they must be among each of these; none: everyone's. */
     private fun whose(c: Capability): List<People> =
-        listOfNotNull(gate.people(model, c), app?.let { gate.people(it, c) }).filter { it.kind != People.Kind.EVERYONE }.distinct()
+        listOfNotNull(gate.people(agent, c), app?.let { gate.people(it, c) }).filter { it.kind != People.Kind.EVERYONE }.distinct()
     private fun scope(s: Set<Capability>) = Scope(s, s.filter { it in Capability.MESSAGES }.associateWith { whose(it) }.filterValues { it.isNotEmpty() })
 
     override fun offers(spec: ToolSpec): Boolean = spec.free || when (val c = spec.capability) {
@@ -104,11 +104,11 @@ class ToolGuard(
                 used(n.scope, true)
                 return Decision.Go(scope(n.scope))
             }
-            when (ask(ToolQuestion(call, spec, open, scope(open).whose, always = spec.capability in SEARCHES && open.all { gate.rule(model, it) == Rule.ASK } &&
+            when (ask(ToolQuestion(call, spec, open, scope(open).whose, always = spec.capability in SEARCHES && open.all { gate.rule(agent, it) == Rule.ASK } &&
                 (app == null || open.none { it.apps && gate.now(app, it) != Rule.ALLOW })))) {
                 Reply.NO -> return refuse(spec, "The user did not allow this")
                 Reply.YES -> yes = yes + open
-                Reply.ALWAYS -> { gate.set(model, open.associateWith { Rule.ALLOW }, model.model); yes = yes + open }
+                Reply.ALWAYS -> { gate.set(agent, open.associateWith { Rule.ALLOW }); yes = yes + open }
             }
         }
     }
@@ -173,22 +173,24 @@ class ToolGuard(
     }
 
     /**
-     * What was found for another model, or is not allowed any longer, is left out, and so is what other models wrote
-     * after they had read it. The model's own words stay: it has them already.
+     * What was found for another agent or place, or is not allowed any longer, is left out, and so is what others wrote
+     * after they had read it. The model's own words stay: it has them already. A summary of its own stays as long as
+     * all that went into it is allowed; one that was written elsewhere only where all that there was then is.
      */
     override fun outgoing(messages: List<Message>): List<Message> {
         var left = false
+        fun may(m: Message, kinds: Set<Capability>, own: Boolean) =
+            kinds.all { r -> (rule(r) == Rule.ALLOW || (rule(r) == Rule.ASK && own)) && among(m, r, whose(r), within) }
         return messages.map { m ->
             val found = ToolJson.reads(m)
             if (found.any { it in Capability.MESSAGES }) this.messages = true
             if (ToolJson.outside(m)) outside = true
+            if (found.isNotEmpty()) read = true
+            val own = agent.has(ToolJson.by(m))
             when {
-                m.role == Message.TOOL -> {
-                    if (found.isNotEmpty()) read = true
-                    if (found.isEmpty() || found.all { r -> (rule(r) == Rule.ALLOW || (rule(r) == Rule.ASK && ToolJson.by(m) == model.destination)) && among(m, r, whose(r), within) }) m
-                    else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
-                }
-                m.role == Message.ASSISTANT && left && ToolJson.by(m) != model.destination ->
+                m.role == Message.TOOL -> if (may(m, found, own)) m else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
+                ToolJson.isSummary(m) -> if (may(m, if (own) ToolJson.inside(m) else found, own)) m else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
+                m.role == Message.ASSISTANT && left && !own ->
                     Message(m.role, if (m.content.isEmpty()) "" else LEFT_OUT, ToolJson.calls(ToolJson.calls(m).map { it.copy(arguments = "{}") }))
                 else -> m
             }

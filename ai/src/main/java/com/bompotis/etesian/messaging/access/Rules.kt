@@ -3,7 +3,7 @@ package com.bompotis.etesian.messaging.access
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** What the user decided for one capability of one app or model. In order: a later one is stricter. */
+/** What the user decided for one capability of one app or agent. In order: a later one is stricter. */
 enum class Rule(val id: String) {
     ALLOW("allow"), ASK("ask"), DENY("deny");
 
@@ -16,7 +16,7 @@ enum class Rule(val id: String) {
     }
 }
 
-/** What an app ([apps]) or an AI model ([models]) can be allowed to do with Messaging. [id] is what is kept on disk. */
+/** What an app ([apps]) or an agent ([models]) can be allowed to do with Messaging. [id] is what is kept on disk. */
 enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
     /** Search the texts (SMS and MMS). */
     TEXTS("texts", true, true),
@@ -111,16 +111,16 @@ data class AppSubject(val pkg: String, val cert: String, override val stamp: Str
 }
 
 /**
- * An AI model: [model] of the backend [backend]. A rule for the whole backend ([serviceKey]) holds for each of its
- * models that has none of its own. [address] is where it is: a rule given for one address says nothing about another.
- * An empty [model] is the backend as a whole.
+ * An agent, by its [id]. [stamp] is where its model runs ([Place.stamp]): what was allowed for one place says nothing
+ * about another, so an agent that is given a model somewhere else has to ask again. [was]: how results were marked
+ * that this same model at this same place was given before there were agents.
  */
-data class ModelSubject(val backend: String, val model: String, val address: String, val onPhone: Boolean) : Subject {
-    val serviceKey get() = SERVICE + backend
-    override val key get() = if (model.isEmpty()) serviceKey else "$MODEL$backend/$model"
-    override val stamp get() = address
-    /** Where what is found is sent: this model at this address. Kept with each result, so no other model gets it. */
-    val destination get() = "$key@$address"
+data class AgentSubject(val id: String, override val stamp: String, val onPhone: Boolean, val was: String = "") : Subject {
+    override val key get() = PREFIX + id
+    /** Where what is found is sent: this agent at this place. Kept with each result, so no other gets it. */
+    val destination get() = "$key@$stamp"
+    /** Whether what is marked with [by] went to this agent, here. */
+    fun has(by: String) = by == destination || (was.isNotEmpty() && by == was)
 
     override fun default(c: Capability) = when {
         c == Capability.ENCRYPTED || c == Capability.NEWS -> Rule.DENY
@@ -133,8 +133,7 @@ data class ModelSubject(val backend: String, val model: String, val address: Str
     override fun people(c: Capability) = if (c == Capability.NEWS) People.NOBODY else People.EVERYONE
 
     companion object {
-        const val SERVICE = "service:"
-        const val MODEL = "model:"
+        const val PREFIX = "agent:"
     }
 }
 

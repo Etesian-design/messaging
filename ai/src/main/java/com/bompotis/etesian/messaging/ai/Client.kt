@@ -10,7 +10,7 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
 /** A failure worth showing as it is: what went wrong in words, never a stack trace. */
-class AiException(message: String, val code: Int = 0, val detail: String = "") : IOException(message)
+open class AiException(message: String, val code: Int = 0, val detail: String = "") : IOException(message)
 
 /** One answer: its text, and the tools it called (then it waits for their results). */
 data class Reply(val text: String, val calls: List<ToolCall> = emptyList())
@@ -102,12 +102,18 @@ object Client {
             var last: AiException? = null
             for (r in Requests.models(b)) {
                 try {
-                    var body = ""
-                    open(b, r, call) { input -> body = input.reader(Charsets.UTF_8).use { it.readText() } }
+                    val body = get(b, r, call)
                     return runCatching { Requests.parseModels(body) }.getOrElse { throw AiException("The server's model list was not understood") }
                 } catch (e: AiException) { last = e }
             }
             throw last ?: AiException("No models")
+        }
+
+        /** The body of a plain answer to [r]. */
+        fun get(b: Backend, r: Request, call: Call): String {
+            var body = ""
+            open(b, r, call) { input -> body = input.reader(Charsets.UTF_8).use { it.readText() } }
+            return body
         }
 
         /** Sends [r] and gives the answer's body to [read] when it answered 2xx; any failure as an [AiException]. */

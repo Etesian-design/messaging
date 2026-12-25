@@ -182,10 +182,6 @@ object Access {
         return (there + listOfNotNull(app(ctx, GLANCE)?.takeIf { it.glance })).distinctBy { it.key }.sortedBy { words(ctx).app(it).lowercase() }
     }
 
-    fun forgetBackend(id: String) {
-        if (app != null) gate.forget { key, _ -> key == ModelSubject.SERVICE + id || key.startsWith(ModelSubject.MODEL + id + "/") }
-    }
-
     // ---- other developers' apps ----
 
     /**

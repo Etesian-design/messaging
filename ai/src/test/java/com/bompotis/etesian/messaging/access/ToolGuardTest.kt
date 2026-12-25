@@ -15,8 +15,8 @@ import org.junit.Test
 /** What stands between a model and the tools, and what an app may read back of a chat. */
 class ToolGuardTest {
     private val gate = Gate(object : Keep { var t: String? = null; override fun load() = t; override fun save(text: String) { t = text } }, { 5L })
-    private val cloud = ModelSubject("o", "gpt", "https://api.openai.com", false)
-    private val local = ModelSubject("l", "gemma", "phone", true)
+    private val cloud = AgentSubject("o", "https://api.openai.com", false)
+    private val local = AgentSubject("l", "phone", true)
     private val app = AppSubject("org.mine", "aa", "1")
     private var kinds = setOf(Capability.TEXTS)
     private val asked = ArrayList<ToolQuestion>()
@@ -27,7 +27,7 @@ class ToolGuardTest {
     private val of = HashMap<String, Set<People.Kind>>()
     private val within = { id: String, p: List<People> -> p.all { it.kind == People.Kind.EVERYONE || it.kind in of[id].orEmpty() } }
 
-    private fun guard(m: ModelSubject = cloud, by: AppSubject? = null, answer: (ToolQuestion) -> Reply = { reply }) =
+    private fun guard(m: AgentSubject = cloud, by: AppSubject? = null, answer: (ToolQuestion) -> Reply = { reply }) =
         ToolGuard(gate, m, by, { kinds }, { q -> asked += q; answer(q) }, within, { c, y -> uses += c to y })
     private fun spec(name: String, c: Capability?, confirm: Boolean = false, free: Boolean = false) =
         ToolSpec(name, "", ToolSpec.schema(emptyMap()), c, confirm, free)
@@ -48,7 +48,7 @@ class ToolGuardTest {
     @Test fun alwaysHoldsFromThenOnForThisModelOnly() {
         reply = Reply.ALWAYS; val g = guard()
         g.go(search); g.go(search); assertEquals(1, asked.size)
-        assertEquals(Rule.ALLOW, gate.rule(cloud, Capability.TEXTS)); assertEquals(Rule.ASK, gate.rule(cloud.copy(model = "x"), Capability.TEXTS))
+        assertEquals(Rule.ALLOW, gate.rule(cloud, Capability.TEXTS)); assertEquals(Rule.ASK, gate.rule(cloud.copy(id = "x"), Capability.TEXTS))
     }
 
     @Test fun onThePhoneNothingIsAsked() {
@@ -113,8 +113,8 @@ class ToolGuardTest {
         asked.clear(); guard().go(phone, """{"kinds":"contacts"}"""); assertTrue(asked.isEmpty())
     }
 
-    private fun found(c: Capability, by: ModelSubject) = ToolJson.result(ToolCall("1", PhoneTools.SEARCH_MESSAGES, "{}"), ToolResult("the PIN is 1234", reads = setOf(c)), by = by.destination)
-    private fun said(text: String, by: ModelSubject) = Message(Message.ASSISTANT, text, ToolJson.by("", by.destination))
+    private fun found(c: Capability, by: AgentSubject) = ToolJson.result(ToolCall("1", PhoneTools.SEARCH_MESSAGES, "{}"), ToolResult("the PIN is 1234", reads = setOf(c)), by = by.destination)
+    private fun said(text: String, by: AgentSubject) = Message(Message.ASSISTANT, text, ToolJson.by("", by.destination))
 
     @Test fun whatOneModelFoundIsNotSentToAnother() {
         val chat = listOf(Message(Message.USER, "pin?"), said("I look", local), found(Capability.TEXTS, local), said("It is 1234", local), Message(Message.USER, "thanks"))
@@ -125,7 +125,7 @@ class ToolGuardTest {
         val same = guard(local); assertEquals(chat, same.outgoing(chat)); assertFalse(same.withheld)
         // another address of the same backend is another place
         val there = listOf(found(Capability.TEXTS, cloud), said("It is 1234", cloud)); assertEquals(there, guard().outgoing(there))
-        assertFalse(guard(cloud.copy(address = "http://x")).outgoing(there).any { "1234" in it.content })
+        assertFalse(guard(cloud.copy(stamp = "http://x")).outgoing(there).any { "1234" in it.content })
         // allowed for good: it may have what was found before
         gate.set(cloud, mapOf(Capability.TEXTS to Rule.ALLOW)); assertEquals(chat, guard().outgoing(chat))
         gate.set(local, mapOf(Capability.TEXTS to Rule.DENY)); assertFalse(guard(local).outgoing(chat)[2].content.contains("1234"))
@@ -150,7 +150,7 @@ class ToolGuardTest {
 
     // ---- whose messages ----
 
-    private fun of(conversation: String, by: ModelSubject = local) = ToolJson.result(ToolCall("1", PhoneTools.SEARCH_MESSAGES, "{}"),
+    private fun of(conversation: String, by: AgentSubject = local) = ToolJson.result(ToolCall("1", PhoneTools.SEARCH_MESSAGES, "{}"),
         ToolResult("the PIN is 1234", reads = setOf(Capability.TEXTS), from = mapOf(Capability.TEXTS to setOf(conversation))), by = by.destination)
 
     @Test fun aSearchIsOfThePeopleBothMayRead() {

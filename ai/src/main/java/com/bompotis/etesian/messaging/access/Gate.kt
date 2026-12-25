@@ -80,42 +80,34 @@ class Gate(
             when {
                 !c.apps -> Rule.DENY
                 who.foreign && !r.others -> Rule.DENY
-                else -> own(r, who, who.key, c) ?: who.default(c)
+                else -> own(r, who, c) ?: who.default(c)
             }
         } ?: Rule.DENY
-        is ModelSubject -> if (!c.models) Rule.DENY else rules()?.let { r ->
-            (if (who.model.isEmpty()) null else own(r, who, who.key, c)) ?: own(r, who, who.serviceKey, c) ?: who.default(c)
-        } ?: Rule.DENY
+        is AgentSubject -> if (!c.models) Rule.DENY else rules()?.let { own(it, who, c) ?: who.default(c) } ?: Rule.DENY
     }
 
-    /** The rule kept under [key]. One given to another installation or address (its stamp) counts only when it [stays]. */
-    private fun own(r: Rules, who: Subject, key: String, c: Capability): Rule? {
-        val e = r.who[key] ?: return null
+    /** The rule kept for [who]. One given to another installation or place (its stamp) counts only when it [stays]. */
+    private fun own(r: Rules, who: Subject, c: Capability): Rule? {
+        val e = r.who[who.key] ?: return null
         return e.rules[c]?.takeIf { e.stamp == who.stamp || stays(who, it) }
     }
 
     /** What was refused stays refused; another developer's app is forgotten whole: it has nothing until it asks again. */
     private fun stays(who: Subject, r: Rule) = r == Rule.DENY && (who as? AppSubject)?.foreign != true
 
-    /** The rule the user gave [who] itself for [c]; null while the default, or the whole backend's rule, holds. */
-    @Synchronized fun given(who: Subject, c: Capability): Rule? = rules()?.let { own(it, who, who.key, c) }
+    /** The rule the user gave [who] itself for [c]; null while the default holds. */
+    @Synchronized fun given(who: Subject, c: Capability): Rule? = rules()?.let { own(it, who, c) }
 
-    /** Whose messages [who] gets of the kind [c]: as the rule itself, a model's own, its backend's, or the default. */
-    @Synchronized fun people(who: Subject, c: Capability): People = when (who) {
-        Self -> People.EVERYONE
-        is AppSubject -> peopleGiven(who, who.key, c) ?: who.people(c)
-        is ModelSubject -> (if (who.model.isEmpty()) null else peopleGiven(who, who.key, c)) ?: peopleGiven(who, who.serviceKey, c) ?: who.people(c)
-    }
+    /** Whose messages [who] gets of the kind [c]. */
+    @Synchronized fun people(who: Subject, c: Capability): People = if (who === Self) People.EVERYONE else peopleGiven(who, c) ?: who.people(c)
 
-    /** What the user chose for [who] itself; null while the default, or the whole backend's, holds. */
-    @Synchronized fun peopleGiven(who: Subject, c: Capability): People? = peopleGiven(who, who.key, c)
-
-    private fun peopleGiven(who: Subject, key: String, c: Capability): People? {
-        val e = (rules() ?: return People.NOBODY).who[key] ?: return null
+    /** What the user chose for [who]; null while the default holds. */
+    @Synchronized fun peopleGiven(who: Subject, c: Capability): People? {
+        val e = (rules() ?: return People.NOBODY).who[who.key] ?: return null
         return e.people[c]?.takeIf { e.stamp == who.stamp || stays(who, it) }
     }
 
-    /** A limit stays for another installation or address, as a refusal does. */
+    /** A limit stays for another installation or place, as a refusal does. */
     private fun stays(who: Subject, p: People) = p.kind != People.Kind.EVERYONE && (who as? AppSubject)?.foreign != true
 
     /** Sets whose messages [who] gets of the kinds in [changes]; null takes the choice away. False when it could not be written. */
@@ -135,52 +127,60 @@ class Gate(
         return write(r.copy(who = r.who + (who.key to Entry(who.stamp, pkg, name.ifEmpty { e?.name.orEmpty() }, left,
             (who as? AppSubject)?.foreign == true, whose,
             // an app that was installed anew says again where it is told
-            e?.task?.takeIf { who is ModelSubject || e.stamp == who.stamp }.orEmpty(),
-            // what was given to it at another address, and to answer people it no longer hears of, is gone
+            e?.task?.takeIf { who is AgentSubject || e.stamp == who.stamp }.orEmpty(),
+            // what was given to it at another place, and to answer people it no longer hears of, is gone
             e?.aids?.takeIf { e.stamp == who.stamp }?.let { a -> a.copy(alone = if (left[Capability.NEWS] != Rule.ALLOW) emptyList()
                 else a.alone.filter { it in whose[Capability.NEWS]?.chosen.orEmpty() }) } ?: Aids.NONE))))
     }
 
-    /** "Remove all access": a no to everything [who] could be allowed; a backend's models lose rules of their own. */
+    /** "Remove all access": a no to everything [who] could be allowed. */
     @Synchronized fun denyAll(who: Subject, name: String = ""): Boolean {
         val r = rules() ?: return false
-        if (who is ModelSubject && who.model.isEmpty()) rules = r.copy(who = r.who.filterKeys { !it.startsWith(ModelSubject.MODEL + who.backend + "/") })
-        rules = rules!!.let { x -> x.copy(who = x.who.mapValues { (k, e) -> if (k == who.key) e.copy(aids = Aids.NONE) else e }) }
-        return set(who, Capability.entries.filter { if (who is ModelSubject) it.models else it.apps }.associateWith { Rule.DENY }, name)
+        rules = r.copy(who = r.who.mapValues { (k, e) -> if (k == who.key) e.copy(aids = Aids.NONE) else e })
+        return set(who, Capability.entries.filter { if (who is AgentSubject) it.models else it.apps }.associateWith { Rule.DENY }, name)
     }
 
     // ---- new messages ----
 
-    /** What the model does with new messages, in the user's words; an app's component that is told of them. */
+    /** What the agent does with new messages, in the user's words; an app's component that is told of them. */
     @Synchronized fun task(who: Subject): String = rules()?.who?.get(who.key)?.task.orEmpty()
     @Synchronized fun setTask(who: Subject, task: String, name: String = ""): Boolean {
         val r = rules() ?: return false
         // an app has a place among the rules once it was decided about
-        val e = r.who[who.key] ?: if (who is ModelSubject) Entry(who.stamp, name = name) else return false
+        val e = r.who[who.key] ?: if (who is AgentSubject) Entry(who.stamp, name = name) else return false
         return write(r.copy(who = r.who + (who.key to e.copy(task = task))))
     }
 
-    /** What [who] may use when a message arrives; nothing for a model at another address than the one it was given to. */
-    @Synchronized fun aids(who: ModelSubject): Aids = rules()?.who?.get(who.key)?.takeIf { it.stamp == who.stamp }?.aids ?: Aids.NONE
+    /** What [who] may use when a message arrives; nothing for an agent at another place than the one it was given for. */
+    @Synchronized fun aids(who: AgentSubject): Aids = rules()?.who?.get(who.key)?.takeIf { it.stamp == who.stamp }?.aids ?: Aids.NONE
 
     /** False when it could not be written, or while [who] does not act on new messages. */
-    @Synchronized fun setAids(who: ModelSubject, change: (Aids) -> Aids): Boolean {
+    @Synchronized fun setAids(who: AgentSubject, change: (Aids) -> Aids): Boolean {
         val r = rules() ?: return false
         val e = r.who[who.key]?.takeIf { rule(who, Capability.NEWS) == Rule.ALLOW && it.stamp == who.stamp } ?: return false
         return write(r.copy(who = r.who + (who.key to e.copy(aids = change(e.aids)))))
     }
 
-    /** Lets [who] act on new messages, and no other model any longer: two would answer the same person. */
-    @Synchronized fun setNews(who: ModelSubject, on: Boolean, name: String = ""): Boolean {
+    /** Lets [who] act on new messages, and no other agent any longer: two would answer the same person. */
+    @Synchronized fun setNews(who: AgentSubject, on: Boolean, name: String = ""): Boolean {
         val r = rules() ?: return false
-        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k.startsWith(ModelSubject.MODEL)) e.copy(rules = e.rules - Capability.NEWS, aids = e.aids.copy(alone = emptyList())) else e })
+        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k.startsWith(AgentSubject.PREFIX)) e.copy(rules = e.rules - Capability.NEWS, aids = e.aids.copy(alone = emptyList())) else e })
         return set(who, mapOf(Capability.NEWS to if (on) Rule.ALLOW else null), name)
     }
 
-    /** The one model that acts on new messages, as its subject's key; null when none does. */
-    @Synchronized fun news(): String? = rules()?.who?.entries?.firstOrNull { it.key.startsWith(ModelSubject.MODEL) && it.value.rules[Capability.NEWS] == Rule.ALLOW }?.key
+    /** The one agent that acts on new messages, as its subject's key; null when none does. */
+    @Synchronized fun news(): String? = rules()?.who?.entries?.firstOrNull { it.key.startsWith(AgentSubject.PREFIX) && it.value.rules[Capability.NEWS] == Rule.ALLOW }?.key
 
-    /** Forgets what is kept about those [gone] names (an app that was removed, a backend that was deleted). */
+    /** Changes who has what as a whole ([com.bompotis.etesian.messaging.ai.Moving]). False, and nothing changed, when it could not be written. */
+    @Synchronized fun move(change: (Map<String, Entry>) -> Map<String, Entry>): Boolean {
+        val r = rules() ?: return false
+        val n = r.copy(who = change(r.who))
+        if (n != r && runCatching { keep.save(n.toJson()) }.isFailure) return false
+        rules = n
+        return true
+    }
+
+    /** Forgets what is kept about those [gone] names (an app that was removed, an agent that was deleted). */
     @Synchronized fun forget(gone: (String, Entry) -> Boolean) {
         val r = rules() ?: return
         val left = r.who.filterNot { gone(it.key, it.value) }

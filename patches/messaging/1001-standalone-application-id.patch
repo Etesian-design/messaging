@@ -1,5 +1,5 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index 88131be..f71e0a5 100644
+index 963cce0..106a16b 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -19,10 +19,6 @@
@@ -13,7 +13,7 @@ index 88131be..f71e0a5 100644
      <!-- Application holds CPU wakelock while working in background -->
      <uses-permission android:name="android.permission.WAKE_LOCK" />
      <!-- Application needs SMS/MMS permissions -->
-@@ -324,20 +320,20 @@
+@@ -341,20 +337,20 @@
  
          <provider
              android:name=".datamodel.MessagingContentProvider"
@@ -37,7 +37,7 @@ index 88131be..f71e0a5 100644
              android:exported="false"
              android:grantUriPermissions="true" />
  
-@@ -358,7 +354,7 @@
+@@ -366,7 +362,7 @@
               permission. The authority is the app's id and ".agents". -->
          <provider
              android:name="com.bompotis.etesian.messaging.ai.AgentsProvider"
@@ -45,8 +45,8 @@ index 88131be..f71e0a5 100644
 +            android:authorities="${applicationId}.agents"
              android:exported="true"
              android:permission="com.bompotis.etesian.permission.AGENTS" />
-         <!-- Etesian: the assistant's settings pages (backends, keys, MCP servers), from Settings. -->
-@@ -381,7 +377,7 @@
+         <!-- Etesian: the agents' pages, and those of the AI services and MCP servers, from Settings and a conversation. -->
+@@ -389,7 +385,7 @@
               authority is the app's id and ".search". -->
          <provider
              android:name=".etesian.search.SearchProvider"
@@ -55,7 +55,7 @@ index 88131be..f71e0a5 100644
              android:exported="true"
              android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES" />
          <!-- Etesian: opens a conversation the search API found, at the message. -->
-@@ -473,7 +469,7 @@
+@@ -490,7 +486,7 @@
          </activity-alias>
          <provider
              android:name=".etesian.search.OtherAppsSearchProvider"
@@ -64,7 +64,7 @@ index 88131be..f71e0a5 100644
              android:enabled="false"
              android:exported="true">
              <intent-filter>
-@@ -482,7 +478,7 @@
+@@ -499,7 +495,7 @@
          </provider>
          <provider
              android:name="com.bompotis.etesian.messaging.ai.OtherAppsAgentsProvider"
@@ -87,7 +87,7 @@ index c55362f..4e02a1f 100644
  
      public static boolean isMediaScratchSpaceUri(final Uri uri) {
 diff --git a/src/com/android/messaging/datamodel/MessagingContentProvider.java b/src/com/android/messaging/datamodel/MessagingContentProvider.java
-index 7ca66c1..ff509e1 100644
+index 06351cb..167f681 100644
 --- a/src/com/android/messaging/datamodel/MessagingContentProvider.java
 +++ b/src/com/android/messaging/datamodel/MessagingContentProvider.java
 @@ -53,7 +53,7 @@ public class MessagingContentProvider extends ContentProvider {

@@ -1,7 +1,9 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.AgentSubject
 import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Scope
+import com.bompotis.etesian.messaging.access.ToolGuard
 import com.bompotis.etesian.messaging.access.Whom
 import org.json.JSONArray
 import org.json.JSONObject
@@ -75,7 +77,9 @@ class Toolboxes(private val all: List<Toolbox>) : Toolbox {
  * - a tool message (role "tool"): `{"tool_call_id", "name", "arguments", "is_error", "line", "reads", "from", "own"}`, its
  *   content the result; "reads" is what it was read from ([Capability] ids), "from" the conversations by kind, when known,
  *   "own" is there when it is [ToolResult.own].
- * Both also hold "by", the model that wrote it or was given it ([ModelSubject.destination]).
+ * - the summary of older messages ([Memory]): `{"summary": true, "held", "reads", "from", "outside"}`: "reads" is what the
+ *   one who wrote it was given, "held" all that there was in those messages.
+ * All also hold "by", the agent that wrote it or was given it ([AgentSubject.destination]).
  */
 object ToolJson {
     fun calls(calls: List<ToolCall>): String = if (calls.isEmpty()) "" else JSONObject().put("tool_calls", JSONArray().apply {
@@ -102,8 +106,32 @@ object ToolJson {
     /** The model that wrote the message or was given the result; empty for one from before this was kept. */
     fun by(m: Message): String = if (m.extra.isBlank()) "" else runCatching { JSONObject(m.extra).optString("by") }.getOrDefault("")
 
-    /** What a tool message's result was read from. One from before this was kept is told by its tool's name. */
+    private fun caps(o: JSONObject, name: String): Set<Capability>? = o.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { Capability.of(a.optString(it)) }.toSet() }
+
+    /**
+     * The marks of a summary written by [by] from [given], which is what the rules let it have of [all]. What each kind
+     * was read from is known only when it is for every message of it.
+     */
+    fun summary(all: List<Message>, given: List<Message>, by: String): String {
+        val reads = given.flatMap { m -> if (isSummary(m)) inside(m) else if (m.content == ToolGuard.LEFT_OUT) emptySet() else reads(m) }.toSet()
+        val held = all.flatMap { reads(it) }.toSet()
+        val from = JSONObject()
+        for (c in held) {
+            val l = all.filter { c in reads(it) }.map { from(it, c) }
+            if (l.none { it == null }) from.put(c.id, JSONArray(l.flatMap { it!! }.distinct()))
+        }
+        return JSONObject().put("summary", true).put("reads", JSONArray(reads.map { it.id })).put("held", JSONArray(held.map { it.id }))
+            .put("from", from).put("outside", all.any { outside(it) }).put("by", by).toString()
+    }
+
+    fun isSummary(m: Message): Boolean = m.role == Message.USER && m.extra.isNotEmpty() &&
+        runCatching { JSONObject(m.extra).optBoolean("summary") }.getOrDefault(false)
+    /** What the one who wrote a summary had been given, itself: less than what there was in the messages ([reads]). */
+    fun inside(m: Message): Set<Capability> = runCatching { caps(JSONObject(m.extra), "reads") }.getOrNull() ?: Capability.MESSAGES
+
+    /** What a tool message's result, or the messages of a summary, were read from. One from before this was kept is told by its tool's name. */
     fun reads(m: Message): Set<Capability> {
+        if (isSummary(m)) return runCatching { caps(JSONObject(m.extra), "held") }.getOrNull() ?: Capability.MESSAGES
         if (m.role != Message.TOOL) return emptySet()
         val o = runCatching { JSONObject(m.extra) }.getOrNull() ?: return Capability.MESSAGES
         o.optJSONArray("reads")?.let { a -> return (0 until a.length()).mapNotNull { Capability.of(a.optString(it)) }.toSet() }
@@ -116,7 +144,7 @@ object ToolJson {
     }
 
     /** Whether a tool message holds what somebody else wrote, other than the user's messages ([reads]); in doubt it does. */
-    fun outside(m: Message): Boolean = m.role == Message.TOOL &&
+    fun outside(m: Message): Boolean = if (isSummary(m)) runCatching { JSONObject(m.extra).getBoolean("outside") }.getOrDefault(true) else m.role == Message.TOOL &&
         !runCatching { JSONObject(m.extra).optBoolean("own") }.getOrDefault(false) && reads(m).let { r -> r.isEmpty() || r.any { it !in Capability.MESSAGES } }
 
     /** The conversations of the kind [c] a tool message's result was read from; null when that is not known. */

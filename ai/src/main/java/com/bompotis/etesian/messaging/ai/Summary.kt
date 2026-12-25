@@ -18,9 +18,9 @@ object Summary {
     /** [who]: empty for the user's own. */
     data class Said(val who: String, val text: String)
 
-    /** Whether [model] may read these: the user's rule for messages of these [kinds], and for the people of the conversation. */
-    fun rule(gate: Gate, b: Backend, model: String, kinds: Set<Capability>, within: (List<People>) -> Boolean): Rule {
-        val who = b.subject(model)
+    /** Whether the agent [b] is of ([Agent.on]) may read these: the user's rule for messages of these [kinds], and for the people of the conversation. */
+    fun rule(gate: Gate, b: Backend, kinds: Set<Capability>, within: (List<People>) -> Boolean): Rule {
+        val who = b.subject()
         return if (kinds.isEmpty() || !within(kinds.map { gate.people(who, it) })) Rule.DENY else kinds.map { gate.rule(who, it) }.reduce { a, r -> a and r }
     }
 
@@ -33,5 +33,5 @@ object Summary {
     }
 
     /** Throws [AiException] as [Client.turn] does. Never on the main thread. */
-    fun ask(b: Backend, model: String, l: List<Said>, call: Call): String = Sending.text(Client.turn(b, messages(l), model, call).text).take(Sending.MAX_TEXT)
+    fun ask(b: Backend, l: List<Said>, call: Call): String = Sending.text(Client.turn(b, messages(l), b.model, call).text).take(Sending.MAX_TEXT)
 }

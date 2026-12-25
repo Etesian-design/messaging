@@ -32,6 +32,7 @@ class ChatListTest {
         assertEquals(setOf(0, 1, 2, 3, 4, 5, 11, 14), c.indices.filter { c[it] != null }.toSet())
         assertEquals(1, ChatList.columns(ChatRow("x", "", "", "", 0, unread = false, outgoing = true, ChatKind.CHAT), 32, null, 1)[5])
         assertNull(ChatList.columns(row, 32, null, 1)[2])
+        assertEquals(1, ChatList.columns(ChatRow("x", "", "", "", 0, unread = false, outgoing = false, ChatKind.CHAT, archived = true), 32, null, 1)[ChatList.ARCHIVED])
         // what stands written there is the columns Messaging has for a text's draft
         assertEquals(listOf<Any?>(1, "On my way"), ChatList.columns(row, 32, null, 1, "On my way").let { listOf(it[15], it[18]) })
     }
