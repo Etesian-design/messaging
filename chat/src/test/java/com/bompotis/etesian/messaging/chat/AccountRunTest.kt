@@ -16,7 +16,7 @@ class AccountRunTest {
     private val elsewhere = ArrayList<String>()
     private val run = AccountRun(db.accounts().single(), db, server, loop, object : AccountRun.Host {
         override fun changed() {}
-        override fun news(account: Account, peer: String) { news += peer }
+        override fun news(account: Account, peer: String, message: Long) { news += peer; assertEquals(message, db.messages(me, peer, 1).single().id) }
         override fun readElsewhere(account: Account, peer: String) { elsewhere += peer }
     }, Backoff { 0.5 })
 

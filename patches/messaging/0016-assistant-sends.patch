@@ -577,7 +577,7 @@ index 1f3db47..a33e66a 100644
      private fun flush() {
          val c = cc ?: return
 diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
-index c790c04..c928ef6 100644
+index c790c04..dc39483 100644
 --- a/src/com/android/messaging/etesian/OwnChats.kt
 +++ b/src/com/android/messaging/etesian/OwnChats.kt
 @@ -19,6 +19,9 @@ import androidx.appcompat.app.AlertDialog
@@ -612,7 +612,7 @@ index c790c04..c928ef6 100644
  
      // ---- what the library asks of Messaging ----
  
-+    override fun arrived(account: Long, peer: String) = News.own(account, peer)
++    override fun arrived(account: Long, message: Long) = News.own(account, message)
      override fun conversation(ctx: Context, account: Long, peer: String): Intent = ChatActivity.own(ctx, account, peer)
      override fun accounts(ctx: Context): Intent = Intent(ctx, ChatAccountsActivity::class.java)
      override fun channel(ctx: Context): String {
@@ -1068,10 +1068,10 @@ index 0000000..b358ea2
 +}
 diff --git a/src/com/android/messaging/etesian/send/News.kt b/src/com/android/messaging/etesian/send/News.kt
 new file mode 100644
-index 0000000..a8ccc03
+index 0000000..6842bdb
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/send/News.kt
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,219 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1134,8 +1134,6 @@ index 0000000..a8ccc03
 +    private val waiting = LinkedHashMap<String, ArrayList<Waiting>>()
 +    /** The job was asked for and has not ended. */
 +    private var working = false
-+    /** Of a chat of the phone's own accounts, the newest message that was taken. */
-+    private val taken = HashMap<String, Long>()
 +    @Volatile private var app: Context? = null
 +
 +    fun start(ctx: Context) { app = ctx.applicationContext ?: ctx }
@@ -1157,19 +1155,14 @@ index 0000000..a8ccc03
 +    }
 +
 +    /** In a chat of the phone's own accounts; on [Chat.io]. */
-+    fun own(account: Long, peer: String) {
++    fun own(account: Long, message: Long) {
 +        if (!wanted()) return
 +        val db = Chat.engine().db
-+        if (db.accounts().any { it.address == peer }) return
-+        val c = db.conv(account, peer) ?: return
-+        val id = OwnChats.id(account, peer)
-+        val unread = db.unread(account, peer, MOST).ifEmpty { return }
-+        val new = taken[id]?.let { t -> unread.filter { it.id > t } } ?: unread.filter { it.time > unread.last().time - 60_000 }
-+        taken[id] = unread.last().id
-+        arrived(id, new.filter { it.text.isNotBlank() }.map {
-+            Waiting(c.title, OwnChats.SERVICE, if (c.encrypted || it.encrypted) Capability.ENCRYPTED else Capability.CHATS, it.text, SystemClock.elapsedRealtime(),
-+                it.id.toString(), peer, it.time)
-+        })
++        val m = db.message(message)?.takeIf { it.text.isNotBlank() } ?: return
++        if (db.accounts().any { it.address == m.peer }) return
++        val c = db.conv(account, m.peer) ?: return
++        arrived(OwnChats.id(account, m.peer), listOf(Waiting(c.title, OwnChats.SERVICE, if (c.encrypted || m.encrypted) Capability.ENCRYPTED else Capability.CHATS,
++            m.text, SystemClock.elapsedRealtime(), m.id.toString(), m.peer, m.time)))
 +    }
 +
 +    /** In a chat through Cloud Companion: the messages after [since]. */

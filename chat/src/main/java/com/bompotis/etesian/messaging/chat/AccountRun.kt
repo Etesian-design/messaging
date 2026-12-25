@@ -21,7 +21,7 @@ class AccountRun(
         /** Something the screens show is another now. */
         fun changed()
         /** A message to tell the user about. */
-        fun news(account: Account, peer: String)
+        fun news(account: Account, peer: String, message: Long)
         /** The user has read the conversation on another device. */
         fun readElsewhere(account: Account, peer: String)
     }
@@ -183,17 +183,18 @@ class AccountRun(
 
     private fun message(i: Incoming, old: Boolean) {
         val body = try { i.open() } catch (e: Throwable) { Body.None(Why.UNREADABLE) }
+        var id = 0L
         when (body) {
             is Body.Text -> {
-                db.add(account.id, i, body.text, body.encrypted, Why.NONE)
+                id = db.add(account.id, i, body.text, body.encrypted, Why.NONE)
                 // a receipt says "read by this person's phone": only for what could be read, and not to strangers
                 if (!i.out && !old && i.asksReceipt && db.known(account.id, i.peer)) runCatching { driver.confirm(i) }
             }
-            is Body.None -> db.add(account.id, i, "", true, body.why)
+            is Body.None -> id = db.add(account.id, i, "", true, body.why)
             Body.TooOld -> { if (!db.hasNote(account.id, i.peer, Note.BEFORE_THIS_PHONE)) db.note(account.id, i.peer, Note.BEFORE_THIS_PHONE, "", i.time); return }
             Body.Upkeep -> return
         }
-        if (old) { if (!i.out) db.seen(account.id, i.peer) } else if (i.out) host.readElsewhere(account, i.peer) else host.news(account, i.peer)
+        if (old) { if (!i.out) db.seen(account.id, i.peer) } else if (i.out) host.readElsewhere(account, i.peer) else host.news(account, i.peer, id)
     }
 
     private fun rest() {

@@ -85,7 +85,7 @@ class ProsodyTest {
         val driver = XmppDriver(db.accounts().single().copy(port = wire.port), keys, ca)
         val run = AccountRun(db.accounts().single(), db, driver, ThreadLoop("$user-$n", { System.nanoTime() / 1_000_000 }), this, Backoff { 0.0 }).also { phones += it }
         override fun changed() {}
-        override fun news(account: Account, peer: String) { news += peer }
+        override fun news(account: Account, peer: String, message: Long) { news += peer }
         override fun readElsewhere(account: Account, peer: String) {}
 
         /** What other tests left in the archive is not looked at. */
