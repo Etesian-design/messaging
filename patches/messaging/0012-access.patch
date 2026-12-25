@@ -456,10 +456,10 @@ index 0000000..2bc15e8
 +</LinearLayout>
 diff --git a/res/layout/etesian_access_request.xml b/res/layout/etesian_access_request.xml
 new file mode 100644
-index 0000000..0840d03
+index 0000000..6830795
 --- /dev/null
 +++ b/res/layout/etesian_access_request.xml
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,140 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!--
 +    SPDX-FileCopyrightText: 2026 Etesian
@@ -562,6 +562,15 @@ index 0000000..0840d03
 +            android:layout_width="match_parent"
 +            android:layout_height="wrap_content"
 +            android:orientation="vertical" />
++
++        <TextView
++            android:id="@+id/access_groups"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="16dp"
++            android:textColor="@color/etesian_access_text_secondary"
++            android:textSize="14sp"
++            android:text="@string/access_groups" />
 +        </LinearLayout>
 +    </ScrollView>
 +
@@ -683,10 +692,10 @@ index 6a7c911..64f51d1 100644
      <string name="etesian_ai_account">Answered by <xliff:g id="backend">%1$s</xliff:g></string>
      <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
 diff --git a/res/values/styles.xml b/res/values/styles.xml
-index 4d5f05a..d329e27 100644
+index 4d5f05a..e2d86e3 100644
 --- a/res/values/styles.xml
 +++ b/res/values/styles.xml
-@@ -74,6 +74,18 @@
+@@ -74,6 +74,19 @@
          <item name="android:elegantTextHeight">true</item>
      </style>
  
@@ -699,7 +708,8 @@ index 4d5f05a..d329e27 100644
 +        <item name="android:windowBackground">@drawable/etesian_access_card</item>
 +        <item name="android:windowMinWidthMajor">0dp</item>
 +        <item name="android:windowMinWidthMinor">0dp</item>
-+        <item name="colorAccent">@color/lineage_accent</item>
++        <item name="colorAccent">@color/n9_blue</item>
++        <item name="alertDialogTheme">@style/AlertDialogTheme</item>
 +    </style>
 +
      <style name="BugleTheme.ConversationListActivity" parent="BugleTheme">
@@ -871,10 +881,10 @@ index 5180c87..dc0ac84 100644
          if (!shown(ctx)) return emptyList()
 diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
 new file mode 100644
-index 0000000..1babd2e
+index 0000000..bf18177
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,67 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -914,16 +924,19 @@ index 0000000..1babd2e
 +
 +    private fun go() {
 +        val who = Access.starter(this)
-+        val action = if (who is AppSubject && who.foreign) Doors.fromOthers(intent.action) else intent.action
++        val foreign = who is AppSubject && who.foreign
++        fun id(name: String) = intent.getLongExtra(name, 0).let { if (foreign) Access.ids.back(it) else it }
++        val action = if (foreign) Doors.fromOthers(intent.action) else intent.action
 +        val prompt = intent.getStringExtra(Agents.EXTRA_PROMPT)?.takeIf { it.isNotBlank() && intent.getLongExtra(Agents.EXTRA_CHAT, 0) == 0L }
 +        val need = Doors.open(action, prompt != null) ?: return
 +        val on = when (action) {
 +            Doors.OPEN_CONVERSATION -> Intent(this, SearchOpenActivity::class.java).also {
-+                copy(it, "conversation_id", "message_id"); it.putExtra(SearchOpenActivity.ORIGIN, (who as? AppSubject)?.toJson())
++                listOf("conversation_id", "message_id").forEach { n -> intent.getStringExtra(n)?.let { v -> it.putExtra(n, if (foreign) Access.ids.back(v) else v) } }
++                it.putExtra(SearchOpenActivity.ORIGIN, (who as? AppSubject)?.toJson())
 +            }
 +            Agents.ACTION_CHAT -> Intent(this, AiChatActivity::class.java).also { i ->
-+                i.putExtra(Agents.EXTRA_CHAT, intent.getLongExtra(Agents.EXTRA_CHAT, 0)).putExtra(Agents.EXTRA_MESSAGE, intent.getLongExtra(Agents.EXTRA_MESSAGE, 0))
-+                copy(i, Agents.EXTRA_BACKEND)
++                i.putExtra(Agents.EXTRA_CHAT, id(Agents.EXTRA_CHAT)).putExtra(Agents.EXTRA_MESSAGE, id(Agents.EXTRA_MESSAGE))
++                intent.getStringExtra(Agents.EXTRA_BACKEND)?.let { i.putExtra(Agents.EXTRA_BACKEND, it) }
 +                if (prompt != null) i.putExtra(Agents.EXTRA_PROMPT, prompt).putExtra(AiChatActivity.ORIGIN, (who as? AppSubject)?.toJson())
 +            }
 +            else -> Intent(this, AiSettingsActivity::class.java)
@@ -938,8 +951,6 @@ index 0000000..1babd2e
 +            }
 +        }
 +    }
-+
-+    private fun copy(to: Intent, vararg names: String) = names.forEach { n -> intent.getStringExtra(n)?.let { to.putExtra(n, it) } }
 +}
 diff --git a/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
 new file mode 100644
@@ -1027,10 +1038,10 @@ index 0000000..d9d7985
 +}
 diff --git a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
 new file mode 100644
-index 0000000..20d978d
+index 0000000..f8ed472
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,213 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1147,7 +1158,8 @@ index 0000000..20d978d
 +        val row = findViewById<View>(R.id.access_choices).findViewWithTag<View>(c) ?: return
 +        val p = whose.getValue(c)
 +        val words = Access.words(this)
-+        row.findViewById<View>(R.id.access_whose_row).visibility = View.VISIBLE
++        row.findViewById<View>(R.id.access_whose_row).visibility = if (chosen[c] == Rule.DENY) View.GONE else View.VISIBLE
++        findViewById<View>(R.id.access_groups).visibility = if (whose.keys.any { chosen[it] != Rule.DENY }) View.VISIBLE else View.GONE
 +        row.findViewById<Button>(R.id.access_whose).apply {
 +            text = getString(AiR.string.access_of, getString(AiR.string.access_whose), words.who(p))
 +            setOnClickListener { which(c) }
@@ -1158,7 +1170,7 @@ index 0000000..20d978d
 +        }
 +        row.findViewById<TextView>(R.id.access_whose_note).text = listOfNotNull(
 +            wish?.takeIf { it != People.Kind.SAVED }?.let { getString(AiR.string.access_wish, words.people(it)) },
-+            words.peopleNote(c, p), getString(AiR.string.access_groups)).joinToString("\n")
++            app?.let { words.peopleNote(it, c, p) }).joinToString("\n")
 +    }
 +
 +    private fun which(c: Capability) {
@@ -1207,7 +1219,7 @@ index 0000000..20d978d
 +        g.isSaveFromParentEnabled = false
 +        val ids = mapOf(Rule.DENY to R.id.access_choice_deny, Rule.ASK to R.id.access_choice_ask, Rule.ALLOW to R.id.access_choice_allow)
 +        g.check(ids.getValue(chosen.getValue(c)))
-+        g.setOnCheckedChangeListener { _, id -> ids.entries.firstOrNull { it.value == id }?.let { chosen[c] = it.key } }
++        g.setOnCheckedChangeListener { _, id -> ids.entries.firstOrNull { it.value == id }?.let { chosen[c] = it.key; if (c in whose) people(c) } }
 +        return v
 +    }
 +
@@ -1638,16 +1650,17 @@ index b05e9a4..129dddf 100644
          .putExtra(SearchApi.EXTRA_CONVERSATION, m.conversation).putExtra(SearchApi.EXTRA_MESSAGE, m.message)
 diff --git a/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt b/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
 new file mode 100644
-index 0000000..f296368
+index 0000000..37037ed
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,18 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
 + */
 +package com.android.messaging.etesian.search
 +
++import com.bompotis.etesian.messaging.access.Access
 +import com.bompotis.etesian.messaging.access.Doors
 +
 +/**
@@ -1657,6 +1670,7 @@ index 0000000..f296368
 + */
 +class OtherAppsSearchProvider : SearchProvider() {
 +    override fun openUri(uri: String) = Doors.forOthersUri(uri)
++    override fun ids(h: SearchApi.Hit) = h.copy(conversation = Access.ids.out(h.conversation), message = Access.ids.out(h.message))
 +}
 diff --git a/src/com/android/messaging/etesian/search/SearchApi.kt b/src/com/android/messaging/etesian/search/SearchApi.kt
 index 49a1958..0a98339 100644
@@ -1765,10 +1779,10 @@ index 3911eaa..81546e8 100644
 +    }
  }
 diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
-index c016a48..e69e304 100644
+index c016a48..b441c05 100644
 --- a/src/com/android/messaging/etesian/search/SearchProvider.kt
 +++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
-@@ -12,17 +12,29 @@ import android.database.MatrixCursor
+@@ -12,17 +12,31 @@ import android.database.MatrixCursor
  import android.net.Uri
  import android.util.Log
  import com.android.messaging.datamodel.DataModel
@@ -1797,11 +1811,13 @@ index c016a48..e69e304 100644
 +
 +    /** A row's open column, for the apps this provider is for. */
 +    protected open fun openUri(uri: String) = uri
++    /** A row's ids, likewise. */
++    protected open fun ids(h: SearchApi.Hit) = h
 +    private fun row(r: Array<Any?>) = r.also { it[it.size - 1] = openUri(it.last() as String) }
  
      override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?,
                         sortOrder: String?): Cursor? {
-@@ -33,13 +45,25 @@ class SearchProvider : ContentProvider() {
+@@ -33,13 +47,25 @@ class SearchProvider : ContentProvider() {
                  val words = SearchApi.words(uri.getQueryParameter(SearchApi.PARAM_QUERY))
                  val since = SearchApi.since(uri.getQueryParameter(SearchApi.PARAM_SINCE))
                  val out = MatrixCursor(SearchApi.SEARCH_COLUMNS)
@@ -1813,7 +1829,7 @@ index c016a48..e69e304 100644
 +                // what is allowed is searched; that there is more to ask for goes beside it
 +                Access.told(ctx, who, v)?.let { out.extras = it }
 +                if (v.allowed.isNotEmpty()) find(ctx, words, since, limit, MessageKinds.scope(who, v.allowed))
-+                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.searchRow(n, h, words, ctx.packageName))) }
++                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.searchRow(n, ids(h), words, ctx.packageName))) }
                  out
              }
              SearchApi.PATH_CONVERSATIONS -> {
@@ -1826,11 +1842,11 @@ index c016a48..e69e304 100644
 +                Access.told(ctx, who, v)?.let { out.extras = it; return out }
 +                // of the people chosen for each kind; the latest words are a message's: only for who may search that kind
 +                recent(ctx, limit, MessageKinds.scope(who, Capability.MESSAGES)).map { if (MessageKinds.shows(who, it)) it else it.copy(text = "") }
-+                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.conversationRow(n, h, ctx.packageName))) }
++                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.conversationRow(n, ids(h), ctx.packageName))) }
                  out
              }
              else -> throw IllegalArgumentException("Unknown URI $uri")
-@@ -48,13 +72,20 @@ class SearchProvider : ContentProvider() {
+@@ -48,13 +74,20 @@ class SearchProvider : ContentProvider() {
  
      /**
       * The messages that hold every one of [words], texts and chats together, newest first: what the search query
@@ -1857,7 +1873,7 @@ index c016a48..e69e304 100644
  
      private fun texts(q: SearchApi.Sql): List<SearchApi.Hit> = read("texts") {
          DataModel.get().database.rawQuery(q.sql, q.args)?.use { c ->
-@@ -75,9 +106,21 @@ class SearchProvider : ContentProvider() {
+@@ -75,9 +108,21 @@ class SearchProvider : ContentProvider() {
          }
      }
  

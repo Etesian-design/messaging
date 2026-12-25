@@ -59,4 +59,13 @@ class PlaceDoorsHistoryTest {
         h.clear(); assertTrue(History(m).list().isEmpty()); assertNull(History(m).last(who.key))
         assertTrue(History(Memory("{nonsense")).list().isEmpty())
     }
+
+    @Test fun numbersForOthersTellNothingAndComeBack() {
+        val a = Ids(ByteArray(32) { 1 }); val b = Ids(ByteArray(32) { 2 })
+        val l = (1L..500L).map { a.out(it) }
+        assertEquals(500, l.toSet().size); assertTrue(l.all { it > 0 }); assertEquals((1L..500L).toList(), l.map { a.back(it) })
+        assertTrue(l.zipWithNext().none { (x, y) -> y - x in 0..1000 }); assertTrue((1L..50L).none { a.out(it) == b.out(it) })
+        assertEquals(0L, a.out(0)); assertEquals(0L, a.back(0)); assertEquals(1L shl 60, a.back(a.out(1L shl 60)))
+        assertEquals("", a.out("")); assertEquals("etesian-chat:irc:1\tnick", a.back(a.out("etesian-chat:irc:1\tnick"))); assertEquals("7", a.back(a.out("7")))
+    }
 }

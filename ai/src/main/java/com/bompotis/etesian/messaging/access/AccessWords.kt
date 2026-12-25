@@ -41,10 +41,12 @@ class AccessWords(private val ctx: Context) {
 
     fun list(caps: Set<Capability>, between: String = "\n") = Capability.entries.filter { it in caps }.joinToString(between) { capability(it) }
 
-    /** The same for a question, with whose messages: "Search your texts: saved contacts". */
+    /** The same for a question, with whose messages: "Search your texts from saved contacts". */
     fun listWhose(caps: Set<Capability>, whose: (Capability) -> List<People>) = Capability.entries.filter { it in caps }.joinToString("\n") { c ->
         if (c !in Capability.MESSAGES) capability(c)
-        else s(R.string.access_of, capability(c), whose(c).ifEmpty { listOf(People.EVERYONE) }.joinToString(s(R.string.access_and)) { who(it) })
+        else s(R.string.access_from, capability(c), whose(c).ifEmpty { listOf(People.EVERYONE) }.joinToString(s(R.string.access_and)) { p ->
+            who(p).let { if (p.kind == People.Kind.CHOSEN && p.chosen.isNotEmpty()) it else it.replaceFirstChar { c -> c.lowercase() } }
+        })
     }
 
     fun people(k: People.Kind) = s(when (k) {
@@ -63,11 +65,12 @@ class AccessWords(private val ctx: Context) {
             p.chosen.take(2).joinToString(", ") { it.name }, p.chosen.size - 2)
     }
 
-    /** What needs saying beside the choice of people; null when nothing does. */
-    fun peopleNote(c: Capability, p: People): String? = when {
+    /** What needs saying beside the choice of people for [who]; null when nothing does. */
+    fun peopleNote(who: Subject, c: Capability, p: People): String? = when {
         p.kind == People.Kind.EVERYONE -> null
         !ContactCards.readable(ctx) -> s(R.string.access_no_contacts)
-        c == Capability.TEXTS && p.kind == People.Kind.SAVED -> s(R.string.access_saved_codes)
+        // not said of an app that has every text, or each new message, from Android
+        c == Capability.TEXTS && p.kind == People.Kind.SAVED -> s(R.string.access_saved_codes).takeIf { (who as? AppSubject)?.let { around(it.pkg) } == null }
         c != Capability.TEXTS && p.kind != People.Kind.UNKNOWN -> s(R.string.access_saved_chats)
         c != Capability.TEXTS -> s(R.string.access_unknown_chats)
         else -> null

@@ -79,6 +79,8 @@ open class AgentsProvider : ContentProvider() {
     /** The suffix this provider's authority has after the app's id. */
     protected open val suffix get() = Agents.AUTHORITY_SUFFIX
     protected open fun openUri(uri: String) = uri
+    /** A chat's or message's number, for the apps this provider is for. */
+    protected open fun id(id: Long) = id
 
     override fun onCreate(): Boolean {
         val ctx = context ?: return false
@@ -136,14 +138,14 @@ open class AgentsProvider : ContentProvider() {
             }
             Agents.ASK -> {
                 val id = ChatEngine.send(app, 0, extras?.getString("text").orEmpty(), extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
-                out.putLong("chat", id ?: 0L)
-                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id)))
+                out.putLong("chat", id(id ?: 0L))
+                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id(id))))
             }
             Agents.SAVE -> {
                 val id = ChatEngine.create(app, extras?.getString("question").orEmpty(), extras?.getString("answer").orEmpty(),
                     extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
-                out.putLong("chat", id ?: 0L)
-                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id)))
+                out.putLong("chat", id(id ?: 0L))
+                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id(id))))
             }
             else -> return null
         }
@@ -164,8 +166,9 @@ open class AgentsProvider : ContentProvider() {
         val config = Ai.config(app)
         val store = ChatStore.of(app)
         val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }) { store.messages(it) }
-        store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), shown::may).forEachIndexed { n, h ->
-            val b = config.backend(h.chat.backend)
+        store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), shown::may).forEachIndexed { n, found ->
+            val b = config.backend(found.chat.backend)
+            val h = found.copy(chat = found.chat.copy(id = id(found.chat.id)), messageId = id(found.messageId))
             val row = Agents.searchRow(n, h, b?.label ?: Providers.of(b?.provider ?: "").name, app.packageName)
             row[row.size - 1] = openUri(row.last() as String)
             out.addRow(row)
@@ -219,5 +222,6 @@ open class AgentsProvider : ContentProvider() {
 class OtherAppsAgentsProvider : AgentsProvider() {
     override val suffix get() = ".apps" + Agents.AUTHORITY_SUFFIX
     override fun openUri(uri: String) = Doors.forOthersUri(uri)
+    override fun id(id: Long) = Access.ids.out(id)
     override fun enforce() {}
 }

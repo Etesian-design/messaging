@@ -71,6 +71,13 @@ object Access {
     })
     val history = History(file("access_history.json"), later = { w -> writer.execute(w) })
 
+    /** The numbers other developers' apps are given for messages and chats; their key is made once and stays here. */
+    val ids: Ids by lazy {
+        val f = file("access_ids")
+        Ids(runCatching { f.load()?.takeIf { it.length == 64 }?.chunked(2)?.map { it.toInt(16).toByte() }?.toByteArray() }.getOrNull()
+            ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.also { k -> runCatching { f.save(k.joinToString("") { "%02x".format(it) }) } })
+    }
+
     /** Before anything else is asked; again does nothing. Reads no file. */
     fun init(ctx: Context) {
         synchronized(this) { if (app != null) return; app = ctx.applicationContext ?: ctx }

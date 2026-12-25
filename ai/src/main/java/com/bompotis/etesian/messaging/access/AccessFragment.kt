@@ -126,7 +126,7 @@ class AccessFragment : PreferenceFragmentCompat() {
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
             value = if (inherited != null && given == null) "" else now.kind.id
             val chosen = if (inherited != null && given == null) inherited.first else words.who(now)
-            summary = listOfNotNull(chosen, words.peopleNote(c, now)).joinToString("\n")
+            summary = listOfNotNull(chosen, words.peopleNote(who, c, now)).joinToString("\n")
             setOnPreferenceChangeListener { _, v ->
                 val kind = People.Kind.of(v as String)
                 saved(gate.setPeople(who, mapOf(c to kind?.let { People(it, if (it == People.Kind.CHOSEN) now.chosen else emptyList()) }), name))
@@ -245,7 +245,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         if (backends.isEmpty()) models.note(s(R.string.access_models_none))
         backends.forEach { b -> models.row(b.label, words.runs(Place.of(b)), key = "service_${b.id}") { open(ModelSubject.SERVICE + b.id) } }
 
-        screen.header(s(R.string.access_recent)).row(s(R.string.access_recent), s(R.string.access_recent_summary), key = "recent") { open("recent") }
+        screen.row(s(R.string.access_recent), s(R.string.access_recent_summary), key = "recent") { open("recent") }
     }
 
     private fun app(screen: PreferenceGroup, pkg: String) {
