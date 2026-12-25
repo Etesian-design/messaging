@@ -187,17 +187,28 @@ class ChatDb(private val sql: Sql, private val vault: Vault) {
         "WHERE id=? AND way='OUT' AND stage=?", Stage.WAITING.ordinal, id, Stage.FAILED.ordinal) > 0
     fun drop(id: Long) = sql.run("DELETE FROM msg WHERE id=?", id)
 
+    /** Whether the readable messages were encrypted: true, false, or both. Null for [account]: in every conversation. */
+    fun encryption(account: Long? = null, peer: String = ""): Set<Boolean> = sql.rows(
+        "SELECT DISTINCT encrypted<>0 FROM msg WHERE way<>'NOTE'" + if (account == null) "" else " AND account=? AND peer=?",
+        *(if (account == null) emptyArray() else arrayOf<Any?>(account, peer))) { it.int(0) != 0 }.toSet()
+
     // ---- the search ----
 
     class Found(val account: Long, val peer: String, val id: Long, val name: String, val text: String, val time: Long, val out: Boolean, val encrypted: Boolean, val unread: Int)
 
-    /** Messages that hold every one of [words] in their text, the contact's name or address; newest first. */
-    fun search(words: List<String>, since: Long, limit: Int): List<Found> {
-        if (words.isEmpty()) return emptyList()
+    /**
+     * Messages that hold every one of [words] in their text, the contact's name or address; newest first. [encrypted]:
+     * only those that were, or were not; [only]: in these conversations (account and contact). The limit counts these alone.
+     */
+    fun search(words: List<String>, since: Long, limit: Int, encrypted: Boolean? = null, only: Collection<Pair<Long, String>>? = null): List<Found> {
+        if (words.isEmpty() || only?.isEmpty() == true) return emptyList()
         val each = words.joinToString("") { " AND (m.body LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR c.peer LIKE ? ESCAPE '\\')" }
         val args = listOf<Any?>(since) + words.flatMap { w -> List(3) { like(w) } }
         return sql.rows("SELECT m.account, m.peer, m.id, c.name, m.body, m.time, m.way='OUT', m.encrypted, (m.way='IN' AND m.id>c.seen) FROM msg m " +
-            "JOIN conv c ON c.account=m.account AND c.peer=m.peer WHERE m.time>=? AND m.way<>'NOTE' AND m.why IN ('NONE', 'NO_DEVICE', 'NOT_TRUSTED', 'REFUSED')$each " +
+            "JOIN conv c ON c.account=m.account AND c.peer=m.peer WHERE m.time>=? AND m.way<>'NOTE' AND m.why IN ('NONE', 'NO_DEVICE', 'NOT_TRUSTED', 'REFUSED')$each" +
+            (if (encrypted == null) "" else " AND m.encrypted=${if (encrypted) 1 else 0}") +
+            // written out, as a statement takes only so many arguments
+            (if (only == null) " " else only.joinToString(",", " AND (m.account, m.peer) IN (VALUES ", ") ") { (a, p) -> "($a,'${p.replace("'", "''")}')" }) +
             "ORDER BY m.time DESC, m.id DESC LIMIT ${limit.coerceIn(1, 100)}", *args.toTypedArray()) { r ->
             Found(r.long(0), r.text(1), r.long(2), r.text(3).ifEmpty { r.text(1) }, r.text(4), r.long(5), r.int(6) != 0, r.int(7) != 0, r.int(8))
         }

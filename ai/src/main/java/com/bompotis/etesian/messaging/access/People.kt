@@ -79,13 +79,13 @@ class Crowd(private val contacts: Contacts) {
 
     /**
      * The other side of a chat on [protocol]: a contact only by an address, or a number, that is in it; never by the
-     * name it shows. Null when the address may be a room's: who is in it is not known.
+     * name it shows. Null when the address may be a room's, unless it is known to be one [person]'s: who is in it is not known.
      */
-    fun chat(protocol: String, address: String): Set<Long>? {
+    fun chat(protocol: String, address: String, person: Boolean = false): Set<Long>? {
         val by = contacts.byChat(protocol, bare(protocol, address)) ?: return null
         if (by.isNotEmpty()) return by
         if (NUMBER.matches(address)) return contacts.byNumber(address)?.map { it.first }?.toSet()
-        return if (onePerson(protocol, address)) emptySet() else null
+        return if (person || onePerson(protocol, address)) emptySet() else null
     }
 
     /** [who]: everyone in the conversation but the user, as [text] and [chat] tell them; null when that is not known. */

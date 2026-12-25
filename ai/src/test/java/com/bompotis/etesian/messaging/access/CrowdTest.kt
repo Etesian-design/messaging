@@ -48,6 +48,13 @@ class CrowdTest {
         assertTrue(texts(People.SAVED, "69001"))
     }
 
+    @Test fun aChatKnownToBeWithOnePersonIsFromAnUnknownOne() {
+        fun own(p: People, a: String) = Crowd(book).let { c -> c.within(listOf(p), listOf(c.chat("xmpp", a, person = true))) }
+        assertTrue(own(People.SAVED, "Anna@home.example")); assertFalse(own(People.UNKNOWN, "anna@home.example"))
+        assertTrue(own(People.UNKNOWN, "eve@home.example")); assertFalse(own(People.SAVED, "eve@home.example"))
+        assertFalse(chat(People.UNKNOWN, "xmpp", "eve@home.example"))   // may be a room
+    }
+
     @Test fun contactsAreAsTheyAreNow() {
         book.cards.remove(1L); assertFalse(texts(People.SAVED, "+306900000001")); assertFalse(texts(chosen, "+306900000001"))
         book.cards[1] = mutableSetOf("+306900000005"); assertFalse(texts(chosen, "+306900000001")); assertTrue(texts(chosen, "+306900000005"))

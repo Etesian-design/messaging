@@ -1382,7 +1382,7 @@ index 0000000..891f05a
 +}
 diff --git a/src/com/android/messaging/etesian/access/MessageKinds.kt b/src/com/android/messaging/etesian/access/MessageKinds.kt
 new file mode 100644
-index 0000000..82d846e
+index 0000000..006d57d
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/MessageKinds.kt
 @@ -0,0 +1,59 @@
@@ -1423,7 +1423,7 @@ index 0000000..82d846e
 +        val now = SystemClock.elapsedRealtime()
 +        known?.takeIf { now - it.first < AGAIN_MS }?.let { return it.second }
 +        val chats = Chats.sources.filter { it.searched }.flatMap { s ->
-+            runCatching { s.init(ctx); s.recent(ctx, SearchApi.MAX_LIMIT) }.getOrDefault(emptyList())
++            runCatching { s.init(ctx); Whose.source(s)?.kinds(ctx) ?: s.recent(ctx, SearchApi.MAX_LIMIT).map { it.kind } }.getOrDefault(emptyList())
 +        }
 +        return (setOf(Capability.TEXTS) + chats.map { of(it) }).also { known = now to it }
 +    }
@@ -1437,7 +1437,7 @@ index 0000000..82d846e
 +        val both = listOf(ChatKind.CHAT, ChatKind.ENCRYPTED)
 +        val kinds = when {
 +            chat == null -> listOf(ChatKind.TEXT)
-+            else -> Whose.source(chat)?.let { s -> both.filter { s.recent(ctx, 1, it, setOf(conversation)).isNotEmpty() } } ?: both
++            else -> Whose.source(chat)?.kinds(ctx, conversation)?.toList() ?: both
 +        }
 +        return kinds.isNotEmpty() && Whose.within(ctx, conversation, kinds.map { Access.gate.people(who, of(it)) })
 +    }
@@ -1447,10 +1447,10 @@ index 0000000..82d846e
 +}
 diff --git a/src/com/android/messaging/etesian/access/Whose.kt b/src/com/android/messaging/etesian/access/Whose.kt
 new file mode 100644
-index 0000000..85310af
+index 0000000..34a8d55
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/Whose.kt
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,173 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1468,6 +1468,7 @@ index 0000000..85310af
 +import com.android.messaging.etesian.ChatSource
 +import com.android.messaging.etesian.Chats
 +import com.android.messaging.etesian.CompanionChat
++import com.android.messaging.etesian.OwnChats
 +import com.android.messaging.etesian.search.SearchApi
 +import com.android.messaging.util.ContactUtil
 +import com.bompotis.etesian.messaging.access.Chosen
@@ -1475,9 +1476,10 @@ index 0000000..85310af
 +import com.bompotis.etesian.messaging.access.Contacts
 +import com.bompotis.etesian.messaging.access.Crowd
 +import com.bompotis.etesian.messaging.access.People
++import com.bompotis.etesian.messaging.chat.Chat
 +
-+/** Someone in a chat, by address: [protocol] as the source names its network ("xmpp"). */
-+class ChatAddress(val protocol: String, val address: String)
++/** Someone in a chat, by address: [protocol] as the source names its network ("xmpp"); [person]: surely one, never a room. */
++class ChatAddress(val protocol: String, val address: String, val person: Boolean = false)
 +
 +/**
 + * A kind of chat ([ChatSource]) that says who is in its conversations and searches only some of them. One that does not
@@ -1486,6 +1488,8 @@ index 0000000..85310af
 +interface PeopleSource {
 +    /** Its conversations with everyone in each but the user; null for one where that is not known. */
 +    fun people(ctx: Context): Map<String, List<ChatAddress>?>
++    /** The kinds of messages it holds, also older ones; in [conversation], when named. */
++    fun kinds(ctx: Context, conversation: String? = null): Set<ChatKind>
 +    /** As [ChatSource.search], for one [kind] of message; [only]: in these conversations, null for all. The limit counts these alone. */
 +    fun search(ctx: Context, words: List<String>, since: Long, limit: Int, kind: ChatKind, only: Set<String>?): List<SearchApi.Hit>
 +    /** As [ChatSource.recent], likewise. */
@@ -1495,10 +1499,30 @@ index 0000000..85310af
 +/** Cloud Companion's chats: it names the other side of each, a person's address or a room's ([Crowd.onePerson]). */
 +private object CompanionPeople : PeopleSource {
 +    override fun people(ctx: Context) = CompanionChat.recentOf(ctx, null).associate { it.conversation to listOf(ChatAddress(it.protocol, it.address)) }
++    override fun kinds(ctx: Context, conversation: String?) =
++        if (CompanionChat.recentOf(ctx, conversation?.let(::setOf), 1).isEmpty()) emptySet() else setOf(ChatKind.CHAT)
 +    override fun search(ctx: Context, words: List<String>, since: Long, limit: Int, kind: ChatKind, only: Set<String>?) =
 +        if (kind != ChatKind.CHAT) emptyList() else CompanionChat.searchOf(ctx, words, since, limit, only)
 +    override fun recent(ctx: Context, limit: Int, kind: ChatKind, only: Set<String>?) =
 +        if (kind != ChatKind.CHAT) emptyList() else CompanionChat.recentOf(ctx, only, limit)
++}
++
++/** The chats of the phone's own accounts: always with one person, who has the address the server knows. */
++private object OwnPeople : PeopleSource {
++    private val db get() = Chat.engine().db
++    private fun kind(encrypted: Boolean) = if (encrypted) ChatKind.ENCRYPTED else ChatKind.CHAT
++    /** An id as [OwnChats.id] makes it: the account's number and the address, which may hold anything. */
++    private fun key(id: String): Pair<Long, String> = id.removePrefix(OwnChats.prefix).let { (it.substringBefore(':').toLongOrNull() ?: 0L) to it.substringAfter(':') }
++
++    override fun people(ctx: Context) = db.convs().associate { OwnChats.id(it.account, it.peer) to listOf(ChatAddress("xmpp", it.peer, person = true)) }
++    override fun kinds(ctx: Context, conversation: String?) =
++        (if (conversation == null) db.encryption() else key(conversation).let { (a, p) -> db.encryption(a, p) }).map(::kind).toSet()
++    override fun search(ctx: Context, words: List<String>, since: Long, limit: Int, kind: ChatKind, only: Set<String>?) =
++        db.search(words, since, limit, kind == ChatKind.ENCRYPTED, only?.map(::key)).map { f ->
++            SearchApi.Hit(OwnChats.id(f.account, f.peer), f.id.toString(), f.name, f.peer, f.text, f.time, !f.out, "xmpp", f.unread, kind(f.encrypted))
++        }
++    override fun recent(ctx: Context, limit: Int, kind: ChatKind, only: Set<String>?) =
++        OwnChats.recent(ctx, Int.MAX_VALUE).filter { it.kind == kind && (only == null || it.conversation in only) }.take(limit)
 +}
 +
 +/**
@@ -1507,7 +1531,7 @@ index 0000000..85310af
 + * leaves no trace in a result, a count or the time it took. Never on the main thread.
 + */
 +object Whose {
-+    fun source(s: ChatSource): PeopleSource? = s as? PeopleSource ?: CompanionPeople.takeIf { s === CompanionChat }
++    fun source(s: ChatSource): PeopleSource? = s as? PeopleSource ?: when { s === CompanionChat -> CompanionPeople; s === OwnChats -> OwnPeople; else -> null }
 +
 +    private fun all(people: List<People>) = people.all { it.kind == People.Kind.EVERYONE }
 +
@@ -1526,7 +1550,7 @@ index 0000000..85310af
 +    /** The conversations of [s] with only [people] in them; null for all. */
 +    fun chats(ctx: Context, s: PeopleSource, people: List<People>): Set<String>? = if (all(people)) null else {
 +        val crowd = Crowd(PhoneBook.now(ctx))
-+        s.people(ctx).filterValues { l -> crowd.within(people, l?.map { crowd.chat(it.protocol, it.address) }) }.keys
++        s.people(ctx).filterValues { l -> crowd.within(people, l?.map { crowd.chat(it.protocol, it.address, it.person) }) }.keys
 +    }
 +
 +    /** Whether everyone in [conversation] is among each of [people]. */

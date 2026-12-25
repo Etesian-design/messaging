@@ -129,6 +129,19 @@ class ChatDbTest {
         assertEquals("what can't be read can't be found", 2, db.search(listOf("ann"), 0, 9).size)
     }
 
+    @Test fun theSearchLeavesOutBeforeItCounts() {
+        fun Incoming.from(p: String) = Incoming(what, p, out, mid, aid, time)
+        db.add(me, text("", "1", time = 10).from("o'hara@b.example"), "dinner", false, Why.NONE)
+        db.add(me, text("", "2", time = 20), "dinner", true, Why.NONE); db.add(me, text("", "3", time = 30).from("c@b.example"), "dinner", true, Why.NONE)
+        fun found(limit: Int, encrypted: Boolean?, vararg only: String) =
+            db.search(listOf("dinner"), 0, limit, encrypted, only.map { me to it }.takeIf { it.isNotEmpty() }).map { it.peer }
+        assertEquals(listOf("o'hara@b.example"), found(1, false)); assertEquals(listOf("c@b.example", ANN), found(9, true))
+        assertEquals(listOf("o'hara@b.example"), found(1, null, "o'hara@b.example")); assertEquals(listOf(ANN), found(1, true, ANN, "o'hara@b.example"))
+        assertTrue(db.search(listOf("dinner"), 0, 9, null, emptyList()).isEmpty())
+        assertTrue(db.search(listOf("dinner"), 0, 9, null, listOf(me + 1 to ANN)).isEmpty())
+        assertEquals(setOf(true, false), db.encryption()); assertEquals(setOf(true), db.encryption(me, ANN)); assertEquals(setOf<Boolean>(), db.encryption(me, "nobody@b.example"))
+    }
+
     @Test fun aDeletedChatIsGoneButTheContactStaysKnown() {
         db.write(me, ANN, "a", true, "m", 5); db.encrypted(me, ANN, false, true)
         db.delete(me, ANN)
