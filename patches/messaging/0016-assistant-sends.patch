@@ -1,0 +1,785 @@
+diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
+index f0880e7..98d3efa 100644
+--- a/res/layout/etesian_ai_chat_activity.xml
++++ b/res/layout/etesian_ai_chat_activity.xml
+@@ -67,6 +67,21 @@
+             android:textColor="@color/settings_list_text_secondary"
+             android:textSize="14sp" />
+ 
++        <TextView
++            android:id="@+id/ai_confirm_message"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="8dp"
++            android:layout_marginEnd="8dp"
++            android:padding="10dp"
++            android:background="#FFEEEEEE"
++            android:fadeScrollbars="false"
++            android:maxLines="8"
++            android:scrollbars="vertical"
++            android:textColor="@color/message_text_color_outgoing"
++            android:textSize="16sp"
++            android:visibility="gone" />
++
+         <Button
+             android:id="@+id/ai_always"
+             style="?android:attr/borderlessButtonStyle"
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 64f51d1..815c297 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -784,6 +784,8 @@
+     <string name="etesian_ai_no_backend">Add a backend in Settings → AI assistants first</string>
+     <string name="etesian_ai_account">Answered by <xliff:g id="backend">%1$s</xliff:g></string>
+     <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
++    <string name="etesian_by_assistant">By the assistant</string>
++    <string name="etesian_by_app">By <xliff:g id="app">%1$s</xliff:g></string>
+     <string name="etesian_chat_accounts">Chat accounts</string>
+     <string name="etesian_chat_accounts_summary">Sign in to an XMPP account on this phone</string>
+     <string name="etesian_chat_accounts_key" translatable="false">etesian_chat_accounts</string>
+diff --git a/res/xml/etesian_data_extraction_rules.xml b/res/xml/etesian_data_extraction_rules.xml
+index e6dac0a..a2e376d 100644
+--- a/res/xml/etesian_data_extraction_rules.xml
++++ b/res/xml/etesian_data_extraction_rules.xml
+@@ -16,6 +16,8 @@
+         <exclude domain="file" path="access_history.json.new" />
+         <exclude domain="file" path="access_ids" />
+         <exclude domain="file" path="access_ids.new" />
++        <exclude domain="file" path="access_sends.json" />
++        <exclude domain="file" path="access_sends.json.new" />
+         <exclude domain="database" path="etesian_chat_keys.db" />
+         <exclude domain="database" path="etesian_chat_keys.db-journal" />
+         <exclude domain="database" path="etesian_chat_keys.db-wal" />
+@@ -32,6 +34,8 @@
+         <exclude domain="file" path="access_history.json.new" />
+         <exclude domain="file" path="access_ids" />
+         <exclude domain="file" path="access_ids.new" />
++        <exclude domain="file" path="access_sends.json" />
++        <exclude domain="file" path="access_sends.json.new" />
+         <exclude domain="database" path="etesian_chat_keys.db" />
+         <exclude domain="database" path="etesian_chat_keys.db-journal" />
+         <exclude domain="database" path="etesian_chat_keys.db-wal" />
+diff --git a/src/com/android/messaging/BugleApplication.java b/src/com/android/messaging/BugleApplication.java
+index dcd0dbb..72974a2 100644
+--- a/src/com/android/messaging/BugleApplication.java
++++ b/src/com/android/messaging/BugleApplication.java
+@@ -61,6 +61,10 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
+         // the app's screens or providers starts first (nothing is read or opened here)
+         com.bompotis.etesian.messaging.ai.Ai.INSTANCE.setMessages(
+                 new com.android.messaging.etesian.search.AiMessageSearch(this));
++        // Etesian: and its send_message tool sends as Messaging itself does; who wrote what is kept for the user
++        com.bompotis.etesian.messaging.ai.Ai.INSTANCE.setOutbox(
++                new com.android.messaging.etesian.send.Outgoing(this));
++        com.android.messaging.etesian.send.Written.INSTANCE.start(this);
+         // Etesian: accounts the phone signs in to itself; nothing starts where there is none
+         com.android.messaging.etesian.OwnChats.INSTANCE.start(this);
+ 
+diff --git a/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java b/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
+index 754b58c..e69e76f 100644
+--- a/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
++++ b/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
+@@ -36,6 +36,7 @@ import com.android.messaging.datamodel.data.ConversationListItemData;
+ import com.android.messaging.datamodel.data.MessageData;
+ import com.android.messaging.datamodel.data.MessagePartData;
+ import com.android.messaging.datamodel.data.ParticipantData;
++import com.android.messaging.etesian.send.Written;
+ import com.android.messaging.sms.MmsUtils;
+ import com.android.messaging.util.Assert;
+ import com.android.messaging.util.LogUtil;
+@@ -82,6 +83,18 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+         action.start();
+     }
+ 
++    /**
++     * Etesian: a text that somebody else wrote for the user: the assistant (by is empty) or an app. It is marked as such
++     * in the conversation, and what the user has begun to write there stays.
++     */
++    public static void insertWritten(final int subId, final String recipient, final String messageText,
++            final String by) {
++        final InsertNewMessageAction action = new InsertNewMessageAction(
++                subId, recipient, messageText, null);
++        action.actionParameters.putString(KEY_WRITTEN_BY, by);
++        action.start();
++    }
++
+     public static long getLastSentMessageTimestamp() {
+         return sLastSentMessageTimestamp;
+     }
+@@ -91,6 +104,7 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+     private static final String KEY_RECIPIENTS = "recipients";
+     private static final String KEY_MESSAGE_TEXT = "message_text";
+     private static final String KEY_SUBJECT_TEXT = "subject_text";
++    private static final String KEY_WRITTEN_BY = "etesian_written_by";
+ 
+     private InsertNewMessageAction(final MessageData message) {
+         this(message, ParticipantData.DEFAULT_SELF_SUB_ID);
+@@ -176,8 +190,10 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+             }
+ 
+             // Can now clear draft from conversation (deleting attachments if necessary)
+-            BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
+-                    null /* message */, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
++            if (actionParameters.getString(KEY_WRITTEN_BY) == null) {
++                BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
++                        null /* message */, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
++            }
+         } else {
+             final long timestampRoundedToSecond = 1000 * ((timestamp + 500) / 1000);
+             // Write place holder message directly referencing parts from the draft
+@@ -405,6 +421,12 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+                 db.endTransaction();
+             }
+ 
++            final String by = actionParameters.getString(KEY_WRITTEN_BY);
++            if (by != null) {
++                Written.mark(Written.TEXT, Long.parseLong(message.getMessageId()),
++                        String.valueOf(timestamp), by);
++            }
++
+             if (LogUtil.isLoggable(TAG, LogUtil.DEBUG)) {
+                 LogUtil.d(TAG, "InsertNewMessageAction: Inserted SMS message "
+                         + message.getMessageId() + " (uri = " + message.getSmsMessageUri()
+diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
+index 06a98c3..abb7f45 100644
+--- a/src/com/android/messaging/etesian/AiChatActivity.kt
++++ b/src/com/android/messaging/etesian/AiChatActivity.kt
+@@ -209,15 +209,27 @@ class AiChatActivity : BugleActionBarActivity() {
+         confirm.visibility = if (ask == null) View.GONE else View.VISIBLE
+         // no other app's window lies over a question
+         window.setHideOverlayWindows(ask != null)
++        // the keyboard would leave no room for the question on a screen turned on its side
++        if (ask != null && ask !== asked && ask.message.isNotEmpty()) window.insetsController?.hide(android.view.WindowInsets.Type.ime())
++        asked = ask
+         if (ask != null) {
+             findViewById<TextView>(R.id.ai_confirm_text).text = ask.title
+             findViewById<TextView>(R.id.ai_confirm_detail).apply { text = ask.detail; visibility = if (ask.detail.isEmpty()) View.GONE else View.VISIBLE }
++            // the whole of it: what is not on the screen can be scrolled to
++            findViewById<TextView>(R.id.ai_confirm_message).apply {
++                if (text.toString() != ask.message) { text = ask.message; scrollTo(0, 0) }
++                maxLines = if (resources.configuration.screenHeightDp < 480) 3 else 8
++                movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
++                visibility = if (ask.message.isEmpty()) View.GONE else View.VISIBLE
++            }
+             findViewById<View>(R.id.ai_always).visibility = if (ask.always) View.VISIBLE else View.GONE
+         }
+         updateSend()
+         invalidateActionBar()
+     }
+ 
++    private var asked: com.bompotis.etesian.messaging.ai.ChatEngine.Ask? = null
++
+     private fun updateSend() {
+         val label = getString(if (state.busy) R.string.etesian_ai_stop else R.string.n9_send)
+         send.setImageDrawable(ComposeMessageView.N9SendLabel(label, resources.displayMetrics.scaledDensity))
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+index 798d204..19acf1e 100644
+--- a/src/com/android/messaging/etesian/ChatActivity.kt
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -358,14 +358,15 @@ class ChatActivity : BugleActionBarActivity() {
+             body.setTypeface(null, if (m.dim) Typeface.ITALIC else Typeface.NORMAL)
+             body.setTextColor(getColor(if (incoming) R.color.message_text_color_incoming else R.color.message_text_color_outgoing))
+             val status = v.findViewById<TextView>(R.id.message_status)
++            val by = if (m.by.isEmpty()) "" else " | " + m.by
+             when {
+-                m.sending -> { status.setText(R.string.message_status_sending); status.setTextColor(getColor(R.color.timestamp_text_outgoing)) }
++                m.sending -> { status.text = getString(R.string.message_status_sending) + by; status.setTextColor(getColor(R.color.timestamp_text_outgoing)) }
+                 m.failed -> {
+-                    status.setText(R.string.message_status_send_failed); status.setTextColor(getColor(R.color.timestamp_text_failed))
++                    status.text = getString(R.string.message_status_send_failed) + by; status.setTextColor(getColor(R.color.timestamp_text_failed))
+                     v.setOnClickListener { thread?.failed(this@ChatActivity, m) }
+                 }
+                 else -> {
+-                    status.text = stamp(m.time) + if (m.after.isEmpty()) "" else " | " + m.after
++                    status.text = stamp(m.time) + (if (m.after.isEmpty()) "" else " | " + m.after) + by
+                     status.setTextColor(getColor(if (incoming) R.color.timestamp_text_incoming else R.color.timestamp_text_outgoing))
+                 }
+             }
+diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
+index 3de7cc2..a389ac4 100644
+--- a/src/com/android/messaging/etesian/ChatThread.kt
++++ b/src/com/android/messaging/etesian/ChatThread.kt
+@@ -13,11 +13,12 @@ interface ChatThread {
+ 
+     /**
+      * One line: a message, or (NOTE) a few words about the chat. [after]: a word behind the time, such as "Read".
+-     * [encrypted]: end-to-end encrypted, or written in a conversation that is.
++     * [encrypted]: end-to-end encrypted, or written in a conversation that is. [by]: who wrote it for the user, in words
++     * ("By the assistant"); empty when they did themselves.
+      */
+     class Line(val id: Long, val side: Side, val text: String, val time: Long, val sender: String = "", val after: String = "",
+                val sending: Boolean = false, val failed: Boolean = false, val dim: Boolean = false,
+-               val encrypted: Boolean = false)
++               val encrypted: Boolean = false, val by: String = "")
+ 
+     /**
+      * The conversation as last read. [more]: there are older lines. [badge]: a word at the end of the title bar, grey
+@@ -72,7 +73,8 @@ class CompanionThread(private val conn: String, private val peer: String) : Chat
+         unread = c?.unread ?: 0
+         return ChatThread.Page(c?.name ?: name, CompanionChat.messages(conn, peer).map { m ->
+             ChatThread.Line(m.seq, if (m.dir == "in") ChatThread.Side.IN else ChatThread.Side.OUT, m.body, m.ts * 1000, m.name,
+-                sending = m.state == "pending" || m.state == "sent", failed = m.state == "failed")
++                sending = m.state == "pending" || m.state == "sent", failed = m.state == "failed",
++                by = if (m.dir == "in") "" else CompanionChat.by(m.seq, id))
+         }, false)
+     }
+     override fun send(text: String) = CompanionChat.send(conn, peer, text)
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index 1f3db47..c264691 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
+ import com.android.messaging.R
+ import com.android.messaging.datamodel.MessagingContentProvider
+ import com.android.messaging.etesian.search.SearchApi
++import com.android.messaging.etesian.send.Written
+ import com.android.messaging.util.NotificationsUtil
+ import com.bompotis.etesian.companion.client.Companion
+ import com.bompotis.etesian.companion.client.Frame
+@@ -183,6 +184,7 @@ object CompanionChat : ChatSource {
+                             put("ts", m.long("ts")); put("name", m.str("name")); put("state", "")
+                         }, SQLiteDatabase.CONFLICT_REPLACE)
+                         // what was written here comes back from Cloud Companion as its own message: the waiting copy goes
++                        if (m.str("dir") == "out") waiting(w, conn, peer, m.str("body"))?.let { Written.moved(Written.COMPANION, it, m.long("seq"), id(conn, peer)) }
+                         if (m.str("dir") == "out") w.delete("msg", "conn=? AND peer=? AND seq<0 AND state='sent' AND body=?", arrayOf(conn, peer, m.str("body")))
+                     }
+                     w.setTransactionSuccessful()
+@@ -194,16 +196,24 @@ object CompanionChat : ChatSource {
+     }
+ 
+     /** Writes [body] to the conversation: kept here at once, sent when online. Any thread. */
+-    fun send(conn: String, peer: String, body: String) = post {
++    fun send(conn: String, peer: String, body: String, kept: (Long) -> Unit = {}) = post {
+         Log.w(TAG, "send: kept, online=${online()}")
++        val seq = -System.currentTimeMillis()
+         db().writableDatabase.insert("msg", null, ContentValues().apply {
+-            put("seq", -System.currentTimeMillis()); put("conn", conn); put("peer", peer); put("dir", "out"); put("body", body)
++            put("seq", seq); put("conn", conn); put("peer", peer); put("dir", "out"); put("body", body)
+             put("ts", System.currentTimeMillis() / 1000); put("name", ""); put("state", "pending")
+         })
++        kept(seq)
+         changed()
+         flush()
+     }
+ 
++    private fun waiting(w: SQLiteDatabase, conn: String, peer: String, body: String): Long? = w.query("msg", arrayOf("seq"),
++        "conn=? AND peer=? AND seq<0 AND state='sent' AND body=?", arrayOf(conn, peer, body), null, null, "seq DESC", "1").use { if (it.moveToFirst()) it.getLong(0) else null }
++
++    /** Who wrote a message of the user's for them ([Written]). */
++    fun by(seq: Long, conversation: String) = app?.let { Written.by(it, Written.COMPANION, seq, conversation) }.orEmpty()
++
+     /** Sends what waits: conversations read while offline, then messages, oldest first. */
+     private fun flush() {
+         val c = cc ?: return
+diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
+index c790c04..dce53f8 100644
+--- a/src/com/android/messaging/etesian/OwnChats.kt
++++ b/src/com/android/messaging/etesian/OwnChats.kt
+@@ -19,6 +19,7 @@ import androidx.appcompat.app.AlertDialog
+ import com.android.messaging.R
+ import com.android.messaging.datamodel.MessagingContentProvider
+ import com.android.messaging.etesian.search.SearchApi
++import com.android.messaging.etesian.send.Written
+ import com.android.messaging.ui.BugleActionBarActivity
+ import com.android.messaging.util.NotificationsUtil
+ import com.bompotis.etesian.messaging.chat.AccountsFragment
+@@ -41,6 +42,8 @@ object OwnChats : ChatSource, Chat.App {
+     fun id(account: Long, peer: String) = "$PREFIX$account:$peer"
+     private fun accountOf(id: String) = id.removePrefix(PREFIX).substringBefore(':').toLongOrNull() ?: 0L
+     private fun peerOf(id: String) = id.removePrefix(PREFIX).substringAfter(':')
++    /** The account and the contact of a conversation's id. */
++    fun key(id: String) = accountOf(id) to peerOf(id)
+ 
+     /** With the application: the accounts sign in, where there are any. */
+     fun start(a: Application) { Chat.start(a, this); if (Chat.available) { app = a; Chat.listen(::changed) } }
+@@ -132,7 +135,8 @@ class OwnThread(ctx: Context, val account: Long, val peer: String) : ChatThread
+         val plain = if (encryptedChat && !m.encrypted) app.getString(R.string.etesian_chat_not_encrypted) else ""
+         return ChatThread.Line(m.id, if (m.way == Way.IN) ChatThread.Side.IN else ChatThread.Side.OUT, Words.of(app, m.text, m.why), m.time,
+             after = listOf(plain, if (stage == 0) "" else app.getString(stage)).filter { it.isNotEmpty() }.joinToString(" | "),
+-            sending = m.way == Way.OUT && m.stage < Stage.SENT, failed = m.stage == Stage.FAILED, dim = m.text.isEmpty(), encrypted = encryptedChat || m.encrypted)
++            sending = m.way == Way.OUT && m.stage < Stage.SENT, failed = m.stage == Stage.FAILED, dim = m.text.isEmpty(), encrypted = encryptedChat || m.encrypted,
++            by = if (m.way == Way.OUT) Written.by(app, Written.OWN, m.id, m.mid) else "")
+     }
+ 
+     override fun send(text: String) = Chat.io.execute { Chat.engine().write(account, peer, text) }
+diff --git a/src/com/android/messaging/etesian/access/Whose.kt b/src/com/android/messaging/etesian/access/Whose.kt
+index e690381..6f5c0bb 100644
+--- a/src/com/android/messaging/etesian/access/Whose.kt
++++ b/src/com/android/messaging/etesian/access/Whose.kt
+@@ -124,6 +124,11 @@ object Whose {
+         s.people(ctx).filterValues { l -> crowd.within(people, l?.map { crowd.chat(it.protocol, it.address, it.person) }) }.keys
+     }
+ 
++    /** Whether somebody with this address is among each of [people]: of a chat on [protocol], null for a number. */
++    fun person(ctx: Context, protocol: String?, address: String, people: List<People>, sure: Boolean = false): Boolean = all(people) || runCatching {
++        Crowd(PhoneBook.now(ctx)).let { c -> c.within(people, listOf(if (protocol == null) c.text(address) else c.chat(protocol, address, sure))) }
++    }.getOrDefault(false)
++
+     /** Whether everyone in [conversation] is among each of [people]. */
+     fun within(ctx: Context, conversation: String, people: List<People>): Boolean = all(people) || runCatching {
+         val s = Chats.of(conversation)
+diff --git a/src/com/android/messaging/etesian/send/Numbers.kt b/src/com/android/messaging/etesian/send/Numbers.kt
+new file mode 100644
+index 0000000..37852c5
+--- /dev/null
++++ b/src/com/android/messaging/etesian/send/Numbers.kt
+@@ -0,0 +1,64 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.send
++
++import com.bompotis.etesian.messaging.access.Caution
++import com.google.i18n.phonenumbers.PhoneNumberUtil
++import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberType
++import com.google.i18n.phonenumbers.ShortNumberInfo
++
++/** Etesian: what there is to know of a number before a message goes there without the user having typed it. Needs no Android. */
++object Numbers {
++    sealed interface Checked
++    /** [number]: the one written to, without anything in it that is not dialled. */
++    data class Fine(val number: String, val cautions: Set<Caution>) : Checked
++    object Emergency : Checked
++    /** Not a number of anybody's. */
++    object None : Checked
++
++    private val FORM = Regex("\\+?[\\p{Nd}\\s\u00A0().\\-/\\u2010-\\u2015]+")
++    private val COSTS = setOf(PhoneNumberType.PREMIUM_RATE, PhoneNumberType.SHARED_COST, PhoneNumberType.PERSONAL_NUMBER,
++        PhoneNumberType.UAN, PhoneNumberType.PAGER, PhoneNumberType.VOICEMAIL)
++    /** A person's number has more digits than this. */
++    private const val SHORT = 6
++    private const val LONGEST = 15
++
++    fun looksLikeOne(s: String) = FORM.matches(s.trim()) && s.count { it.isDigit() } >= 2
++
++    /**
++     * [country]: where the phone's SIM is from; [known]: the user has written to it before; [emergency]: what the phone
++     * itself takes for an emergency number. In doubt a number is an emergency one, or one to be careful with.
++     */
++    fun check(words: String, country: String?, known: Boolean, emergency: (String) -> Boolean = { false }): Checked {
++        if (!looksLikeOne(words)) return None
++        val digits = words.filter { it.isDigit() }.map { Character.digit(it, 10) }.joinToString("")
++        if (digits.length > LONGEST) return None
++        val number = (if (words.trim().startsWith("+")) "+" else "") + digits
++        val region = country?.uppercase().orEmpty()
++        if (runCatching { emergency(number) || emergency(digits) || helps(digits, region) }.getOrDefault(true)) return Emergency
++        if (digits.length < 2) return None
++        if (digits.length <= SHORT) return Fine(number, setOf(Caution.SHORT))
++        return Fine(number, runCatching { cautions(number, region, known) }.getOrDefault(setOf(Caution.COUNTRY)))
++    }
++
++    private fun helps(digits: String, region: String): Boolean {
++        val short = ShortNumberInfo.getInstance()
++        // the shortest ones are taken for it wherever in the world they are
++        return digits.length <= 3 && PhoneNumberUtil.getInstance().supportedRegions.any { short.isEmergencyNumber(digits, it) } ||
++            region.isNotEmpty() && short.connectsToEmergencyNumber(digits, region)
++    }
++
++    private fun cautions(number: String, region: String, known: Boolean): Set<Caution> {
++        val util = PhoneNumberUtil.getInstance()
++        val n = runCatching { util.parse(number, region.ifEmpty { null }) }.getOrNull()?.takeIf { util.isValidNumber(it) } ?: return setOf(Caution.COUNTRY)
++        val of = util.getRegionCodeForNumber(n)
++        return buildSet {
++            // "001": numbers of no country, such as satellite phones
++            if (util.getNumberType(n) in COSTS || of == "001") add(Caution.COSTS)
++            else if (of == null) add(Caution.COUNTRY)
++            else if (of != region && !known) add(Caution.ABROAD)
++        }
++    }
++}
+diff --git a/src/com/android/messaging/etesian/send/Outgoing.kt b/src/com/android/messaging/etesian/send/Outgoing.kt
+new file mode 100644
+index 0000000..5243773
+--- /dev/null
++++ b/src/com/android/messaging/etesian/send/Outgoing.kt
+@@ -0,0 +1,228 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.send
++
++import android.content.Context
++import android.net.Uri
++import android.provider.ContactsContract.CommonDataKinds.Phone
++import android.telephony.PhoneNumberUtils
++import android.telephony.TelephonyManager
++import com.android.messaging.datamodel.BugleDatabaseOperations
++import com.android.messaging.datamodel.DataModel
++import com.android.messaging.datamodel.action.InsertNewMessageAction
++import com.android.messaging.datamodel.data.MessageData
++import com.android.messaging.datamodel.data.ParticipantData
++import com.android.messaging.etesian.Chats
++import com.android.messaging.etesian.CompanionChat
++import com.android.messaging.etesian.OwnChats
++import com.android.messaging.etesian.access.Whose
++import com.android.messaging.util.ContactUtil
++import com.android.messaging.util.PhoneUtils
++import com.bompotis.etesian.messaging.access.Capability
++import com.bompotis.etesian.messaging.access.Caution
++import com.bompotis.etesian.messaging.access.Crowd
++import com.bompotis.etesian.messaging.access.Outbox
++import com.bompotis.etesian.messaging.access.People
++import com.bompotis.etesian.messaging.access.Recipient
++import com.bompotis.etesian.messaging.access.Whom
++import com.bompotis.etesian.messaging.chat.Chat
++import com.bompotis.etesian.messaging.chat.Drivers
++import com.bompotis.etesian.messaging.chat.Stage
++import com.bompotis.etesian.messaging.chat.Words
++import java.util.concurrent.TimeUnit
++
++/**
++ * Etesian: messages the assistant or another app sends, over the ways Messaging itself sends on: a text (SMS), a chat
++ * of the phone's own accounts, or one through Cloud Companion. Whether one may go is for the access rules to say
++ * (ToolGuard); what never goes, whoever says yes, is refused here: to an emergency number, to a group, and without
++ * encryption into a chat that was encrypted.
++ */
++class Outgoing(ctx: Context) : Outbox {
++    private val app = ctx.applicationContext ?: ctx
++
++    override fun conversation(id: String): Whom = when (Chats.of(id)) {
++        null -> text(id)
++        OwnChats -> own(id)
++        CompanionChat -> companion(id)
++        else -> Whom.None("Nobody can be written to there")
++    }
++
++    override fun person(words: String): Whom {
++        val w = words.trim()
++        return when {
++            Numbers.looksLikeOne(w) -> number(w, null)
++            '@' in w -> address(w)
++            else -> contact(w)
++        }
++    }
++
++    // ---- texts ----
++
++    private fun text(id: String): Whom {
++        val db = DataModel.get().database
++        val who = db.rawQuery("SELECT p.send_destination, c.name FROM conversation_participants cp JOIN participants p ON p._id=cp.participant_id " +
++            "JOIN conversations c ON c._id=cp.conversation_id WHERE cp.conversation_id=?", arrayOf(id)).use { c ->
++            buildList { while (c.moveToNext()) add(c.getString(0).orEmpty() to c.getString(1).orEmpty()) }
++        }
++        return when (who.size) {
++            0 -> Whom.None("There is no such conversation")
++            1 -> if (Numbers.looksLikeOne(who[0].first)) number(who[0].first, who[0].second) else Whom.None("That sender can't be answered")
++            else -> Whom.None("That is a group: a message can be sent to one person only")
++        }
++    }
++
++    private fun number(words: String, name: String?, more: Set<Caution> = emptySet()): Whom {
++        val phone = PhoneUtils.getDefault()
++        if (!phone.isDefaultSmsApp || !phone.isSmsCapable) return Whom.None("Messaging can't send texts on this phone")
++        if (phone.activeSubscriptionCount == 0) return Whom.None("There is no SIM to send a text with")
++        val country = phone.simOrDefaultLocaleCountry
++        val conversation = existing(words)
++        val n = when (val n = Numbers.check(words, country, conversation != null && wrote(conversation), ::emergency)) {
++            is Numbers.Fine -> n
++            Numbers.Emergency -> return Whom.None("Never to an emergency number: the user has to do that")
++            Numbers.None -> return Whom.None("That is not a phone number")
++        }
++        return Whom.One(Recipient(conversation.orEmpty(), name?.ifEmpty { null } ?: contactOf(n.number) ?: n.number, n.number, "SMS", Capability.TEXTS, n.cautions + more))
++    }
++
++    private fun emergency(n: String) = PhoneNumberUtils.isEmergencyNumber(n) ||
++        runCatching { app.getSystemService(TelephonyManager::class.java).isEmergencyNumber(n) }.getOrDefault(false)
++
++    private fun existing(number: String): String? {
++        val db = DataModel.get().database
++        return BugleDatabaseOperations.getConversationFromOtherParticipantDestination(db, PhoneUtils.getDefault().getCanonicalBySimLocale(number))
++            ?: BugleDatabaseOperations.getConversationFromOtherParticipantDestination(db, number)
++    }
++
++    /** Whether a text went there before. */
++    private fun wrote(conversation: String) = DataModel.get().database.rawQuery("SELECT 1 FROM messages WHERE conversation_id=? AND message_status IN (" +
++        "${MessageData.BUGLE_STATUS_OUTGOING_COMPLETE}, ${MessageData.BUGLE_STATUS_OUTGOING_DELIVERED}) LIMIT 1", arrayOf(conversation)).use { it.moveToFirst() }
++
++    // ---- contacts ----
++
++    private class Contact(val id: Long, val name: String, val number: String, val rank: Int)
++
++    private fun contacts(uri: Uri): List<Contact> = if (!ContactUtil.hasReadContactsPermission()) emptyList() else runCatching {
++        app.contentResolver.query(uri, arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.IS_SUPER_PRIMARY, Phone.TYPE), null, null, null)?.use { c ->
++            buildList {
++                while (c.moveToNext()) add(Contact(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty(),
++                    if (c.getInt(3) != 0) 2 else if (c.getInt(4) == Phone.TYPE_MOBILE) 1 else 0))
++            }
++        }
++    }.getOrNull().orEmpty()
++
++    /** The name a number is saved under; null when it is not, or is under several. */
++    private fun contactOf(number: String): String? = runCatching {
++        ContactUtil.lookupDestination(app, number).performSynchronousQuery()?.use { c ->
++            buildSet { while (c.moveToNext()) add(c.getString(ContactUtil.INDEX_DISPLAY_NAME)) }.singleOrNull()
++        }
++    }.getOrNull()?.ifEmpty { null }
++
++    /**
++     * Somebody by the name they have in the phone's contacts, and there alone: anybody can call themselves anything in
++     * a chat. How many there are of a name is said, never who.
++     */
++    private fun contact(name: String): Whom {
++        if (name.length < 2) return Whom.None("Say whom to write to: a contact's full name, or a number")
++        val found = contacts(Uri.withAppendedPath(Phone.CONTENT_FILTER_URI, Uri.encode(name))).filter { Numbers.looksLikeOne(it.number) }
++        val full = found.filter { it.name.equals(name, ignoreCase = true) }
++        val called = full.ifEmpty { found }
++        if (called.isEmpty()) return Whom.None("No contact with a phone number is called that")
++        if (called.map { it.id }.distinct().size > 1) return Whom.None("Several contacts are called that: ask the user for the full name or the number")
++        val numbers = called.distinctBy { PhoneUtils.getDefault().getCanonicalBySimLocale(it.number) }
++        val best = numbers.sortedByDescending { it.rank }.let { l -> l.firstOrNull { n -> existing(n.number)?.let(::wrote) == true } ?: l.first() }
++        return number(best.number, best.name, if (numbers.size > 1 || full.isEmpty()) setOf(Caution.GUESSED) else emptySet())
++    }
++
++    // ---- chats ----
++
++    private fun <T> chats(f: () -> T): T = Chat.io.submit(f).get(20, TimeUnit.SECONDS)
++
++    private fun own(id: String): Whom {
++        val (account, peer) = OwnChats.key(id)
++        if (!Chat.available) return Whom.None("There is no such chat")
++        return chats {
++            val db = Chat.engine().db
++            val c = db.conv(account, peer)
++            when {
++                c == null -> Whom.None("There is no such chat")
++                !c.encrypted && db.everEncrypted(account, peer) ->
++                    Whom.None("This chat was encrypted and its encryption is off now: only the user can write there")
++                else -> Whom.One(Recipient(id, c.title, peer, OwnChats.SERVICE, if (c.encrypted) Capability.ENCRYPTED else Capability.CHATS))
++            }
++        }
++    }
++
++    private fun companion(id: String): Whom {
++        CompanionChat.init(app)
++        val conn = CompanionChat.connOf(id); val peer = CompanionChat.peerOf(id)
++        val c = (if (CompanionChat.shown(app)) CompanionChat.conv(conn, peer) else null) ?: return Whom.None("There is no such chat")
++        val network = conn.substringBefore(':')
++        if (network == "irc" && !Crowd.onePerson(network, peer) || network == "matrix" && peer.startsWith("!"))
++            return Whom.None("That is a group: a message can be sent to one person only")
++        // of some networks the address does not tell a person from a group; a contact's is a person's
++        val one = Crowd.onePerson(network, peer) || Whose.person(app, network, peer, listOf(People.SAVED))
++        return Whom.One(Recipient(id, c.name, peer, CompanionChat.service(conn), Capability.CHATS, if (one) emptySet() else setOf(Caution.SEVERAL)))
++    }
++
++    /** A chat's address: a chat there is, else a new one from the phone's own account. */
++    private fun address(words: String): Whom {
++        val bare = Crowd.bare("xmpp", words)
++        val there = (if (Chat.available) chats { Chat.engine().db.convs().filter { it.peer == bare }.map { OwnChats.id(it.account, it.peer) } } else emptyList()) +
++            (if (CompanionChat.shown(app)) { CompanionChat.init(app); CompanionChat.convs().filter { it.peer.equals(words, true) || it.peer.equals(bare, true) }.map { it.id } } else emptyList())
++        if (there.size == 1) return conversation(there[0])
++        if (there.size > 1) return Whom.None("There are several chats with that address: find a message of the right one and use its ref")
++        if (!Chat.available) return Whom.None("There is no chat with that address")
++        val peer = Drivers.valid(bare) ?: return Whom.None("That is no chat address")
++        val account = chats { Chat.engine().db.accounts() }.let { l -> if (l.any { it.address == peer }) null else l.firstOrNull() } ?: return Whom.None("There is no chat with that address")
++        return Whom.One(Recipient(OwnChats.id(account.id, peer), peer, peer, OwnChats.SERVICE, Capability.ENCRYPTED))
++    }
++
++    // ---- the people, and sending ----
++
++    override fun within(to: Recipient, people: List<People>): Boolean = when (Chats.of(to.conversation)) {
++        null -> Whose.person(app, null, to.address, people)
++        OwnChats -> Whose.person(app, "xmpp", to.address, people, sure = true)
++        CompanionChat -> Whose.person(app, CompanionChat.connOf(to.conversation).substringBefore(':'), to.address, people)
++        else -> false
++    }
++
++    /** Why a chat's message can't be sent, which shows at once; null while it is on its way or waits for a connection. */
++    private fun failure(id: Long, name: String): String? {
++        repeat(10) {
++            val m = chats { Chat.engine().db.message(id) } ?: return null
++            if (m.stage == Stage.FAILED) return "It was not sent and stays in the chat: " + Words.failure(app, m, name)
++            if (m.stage >= Stage.SENT) return null
++            Thread.sleep(400)
++        }
++        return null
++    }
++
++    override fun send(to: Recipient, text: String, by: String): String? = runCatching {
++        when (Chats.of(to.conversation)) {
++            null -> InsertNewMessageAction.insertWritten(ParticipantData.DEFAULT_SELF_SUB_ID, to.address, text, by)
++            OwnChats -> {
++                val (account, peer) = OwnChats.key(to.conversation)
++                val secret = to.kind == Capability.ENCRYPTED
++                var number = 0L
++                val changed = chats {
++                    val e = Chat.engine()
++                    val c = e.db.conv(account, peer)
++                    if (c == null) e.begin(account, peer)
++                    // as it was shown: encrypted or not. What can't be encrypted stays unsent, and says so in the chat
++                    if (c != null && c.encrypted != secret) true
++                    else { e.write(account, peer, text, secret) { id, mid -> number = id; Written.mark(Written.OWN, id, mid, by) }; false }
++                }
++                if (changed) return "The chat's encryption was just changed: ask again"
++                failure(number, to.name)?.let { return it }
++            }
++            CompanionChat -> CompanionChat.send(CompanionChat.connOf(to.conversation), CompanionChat.peerOf(to.conversation), text) { seq ->
++                Written.mark(Written.COMPANION, seq, to.conversation, by)
++            }
++            else -> return "Nobody can be written to there"
++        }
++        null
++    }.getOrElse { "The message could not be sent" }
++}
+diff --git a/src/com/android/messaging/etesian/send/Written.kt b/src/com/android/messaging/etesian/send/Written.kt
+new file mode 100644
+index 0000000..42f331f
+--- /dev/null
++++ b/src/com/android/messaging/etesian/send/Written.kt
+@@ -0,0 +1,79 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.send
++
++import android.content.ContentValues
++import android.content.Context
++import android.database.sqlite.SQLiteDatabase
++import android.database.sqlite.SQLiteOpenHelper
++import android.util.Log
++import com.android.messaging.R
++import java.util.concurrent.ConcurrentHashMap
++
++/**
++ * Etesian: which messages of the user's own were written by the assistant, or by another app. Kept on this phone beside
++ * the messages (etesian_written.db) and shown to the user alone: nothing of it goes to the other side.
++ */
++object Written {
++    private const val TAG = "EtesianWritten"
++    /** The stores a message is in: its number is one of theirs. */
++    const val TEXT = "text"
++    const val OWN = "own"
++    const val COMPANION = "companion"
++    private const val MOST = 5000
++
++    private class Mark(val check: String, val by: String)
++    @Volatile private var app: Context? = null
++    @Volatile private var helper: SQLiteOpenHelper? = null
++    private val marks: ConcurrentHashMap<Pair<String, Long>, Mark> by lazy(::load)
++
++    /** With the application: read in the background, before a conversation shows. */
++    fun start(ctx: Context) {
++        app = ctx.applicationContext ?: ctx
++        Thread({ marks }, "etesian-written").start()
++    }
++
++    private fun db(): SQLiteDatabase = (helper ?: synchronized(this) {
++        helper ?: object : SQLiteOpenHelper(app!!, "etesian_written.db", null, 1) {
++            override fun onCreate(d: SQLiteDatabase) =
++                d.execSQL("CREATE TABLE written(store TEXT NOT NULL, message INTEGER NOT NULL, mark TEXT NOT NULL, writer TEXT NOT NULL, PRIMARY KEY(store, message))")
++            override fun onUpgrade(d: SQLiteDatabase, from: Int, to: Int) {}
++        }.also { helper = it }
++    }).writableDatabase
++
++    private fun load() = ConcurrentHashMap<Pair<String, Long>, Mark>().also { m ->
++        if (app != null) runCatching {
++            db().execSQL("DELETE FROM written WHERE rowid <= (SELECT MAX(rowid) FROM written) - $MOST")
++            db().rawQuery("SELECT store, message, mark, writer FROM written", null).use { c ->
++                while (c.moveToNext()) m[c.getString(0) to c.getLong(1)] = Mark(c.getString(2), c.getString(3))
++            }
++        }.onFailure { Log.w(TAG, "could not be read: ${it.javaClass.simpleName}") }
++    }
++
++    /**
++     * The message [id] of [store] was written by [by] (empty: the assistant). [check]: something of the message itself
++     * that no other with this number has: numbers can begin anew.
++     */
++    @JvmStatic fun mark(store: String, id: Long, check: String, by: String) {
++        marks[store to id] = Mark(check, by)
++        runCatching {
++            db().insertWithOnConflict("written", null, ContentValues().apply { put("store", store); put("message", id); put("mark", check); put("writer", by) },
++                SQLiteDatabase.CONFLICT_REPLACE)
++        }.onFailure { Log.w(TAG, "could not be kept: ${it.javaClass.simpleName}") }
++    }
++
++    /** The message has another number now. */
++    fun moved(store: String, from: Long, to: Long, check: String) {
++        val m = marks.remove(store to from)?.takeIf { it.check == check } ?: return
++        mark(store, to, check, m.by)
++        runCatching { db().delete("written", "store=? AND message=?", arrayOf(store, from.toString())) }
++    }
++
++    /** "By the assistant", beside the message's time; empty for one the user wrote. */
++    @JvmStatic fun by(ctx: Context, store: String, id: Long, check: String): String {
++        val m = marks[store to id]?.takeIf { it.check == check } ?: return ""
++        return if (m.by.isEmpty()) ctx.getString(R.string.etesian_by_assistant) else ctx.getString(R.string.etesian_by_app, m.by)
++    }
++}
+diff --git a/src/com/android/messaging/etesian/widget/WidgetData.kt b/src/com/android/messaging/etesian/widget/WidgetData.kt
+index 06254e0..c4a7084 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetData.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetData.kt
+@@ -16,6 +16,7 @@ import com.android.messaging.etesian.ChatKind
+ import com.android.messaging.etesian.ChatRow
+ import com.android.messaging.etesian.ChatThread
+ import com.android.messaging.etesian.Chats
++import com.android.messaging.etesian.send.Written
+ import com.android.messaging.util.AvatarUriUtil
+ import android.support.v7.mms.pdu.ContentType
+ 
+@@ -78,7 +79,8 @@ object WidgetData {
+                 out += ChatThread.Line(m.messageId.toLongOrNull() ?: 0, if (m.isIncoming) ChatThread.Side.IN else ChatThread.Side.OUT,
+                     words.joinToString("\n").ifEmpty { ctx.getString(if (downloads) R.string.etesian_widget_message else R.string.message_title_manual_download) },
+                     m.receivedTimeStamp, sender = if (m.isIncoming) m.senderDisplayName.orEmpty() else "",
+-                    sending = !m.isIncoming && m.status in SENDING, failed = !m.isIncoming && m.status in FAILED, dim = words.isEmpty())
++                    sending = !m.isIncoming && m.status in SENDING, failed = !m.isIncoming && m.status in FAILED, dim = words.isEmpty(),
++                    by = if (m.isIncoming) "" else Written.by(ctx, Written.TEXT, m.messageId.toLongOrNull() ?: 0, m.receivedTimeStamp.toString()))
+             }
+             out.asReversed()
+         }.orEmpty()
+diff --git a/src/com/android/messaging/etesian/widget/WidgetRules.kt b/src/com/android/messaging/etesian/widget/WidgetRules.kt
+index 0c98251..02073f8 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetRules.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetRules.kt
+@@ -23,7 +23,7 @@ data class WidgetRow(val id: String, val name: String, val label: String, val ic
+ 
+ /** One message as a widget shows it. */
+ data class WidgetLine(val mine: Boolean, val sender: String, val words: Words, val text: String, val time: Long,
+-                      val sending: Boolean, val failed: Boolean, val dim: Boolean)
++                      val sending: Boolean, val failed: Boolean, val dim: Boolean, val by: String = "")
+ 
+ /**
+  * Etesian: what may stand in a widget and what fits in it. Whoever shows a widget (the home screen app) can read
+@@ -56,7 +56,7 @@ object WidgetRules {
+     fun lines(lines: List<ChatThread.Line>, c: Choice, limit: Int = LINES): List<WidgetLine> {
+         val all = lines.filter { it.side != ChatThread.Side.NOTE }.takeLast(limit).map { l ->
+             val w = words(if (l.encrypted) ChatKind.ENCRYPTED else ChatKind.CHAT, c)
+-            WidgetLine(l.side == ChatThread.Side.OUT, l.sender, w, if (w == Words.TEXT) l.text else "", l.time, l.sending, l.failed, l.dim)
++            WidgetLine(l.side == ChatThread.Side.OUT, l.sender, w, if (w == Words.TEXT) l.text else "", l.time, l.sending, l.failed, l.dim, l.by)
+         }
+         return all.filterIndexed { i, l -> l.words == Words.TEXT || i == all.size - 1 }
+     }
+diff --git a/src/com/android/messaging/etesian/widget/WidgetViews.kt b/src/com/android/messaging/etesian/widget/WidgetViews.kt
+index 3a8ad51..d8ee42e 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetViews.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetViews.kt
+@@ -196,7 +196,7 @@ class WidgetViews(private val ctx: Context, private val id: Int, style: EtesianB
+             l.sending -> ctx.getString(R.string.message_status_sending)
+             l.failed -> ctx.getString(R.string.etesian_widget_not_sent)
+             else -> Dates.getWidgetTimeString(l.time, false).toString()
+-        }
++        } + if (l.by.isEmpty()) "" else " | " + l.by
+         v.setTextViewText(R.id.widget_time, time)
+         // on the bubbles, which are the same on every background
+         v.setTextColor(R.id.widget_time, ctx.getColor(if (l.failed) R.color.etesian_widget_wrong_light else if (l.mine) R.color.timestamp_text_outgoing else R.color.timestamp_text_incoming))
+diff --git a/src/com/android/messaging/ui/conversation/ConversationMessageView.java b/src/com/android/messaging/ui/conversation/ConversationMessageView.java
+index 35b4ed1..07d0b61 100644
+--- a/src/com/android/messaging/ui/conversation/ConversationMessageView.java
++++ b/src/com/android/messaging/ui/conversation/ConversationMessageView.java
+@@ -422,6 +422,15 @@ public class ConversationMessageView extends FrameLayout implements View.OnClick
+             statusText = getResources().getString(statusResId);
+         }
+ 
++        // Etesian: written for the user, by the assistant or an app
++        final String by = mData.getIsIncoming() ? "" : com.android.messaging.etesian.send.Written.by(
++                getContext(), com.android.messaging.etesian.send.Written.TEXT,
++                Long.parseLong(mData.getMessageId()), String.valueOf(mData.getReceivedTimeStamp()));
++        if (!by.isEmpty()) {
++            statusText = (TextUtils.isEmpty(statusText)
++                    ? n9TimeStamp(mData.getReceivedTimeStamp()) : statusText) + " | " + by;
++        }
++
+         // We set the text even if the view will be GONE for accessibility
+         mStatusTextView.setText(statusText);
+         final boolean statusVisible = !TextUtils.isEmpty(statusText);

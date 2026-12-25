@@ -13,7 +13,9 @@ data class ToolQuestion(val call: ToolCall, val spec: ToolSpec, val caps: Set<Ca
                         /** For each kind of message in [caps], whose are read; none: everyone's. */
                         val whose: Map<Capability, List<People>>,
                         /** A yes can hold for this model from now on: only for searches, and when it is the model's own rule that asks. */
-                        val always: Boolean)
+                        val always: Boolean,
+                        /** Whom a message goes to, and why this one is asked about beside the rule; null when none is sent. */
+                        val to: Recipient? = null, val cautions: Set<Caution> = emptySet())
 
 /** The user's answer to a [ToolQuestion]. [ALWAYS]: yes, and from now on without asking for this model. */
 enum class Reply { NO, YES, ALWAYS }
@@ -53,6 +55,13 @@ class ToolGuard(
     private val within: (String, List<People>) -> Boolean = { _, _ -> false },
     /** Told of each use, and of each one the user or a rule refused. */
     private val used: (Set<Capability>, Boolean) -> Unit = { _, _ -> },
+    /** Whom a call that sends a message writes to; null: nobody can be written to here. */
+    private val person: (ToolCall) -> Whom? = { null },
+    /** Whether somebody is among each of the people ([Outbox.within]). */
+    private val among: (Recipient, List<People>) -> Boolean = { _, _ -> false },
+    private val sends: Sends? = null,
+    /** The conversation this answers, when a message there began it. */
+    private val answering: String? = null,
 ) : Guard {
     /** Messages were read in this chat, so what a model writes may hold some of them. */
     private var read = false
@@ -76,6 +85,7 @@ class ToolGuard(
 
     override fun check(call: ToolCall, spec: ToolSpec): Decision {
         if (spec.free) return Decision.Go(Scope.NONE)
+        if (spec.capability == Capability.SEND) return send(call, spec)
         var yes = emptySet<Capability>()
         while (true) {
             // read again after each answer: the rules may have changed while the user was asked
@@ -92,6 +102,31 @@ class ToolGuard(
                 Reply.YES -> yes = yes + open
                 Reply.ALWAYS -> { gate.set(model, open.associateWith { Rule.ALLOW }, model.model); yes = yes + open }
             }
+        }
+    }
+
+    /**
+     * One message to one person. It is asked about unless the rule is to allow and nothing speaks against it
+     * ([Sending.cautions], [Sends.free]); a yes is for this message alone. Whom it goes to is found once: who was shown is written to.
+     */
+    private fun send(call: ToolCall, spec: ToolSpec): Decision {
+        val to = when (val w = person(call)) { is Whom.One -> w.to; is Whom.None -> return Decision.No(ToolResult(w.why, true)); null -> return refuse(spec, "Nothing can be sent here") }
+        val text = Sending.text(call.args().optString("text"))
+        if (text.isEmpty()) return Decision.No(ToolResult("The message is empty", true))
+        if (text.length > Sending.MAX_TEXT) return Decision.No(ToolResult("The message is too long: ${Sending.MAX_TEXT} characters at most", true))
+        var yes = false
+        while (true) {
+            val rule = rule(Capability.SEND)
+            if (rule == Rule.DENY || !among(to, whose(Capability.SEND)))
+                return refuse(spec, "Not allowed: the user's settings in Messaging do not let this model write to them")
+            // nobody chose what an app's chat may send
+            val why = Sending.cautions(to, read, answering)
+            val free = !yes && rule == Rule.ALLOW && app == null && why.isEmpty()
+            val go = if (yes) { sends?.add(to.conversation); true } else free && sends?.free(to.conversation) == true
+            if (go) { used(setOf(Capability.SEND), true); return Decision.Go(Scope(setOf(Capability.SEND), to = to)) }
+            val q = ToolQuestion(call, spec, setOf(Capability.SEND), emptyMap(), always = false, to = to, cautions = if (free) setOf(Caution.MANY) else why)
+            if (ask(q) == Reply.NO) return refuse(spec, "The user did not allow this message")
+            yes = true
         }
     }
 

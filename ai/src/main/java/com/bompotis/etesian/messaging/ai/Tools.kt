@@ -2,6 +2,7 @@ package com.bompotis.etesian.messaging.ai
 
 import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Scope
+import com.bompotis.etesian.messaging.access.Whom
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,6 +42,8 @@ interface Toolbox {
     fun run(call: ToolCall, scope: Scope = Scope.NONE): ToolResult
     /** Who else gets what the call is given (an MCP server, by name); null when nobody does. */
     fun recipient(call: ToolCall): String? = null
+    /** Whom a call that sends a message writes to; null when it sends none. */
+    fun person(call: ToolCall): Whom? = null
     /** A short line for the chat: "Searched the phone for “x”". */
     fun describe(call: ToolCall): String = call.name
     /** Ends what the toolbox opened for the chat (MCP sessions). */
@@ -60,6 +63,7 @@ class Toolboxes(private val all: List<Toolbox>) : Toolbox {
     override fun specs() = all.flatMap { it.specs() }.distinctBy { it.name }
     override fun run(call: ToolCall, scope: Scope) = owner(call.name)?.run(call, scope) ?: ToolResult("No such tool: ${call.name}", true)
     override fun recipient(call: ToolCall) = owner(call.name)?.recipient(call)
+    override fun person(call: ToolCall) = owner(call.name)?.person(call)
     override fun describe(call: ToolCall) = owner(call.name)?.describe(call) ?: call.name
     override fun close() = all.forEach { runCatching { it.close() } }
 }

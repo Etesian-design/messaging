@@ -69,6 +69,8 @@ object Access {
     val gate = Gate(file("access.json"), { SystemClock.elapsedRealtime() }, {
         app?.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
     })
+    /** The messages sent for models and apps in the last while, whoever asked for them. */
+    val sends = Sends(file("access_sends.json"), later = { w -> writer.execute(w) })
     val history = History(file("access_history.json"), later = { w -> writer.execute(w) })
 
     /** The numbers other developers' apps are given for messages and chats; their key is made once and stays here. */

@@ -44,8 +44,11 @@ data class People(val kind: Kind, val chosen: List<Chosen> = emptyList()) {
  */
 data class Chosen(val key: String, val name: String, val book: Long)
 
-/** What a model may read of the messages: the kinds, and for each whose ([People] that must all agree; none: everyone). */
-data class Scope(val caps: Set<Capability> = emptySet(), val whose: Map<Capability, List<People>> = emptyMap()) {
+/**
+ * What a model may read of the messages: the kinds, and for each whose ([People] that must all agree; none: everyone).
+ * [to]: the one it may send this one message to.
+ */
+data class Scope(val caps: Set<Capability> = emptySet(), val whose: Map<Capability, List<People>> = emptyMap(), val to: Recipient? = null) {
     /** Whether a kind is read from everyone. */
     fun everyone(c: Capability) = whose[c].orEmpty().all { it.kind == People.Kind.EVERYONE }
     companion object { val NONE = Scope() }

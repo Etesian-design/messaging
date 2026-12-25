@@ -2,6 +2,7 @@
 package com.android.messaging.etesian.widget
 
 import com.android.messaging.etesian.ChatKind
+import com.android.messaging.etesian.ChatThread
 import com.android.messaging.etesian.ChatThread.Line
 import com.android.messaging.etesian.ChatThread.Side
 import org.junit.Assert.assertEquals
@@ -65,6 +66,12 @@ class WidgetRulesTest {
         val lines = listOf(Line(1, Side.IN, "secret", 1, encrypted = true), Line(2, Side.IN, "plain", 2), Line(3, Side.IN, "secret", 3, encrypted = true))
         assertEquals(listOf("plain" to Words.TEXT, "" to Words.ENCRYPTED), WidgetRules.lines(lines, Choice()).map { it.text to it.words })
         assertEquals(listOf("plain"), WidgetRules.lines(lines.take(2), Choice()).map { it.text })
+    }
+
+    @Test fun whoWroteAMessageIsSaidAsInTheConversation() {
+        val l = listOf(ChatThread.Line(1, ChatThread.Side.OUT, "On my way", 1, by = "By the assistant"), ChatThread.Line(2, ChatThread.Side.OUT, "Me again", 2))
+        assertEquals(listOf("By the assistant", ""), WidgetRules.lines(l, Choice()).map { it.by })
+        assertEquals("By the assistant", WidgetRules.lines(l.take(1), Choice(hide = true)).single().by)
     }
 
     @Test fun aSmallWidgetHasTheWordsFirst() {

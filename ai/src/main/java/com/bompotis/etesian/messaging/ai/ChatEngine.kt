@@ -28,8 +28,11 @@ import java.util.concurrent.Executors
  */
 object ChatEngine {
 
-    /** What a chat asks before a tool runs: what the model wants, where it goes, and whether "Always for this model" is offered. */
-    class Ask(val title: String, val detail: String, val always: Boolean)
+    /**
+     * What a chat asks before a tool runs: what the model wants, where it goes, and whether "Always for this model" is
+     * offered. [message]: the whole text that would be sent to somebody; empty when it is no message.
+     */
+    class Ask(val title: String, val detail: String, val always: Boolean, val message: String = "")
 
     /** What a screen showing chats is told. */
     interface Watcher {
@@ -139,7 +142,7 @@ object ChatEngine {
                 runCatching { app.startActivity(Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { Toast.makeText(app, app.getString(R.string.ai_tool_no_app), Toast.LENGTH_SHORT).show() }
             }
-        }, messages = Ai.messages, phoneSearch = Ai.phone)
+        }, messages = Ai.messages, phoneSearch = Ai.phone, outbox = Ai.outbox)
         val toolbox = Toolboxes(listOf(phone, mcp))
         fun ask(ask: Ask): Reply {
             val f = CompletableFuture<Reply>()
@@ -155,7 +158,8 @@ object ChatEngine {
         val guard = ToolGuard(Access.gate, who, origin, { Ai.messages?.kinds() ?: setOf(Capability.TEXTS) },
             ask = { q -> ask(Access.words(app).ask(q, b, m, origin, toolbox.recipient(q.call), toolbox.describe(q.call))) },
             within = { id, p -> Ai.messages?.within(id, p) == true },
-            used = { caps, yes -> Access.history.add(who, Access.words(app).model(b, m), caps, yes) })
+            used = { caps, yes -> Access.history.add(who, Access.words(app).model(b, m), caps, yes) },
+            person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends)
         val agent = Agent(b, m, toolbox, c, object : Agent.Listener {
             override fun text(piece: String) {
                 val now = synchronized(turn.answer) { turn.answer.append(piece); turn.answer.toString() }

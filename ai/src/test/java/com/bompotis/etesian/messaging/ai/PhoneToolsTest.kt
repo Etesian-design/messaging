@@ -3,7 +3,11 @@ package com.bompotis.etesian.messaging.ai
 import android.content.ContextWrapper
 import android.content.Intent
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Outbox
+import com.bompotis.etesian.messaging.access.People
+import com.bompotis.etesian.messaging.access.Recipient
 import com.bompotis.etesian.messaging.access.Scope
+import com.bompotis.etesian.messaging.access.Whom
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -42,8 +46,8 @@ class PhoneToolsTest {
     }
 
     private val clock = { ZonedDateTime.of(2026, 12, 18, 9, 30, 0, 0, ZoneId.of("Europe/Athens")) }
-    private fun tools(messages: MessageSearch? = this.messages, phone: PhoneSearch? = null) =
-        PhoneTools(ContextWrapper(null), { started += it }, messages, phone, clock)
+    private fun tools(messages: MessageSearch? = this.messages, phone: PhoneSearch? = null, outbox: Outbox? = null) =
+        PhoneTools(ContextWrapper(null), { started += it }, messages, phone, outbox, clock)
     private fun names(t: PhoneTools) = t.specs().map { it.name }
 
     @Test fun withoutGlanceTheWholePhoneIsNotOffered() {
@@ -84,7 +88,8 @@ class PhoneToolsTest {
         val t = tools()
         val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), all)
         assertFalse(r.isError)
-        val m = JSONArray(r.content).getJSONObject(0)
+        assertEquals(PhoneTools.QUOTED, JSONObject(r.content).getString("note"))
+        val m = JSONObject(r.content).getJSONArray("messages").getJSONObject(0)
         assertEquals("r1", m.getString("ref")); assertEquals("Anna Smith", m.getString("with")); assertEquals("+30210", m.getString("number"))
         assertEquals("see you at nine", m.getString("text")); assertEquals("received", m.getString("direction")); assertEquals("sms", m.getString("via"))
         assertEquals("nine" to 20, askedMessages.single())
@@ -142,5 +147,36 @@ class PhoneToolsTest {
 
     @Test fun everyToolNamesWhatItNeeds() {
         tools(phone = FakePhone(true)).specs().forEach { assertTrue(it.name, it.free != (it.capability != null)) }
+    }
+
+    /** Who can be written to, faked: what was looked for, and what was sent. */
+    private class FakeOutbox : Outbox {
+        val looked = ArrayList<String>()
+        val sent = ArrayList<Pair<Recipient, String>>()
+        override fun conversation(id: String): Whom { looked += "conversation $id"; return Whom.One(Recipient(id, "Anna Smith", "+30210", "SMS", Capability.TEXTS)) }
+        override fun person(words: String): Whom { looked += words; return if (words == "nobody") Whom.None("No contact is called that") else Whom.One(Recipient("", words, words, "SMS", Capability.TEXTS)) }
+        override fun within(to: Recipient, people: List<People>) = true
+        override fun send(to: Recipient, text: String, by: String): String? { sent += to to text; return if (to.name == "broken") "There is no SIM" else null }
+    }
+
+    @Test fun aMessageGoesToWhomItWasAllowedFor() {
+        val o = FakeOutbox()
+        assertFalse(PhoneTools.SEND in names(tools()))
+        val t = tools(phone = FakePhone(there = true), outbox = o)
+        assertEquals(Capability.SEND, t.specs().single { it.name == PhoneTools.SEND }.capability)
+        fun call(to: String) = ToolCall("1", PhoneTools.SEND, JSONObject().put("to", to).put("text", " On my way\u202E ").toString())
+        t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), all); t.run(ToolCall("2", PhoneTools.SEARCH, """{"query":"anna"}"""), all)
+        // a found message is its conversation, a found contact its number; anything else is looked for as it is
+        listOf("r1", "r2", "+30211").forEach { assertTrue(t.person(call(it)) is Whom.One) }
+        assertEquals(listOf("conversation 7", "+30 210", "+30211"), o.looked)
+        listOf("r9", "", "nobody").forEach { assertTrue(it, t.person(call(it)) is Whom.None) }
+        assertEquals(null, t.person(ToolCall("1", PhoneTools.EMAIL, """{"to":"r1"}""")))
+        assertEquals("Send a message to Anna Smith", t.describe(call("r1")))
+        // without a person it was allowed for nothing goes, whatever the call says
+        assertTrue(t.run(call("r1"), all).isError); assertTrue(o.sent.isEmpty())
+        val bob = Recipient("8", "Bob", "+30212", "SMS", Capability.TEXTS)
+        assertFalse(t.run(call("r1"), Scope(setOf(Capability.SEND), to = bob)).isError)
+        assertEquals(bob to "On my way", o.sent.single())
+        assertEquals("There is no SIM", t.run(call("r1"), Scope(setOf(Capability.SEND), to = bob.copy(name = "broken"))).content)
     }
 }

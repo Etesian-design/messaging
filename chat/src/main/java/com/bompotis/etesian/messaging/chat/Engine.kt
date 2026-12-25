@@ -39,9 +39,10 @@ class Engine(
 
     // ---- a conversation; none of this on the main thread ----
 
-    fun write(account: Long, peer: String, text: String) {
-        val c = db.conv(account, peer)
-        db.write(account, peer, text, c?.encrypted ?: true, UUID.randomUUID().toString(), now())
+    /** [encrypted]: as the conversation is when null; [kept] hears its number and id before anybody sees it. */
+    fun write(account: Long, peer: String, text: String, encrypted: Boolean? = null, kept: (Long, String) -> Unit = { _, _ -> }) {
+        val mid = UUID.randomUUID().toString()
+        kept(db.write(account, peer, text, encrypted ?: db.conv(account, peer)?.encrypted ?: true, mid, now()), mid)
         host.changed()
         run(account)?.flush()
     }

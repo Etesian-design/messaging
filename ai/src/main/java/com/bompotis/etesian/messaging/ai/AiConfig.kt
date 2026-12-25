@@ -52,6 +52,9 @@ object Ai {
     /** Messaging's own search of its messages, for the search_messages tool: set by the app; null leaves the tool out. */
     @Volatile var messages: MessageSearch? = null
 
+    /** Messaging's own way of sending, for the send_message tool: set by the app; null leaves the tool out. */
+    @Volatile var outbox: com.bompotis.etesian.messaging.access.Outbox? = null
+
     /** The search of the whole phone, for search_phone: Glance's ([GlancePhoneSearch]) unless a test set another. */
     @Volatile var phone: PhoneSearch? = null
 

@@ -118,14 +118,14 @@ class AccessFragment : PreferenceFragmentCompat() {
      * opens the list of them. [inherited]: as in [choice].
      */
     private fun PreferenceGroup.whose(who: Subject, name: String, c: Capability, inherited: Pair<String, People>? = null) {
-        val named = who is AppSubject && listOf(Capability.CONVERSATIONS, Capability.OPEN).any { gate.rule(who, it) != Rule.DENY }
+        val named = c != Capability.SEND && who is AppSubject && listOf(Capability.CONVERSATIONS, Capability.OPEN).any { gate.rule(who, it) != Rule.DENY }
         if (gate.rule(who, c) == Rule.DENY && !named) return
         val given = gate.peopleGiven(who, c)
         val now = gate.people(who, c)
         val all = listOfNotNull(inherited?.let { it.first to "" }) + People.Kind.entries.map { words.people(it) to it.id }
         addPreference(ListPreference(context).apply {
             key = "whose_${c.id}"; isPersistent = false; isSingleLineTitle = false
-            title = s(when (c) { Capability.TEXTS -> R.string.access_whose_texts; Capability.CHATS -> R.string.access_whose_chats; else -> R.string.access_whose_encrypted })
+            title = s(when (c) { Capability.TEXTS -> R.string.access_whose_texts; Capability.CHATS -> R.string.access_whose_chats; Capability.SEND -> R.string.access_send_whom; else -> R.string.access_whose_encrypted })
             dialogTitle = title
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
             value = if (inherited != null && given == null) "" else now.kind.id
@@ -148,7 +148,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         c ?: return
         activity?.title = s(R.string.access_chosen)
         val now = gate.peopleGiven(who, c)?.takeIf { it.kind == People.Kind.CHOSEN } ?: People.NOBODY
-        screen.note(name + "\n" + words.capability(c) + "\n" + s(R.string.access_groups))
+        screen.note(name + "\n" + words.capability(c) + "\n" + s(if (c == Capability.SEND) R.string.access_send_people else R.string.access_groups))
         if (!ContactCards.readable(ctx)) screen.note(s(R.string.access_no_contacts))
         screen.row(s(R.string.access_add_contact), key = "add") {
             runCatching { pick.launch(ContactCards.picker()) }.onFailure { Toast.makeText(ctx, R.string.access_no_picker, Toast.LENGTH_SHORT).show() }
@@ -273,7 +273,7 @@ class AccessFragment : PreferenceFragmentCompat() {
                 s(R.string.access_android_settings_summary), key = "android_app") { startActivity(Access.androidSettings(pkg)) }
             if (cap == Capability.TEXTS && Access.readsNotifications(c, pkg)) may.row(s(R.string.access_android_listeners),
                 s(R.string.access_android_listeners_summary), key = "android_listeners") { startActivity(Access.listenerSettings()) }
-            if (cap in Capability.MESSAGES) may.whose(a, name, cap)
+            if (cap in Capability.PEOPLE) may.whose(a, name, cap)
         }
         may.note(s(R.string.access_groups))
         screen.removeAll(a, name)
@@ -291,7 +291,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         activity?.title = b.label
         screen.note(words.runs(Place.of(b)) + "\n" + s(R.string.access_model_note, b.label))
         val may = screen.header(s(R.string.access_may))
-        Capability.entries.filter { it.models }.forEach { may.choice(who, b.label, it); if (it in Capability.MESSAGES) may.whose(who, b.label, it) }
+        Capability.entries.filter { it.models }.forEach { may.choice(who, b.label, it); if (it in Capability.PEOPLE) may.whose(who, b.label, it) }
         may.note(s(R.string.access_groups))
         // the model in use, those chats were held with, and those with choices of their own
         val prefix = ModelSubject.MODEL + id + "/"
@@ -319,7 +319,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         Capability.entries.filter { it.models }.forEach { c ->
             val r = gate.rule(all, c)
             may.choice(who, model, c, inherited = s(R.string.access_as_service, b.label, words.rule(r)) to r)
-            if (c in Capability.MESSAGES) gate.people(all, c).let { p -> may.whose(who, model, c, inherited = s(R.string.access_as_service, b.label, words.who(p)) to p) }
+            if (c in Capability.PEOPLE) gate.people(all, c).let { p -> may.whose(who, model, c, inherited = s(R.string.access_as_service, b.label, words.who(p)) to p) }
         }
         screen.removeAll(who, name)
     }

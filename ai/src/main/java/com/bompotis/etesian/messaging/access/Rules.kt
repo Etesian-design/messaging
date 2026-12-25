@@ -24,6 +24,8 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
     CHATS("chats", true, true),
     /** Search the chats that are encrypted from end to end. */
     ENCRYPTED("encrypted_chats", true, true),
+    /** Write to somebody over SMS or a chat, in the user's name ([Sending]). */
+    SEND("send", false, true),
     /** The list of conversations: names and times; the latest words only with the search of that kind of message. */
     CONVERSATIONS("conversations", true, false),
     /** Show a conversation, an AI chat or the assistant's settings on the screen. */
@@ -45,6 +47,8 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
         fun of(id: String?): Capability? = entries.firstOrNull { it.id == id }
         /** The kinds of messages: what reading one of them needs. */
         val MESSAGES: Set<Capability> = setOf(TEXTS, CHATS, ENCRYPTED)
+        /** Those the user also chooses the people for: whose messages, or who is written to. */
+        val PEOPLE: Set<Capability> = MESSAGES + SEND
     }
 }
 
@@ -76,10 +80,10 @@ data class AppSubject(val pkg: String, val cert: String, override val stamp: Str
                       val glance: Boolean = false, val foreign: Boolean = false) : Subject {
     override val key get() = PREFIX + (if (shared.isEmpty()) pkg else "uid:$shared") + "@" + cert
 
-    /** Glance keeps what it could do before there were rules; encrypted chats are new, so they ask. */
+    /** Glance keeps what it could do before there were rules; what is new asks. */
     override fun default(c: Capability) = when {
         foreign -> Rule.DENY
-        glance && c != Capability.ENCRYPTED -> Rule.ALLOW
+        glance && c != Capability.ENCRYPTED && c != Capability.SEND -> Rule.ALLOW
         else -> Rule.ASK
     }
 

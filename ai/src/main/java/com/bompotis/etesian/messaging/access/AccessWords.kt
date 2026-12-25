@@ -18,6 +18,7 @@ class AccessWords(private val ctx: Context) {
         Capability.TEXTS -> R.string.access_texts
         Capability.CHATS -> R.string.access_chats
         Capability.ENCRYPTED -> R.string.access_encrypted
+        Capability.SEND -> R.string.access_send
         Capability.CONVERSATIONS -> R.string.access_conversations
         Capability.OPEN -> R.string.access_open
         Capability.ASSISTANT -> R.string.access_assistant
@@ -30,6 +31,8 @@ class AccessWords(private val ctx: Context) {
 
     /** What needs saying beside the name; null when the name says it all. */
     fun note(c: Capability, r: Rule, model: Boolean): String? = when {
+        c == Capability.SEND && r == Rule.ASK -> s(R.string.access_send_ask_note)
+        c == Capability.SEND && r == Rule.ALLOW -> s(R.string.access_send_allow_note)
         c == Capability.CONVERSATIONS -> s(R.string.access_conversations_note)
         c == Capability.PHONE -> s(R.string.access_phone_note)
         c == Capability.MCP && r == Rule.ASK -> s(R.string.access_mcp_ask_note)
@@ -69,6 +72,7 @@ class AccessWords(private val ctx: Context) {
     /** What needs saying beside the choice of people for [who]; null when nothing does. */
     fun peopleNote(who: Subject, c: Capability, p: People): String? = when {
         p.kind == People.Kind.EVERYONE -> null
+        c == Capability.SEND -> if (ContactCards.readable(ctx)) null else s(R.string.access_no_contacts_send)
         !ContactCards.readable(ctx) -> s(R.string.access_no_contacts)
         // not said of an app that has every text, or each new message, from Android
         c == Capability.TEXTS && p.kind == People.Kind.SAVED -> s(R.string.access_saved_codes).takeIf { (who as? AppSubject)?.let { around(it.pkg) } == null }
@@ -121,6 +125,8 @@ class AccessWords(private val ctx: Context) {
 
     /** The question in a chat before a tool runs. [recipient]: who else is sent what the call is given; [line]: what it does. */
     fun ask(q: ToolQuestion, b: Backend, model: String, origin: AppSubject?, recipient: String?, line: String): ChatEngine.Ask {
+        if (q.to != null) return ChatEngine.Ask(s(R.string.access_q_send, q.to.name), (listOf(address(q.to)) + cautions(q.cautions) +
+            listOfNotNull(origin?.let { s(R.string.access_q_started, app(it)) })).joinToString("\n"), false, Sending.text(q.call.args().optString("text")))
         val search = q.spec.capability == Capability.TEXTS || q.spec.capability == Capability.PHONE
         val title = when {
             search -> s(R.string.access_q_search, q.call.args().optString("query").take(200))
@@ -134,6 +140,21 @@ class AccessWords(private val ctx: Context) {
             origin?.let { s(R.string.access_q_started, app(it)) })
         return ChatEngine.Ask(title, detail.joinToString("\n"), q.always)
     }
+
+    /** "+30 210 123 · SMS", and whether it goes encrypted. */
+    fun address(to: Recipient) = listOfNotNull(to.address, to.network, s(R.string.access_q_send_encrypted).takeIf { to.kind == Capability.ENCRYPTED }).joinToString(" · ")
+
+    /** Why a message is asked about, for what the rule does not say. */
+    fun cautions(c: Set<Caution>) = c.sorted().map { s(when (it) {
+        Caution.COSTS -> R.string.access_send_costs
+        Caution.SHORT -> R.string.access_send_short
+        Caution.ABROAD -> R.string.access_send_abroad
+        Caution.COUNTRY -> R.string.access_send_country
+        Caution.GUESSED -> R.string.access_send_guessed
+        Caution.SEVERAL -> R.string.access_send_several
+        Caution.READ -> R.string.access_send_read
+        Caution.MANY -> R.string.access_send_many
+    }) }
 
     // ---- another developer's app that asks ----
 
