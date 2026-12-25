@@ -5,8 +5,12 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-/** A conversation: its title is its first prompt. [backend] and [model] are what it talks to. */
-data class Chat(val id: Long, val title: String, val backend: String, val model: String, val created: Long, val updated: Long)
+/**
+ * A conversation: its title is its first prompt. [backend] and [model] are what it talks to. [origin]: the app that
+ * started it ([com.bompotis.etesian.messaging.access.AppSubject] as JSON), whose rules hold in it too; empty when the user did.
+ */
+data class Chat(val id: Long, val title: String, val backend: String, val model: String, val created: Long, val updated: Long,
+                val origin: String = "")
 
 /** A message as kept: [Message] with where it is. */
 data class Stored(val id: Long, val chat: Long, val message: Message, val created: Long)
@@ -19,7 +23,7 @@ data class Hit(val chat: Chat, val messageId: Long, val snippet: String)
  * what is not text: tool calls and results), and a full-text index (FTS4) over the messages for search. Older phones'
  * SQLite without the unicode61 tokenizer fall back to the simple one; without FTS at all, LIKE.
  */
-class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats.db", null, 2) {
+class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats.db", null, 3) {
     companion object {
         @Volatile private var one: ChatStore? = null
         fun of(ctx: Context): ChatStore = one ?: synchronized(this) { one ?: ChatStore(ctx.applicationContext).also { one = it } }
@@ -55,7 +59,8 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, backend TEXT NOT NULL, " +
-            "model TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)")
+            "model TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, " +
+            "origin TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE, " +
             "role TEXT NOT NULL, content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX messages_chat ON messages(chat, id)")
@@ -84,6 +89,8 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             db.execSQL("ALTER TABLE chats ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE chats SET seen = IFNULL((SELECT MAX(id) FROM messages m WHERE m.chat = chats.id), 0)")
         }
+        // 3: which app started a chat
+        if (old < 3) db.execSQL("ALTER TABLE chats ADD COLUMN origin TEXT NOT NULL DEFAULT ''")
     }
 
     /** A chat for a list: its newest words (an answer's or the user's; tool steps skipped) and whether an answer came unread. */
@@ -95,7 +102,7 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             "(SELECT m.role FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
             "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.role = 'assistant' AND m.content <> '' AND m.id > c.seen) " +
             "FROM chats c ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
-        buildList { while (c.moveToNext()) add(Summary(chat(c), c.getString(6).orEmpty(), c.getString(7).orEmpty(), c.getInt(8) != 0)) }
+        buildList { while (c.moveToNext()) add(Summary(chat(c), c.getString(7).orEmpty(), c.getString(8).orEmpty(), c.getInt(9) != 0)) }
     }
 
     /** Everything in the chat so far is read. */
@@ -105,9 +112,9 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
     }
 
     private fun chat(c: android.database.Cursor, at: Int = 0) =
-        Chat(c.getLong(at), c.getString(at + 1), c.getString(at + 2), c.getString(at + 3), c.getLong(at + 4), c.getLong(at + 5))
+        Chat(c.getLong(at), c.getString(at + 1), c.getString(at + 2), c.getString(at + 3), c.getLong(at + 4), c.getLong(at + 5), c.getString(at + 6))
 
-    private val chatCols = "c.id, c.title, c.backend, c.model, c.created, c.updated"
+    private val chatCols = "c.id, c.title, c.backend, c.model, c.created, c.updated, c.origin"
 
     fun chats(limit: Int = 200): List<Chat> = readableDatabase.rawQuery(
         "SELECT $chatCols FROM chats c ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
@@ -123,9 +130,10 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
     }
 
     /** A new chat, titled by its first prompt. */
-    fun create(firstPrompt: String, backend: String, model: String, now: Long = System.currentTimeMillis()): Long =
+    fun create(firstPrompt: String, backend: String, model: String, now: Long = System.currentTimeMillis(), origin: String = ""): Long =
         writableDatabase.insertOrThrow("chats", null, ContentValues().apply {
             put("title", title(firstPrompt)); put("backend", backend); put("model", model); put("created", now); put("updated", now)
+            put("origin", origin)
         })
 
     fun add(chat: Long, m: Message, now: Long = System.currentTimeMillis()): Long {
@@ -182,18 +190,21 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
 
     fun delete(chat: Long) { writableDatabase.delete("chats", "id = ?", arrayOf(chat.toString())) }
 
-    /** Chats whose messages or title hold every word of [q] (as word starts), newest first, one hit per chat. */
-    fun search(q: String, limit: Int = 8): List<Hit> {
+    /**
+     * Chats whose messages or title hold every word of [q] (as word starts), newest first, one hit per chat. [may]:
+     * whether the one who asks may see a message (its chat, its id); one it may not is as if it were not there.
+     */
+    fun search(q: String, limit: Int = 8, may: (Long, Long) -> Boolean = { _, _ -> true }): List<Hit> {
         val match = ftsQuery(q) ?: return emptyList()
         val db = readableDatabase
         val hits = LinkedHashMap<Long, Hit>()
         if (fts) runCatching {
             db.rawQuery("SELECT $chatCols, m.id, snippet(messages_fts, '', '', '…', -1, 10) FROM messages_fts " +
                 "JOIN messages m ON m.id = messages_fts.docid JOIN chats c ON c.id = m.chat " +
-                "WHERE messages_fts MATCH ? ORDER BY c.updated DESC, m.id LIMIT ${limit * 6}", arrayOf(match)).use { c ->
+                "WHERE messages_fts MATCH ? ORDER BY c.updated DESC, m.id LIMIT 500", arrayOf(match)).use { c ->
                 while (c.moveToNext() && hits.size < limit) {
                     val ch = chat(c)
-                    if (ch.id !in hits) hits[ch.id] = Hit(ch, c.getLong(6), c.getString(7).replace(Regex("\\s+"), " ").trim())
+                    if (ch.id !in hits && may(ch.id, c.getLong(7))) hits[ch.id] = Hit(ch, c.getLong(7), c.getString(8).replace(Regex("\\s+"), " ").trim())
                 }
             }
         }.onFailure { fts = false }
@@ -202,10 +213,10 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             val where = words.joinToString(" AND ") { "m.content LIKE ? ESCAPE '\\'" }
             val args = words.map { "%" + it.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" }.toTypedArray()
             db.rawQuery("SELECT $chatCols, m.id, m.content FROM messages m JOIN chats c ON c.id = m.chat WHERE $where " +
-                "ORDER BY c.updated DESC, m.id LIMIT ${limit * 6}", args).use { c ->
+                "ORDER BY c.updated DESC, m.id LIMIT 500", args).use { c ->
                 while (c.moveToNext() && hits.size < limit) {
                     val ch = chat(c)
-                    if (ch.id !in hits) hits[ch.id] = Hit(ch, c.getLong(6), snippet(c.getString(7), q))
+                    if (ch.id !in hits && may(ch.id, c.getLong(7))) hits[ch.id] = Hit(ch, c.getLong(7), snippet(c.getString(8), q))
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Place
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -15,7 +17,7 @@ data class McpServer(val id: String, val label: String, val url: String, val ena
 }
 
 /** A tool an MCP server offers, as it listed it. */
-/** [readOnly]: the server says it changes nothing (annotations.readOnlyHint); every other call asks the user first. */
+/** [readOnly]: the server says it changes nothing (annotations.readOnlyHint): it may run unasked while no message was read. */
 data class McpTool(val name: String, val description: String, val schema: JSONObject, val readOnly: Boolean = false)
 
 /**
@@ -191,17 +193,18 @@ class McpToolbox(private val servers: List<McpServer>) : Toolbox {
             runCatching { client.initialize(); client.tools() }.fold({ tools ->
                 tools.map { t ->
                     val name = (s.prefix + "__" + t.name.replace(Regex("[^A-Za-z0-9_-]"), "_")).take(64)
-                    Entry(s, client, t, ToolSpec(name, "${s.label}: ${t.description}".take(1024), t.schema, confirm = !t.readOnly))
+                    Entry(s, client, t, ToolSpec(name, "${s.label}: ${t.description}".take(1024), t.schema, Capability.MCP, confirm = !t.readOnly))
                 }
             }, { failures += it.message ?: s.label; emptyList() })
         }
     }
 
     override fun specs() = entries.map { it.spec }
-    override fun run(call: ToolCall): ToolResult {
+    override fun run(call: ToolCall, scope: Set<Capability>): ToolResult {
         val e = entries.firstOrNull { it.spec.name == call.name } ?: return ToolResult("No such tool: ${call.name}", true)
         return e.client.call(e.tool.name, call.args())
     }
+    override fun recipient(call: ToolCall): String? = entries.firstOrNull { it.spec.name == call.name }?.server?.let { "${it.label} (${Place.host(it.url)})" }
     override fun describe(call: ToolCall): String {
         val e = entries.firstOrNull { it.spec.name == call.name } ?: return call.name
         return "Called ${e.server.label} · ${e.tool.name}"

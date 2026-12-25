@@ -3,6 +3,7 @@ package com.bompotis.etesian.messaging.ai
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.bompotis.etesian.messaging.access.Capability
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZonedDateTime
@@ -15,7 +16,10 @@ data class FoundMessage(val conversation: String, val message: String, val name:
 
 /** Messaging's own search of its messages (texts, and chats from other networks while they show), in this process. */
 interface MessageSearch {
-    fun search(query: String, limit: Int): List<FoundMessage>
+    /** Only messages of [kinds] ([Capability.MESSAGES]) are looked at. */
+    fun search(query: String, limit: Int, kinds: Set<Capability>): List<FoundMessage>
+    /** The kinds of messages there are on this phone. */
+    fun kinds(): Set<Capability> = setOf(Capability.TEXTS)
     /** The intent that opens the conversation at the message. */
     fun open(m: FoundMessage): Intent
 }
@@ -39,8 +43,8 @@ interface PhoneSearch {
 /**
  * The phone's own tools, run by Messaging: searching its messages ([messages], when the app gives its search), searching the
  * rest of the phone ([phone], offered only when Glance is installed and answers), the date and time, and opening
- * things. Whatever leaves the chat (opening a result, a link, the dialer, a new message) asks the user first
- * ([ToolSpec.confirm]); [start] opens it on the main thread.
+ * things ([start] opens them on the main thread). What a model may do of it is for the [com.bompotis.etesian.messaging.access.Guard]
+ * to say; a search reads only the scope it is given.
  */
 class PhoneTools(
     private val ctx: Context,
@@ -62,6 +66,13 @@ class PhoneTools(
 
         /** What the model may ask the phone's search for: the sections, by a plain name (Glance's, in its contract). */
         val KINDS = listOf("apps", "shortcuts", "contacts", "notifications", "settings", "files", "news")
+        /** The section that can hold messages' words. */
+        const val NOTIFICATIONS = "notifications"
+
+        private fun asked(a: JSONObject) = a.optString("kinds").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+        /** The sections a [SEARCH] call wants: all of them when it names none; empty when it names only unknown ones. */
+        fun kinds(call: ToolCall): Set<String> = asked(call.args()).let { l -> if (l.isEmpty()) KINDS.toSet() else l.filter { it in KINDS }.toSet() }
 
         private fun str(d: String) = "string" to d
     }
@@ -75,25 +86,25 @@ class PhoneTools(
     private val specs = buildList {
         if (messages != null) add(ToolSpec(SEARCH_MESSAGES, "Search the user's text messages (SMS, MMS and chats from other networks) in " +
             "Messaging: by words in the text, the contact's name or the number. Gives each message a ref to open it with $OPEN_RESULT.",
-            ToolSpec.schema(mapOf("query" to str("Words to look for; a message must hold every word")), listOf("query"))))
+            ToolSpec.schema(mapOf("query" to str("Words to look for; a message must hold every word")), listOf("query")), Capability.TEXTS))
         if (phone != null) add(ToolSpec(SEARCH, "Search the user's phone: apps, shortcuts, contacts, notifications, settings pages, files and news " +
             "(only what the user let Glance see; text messages have their own tool). Gives each result a ref to open it with $OPEN_RESULT.",
             ToolSpec.schema(mapOf("query" to str("Words to look for"),
                 "kinds" to str("Optional: comma-separated sections to search, of ${KINDS.joinToString(", ")}; all when empty")),
-                listOf("query"))))
-        add(ToolSpec(DATETIME, "The current date, time, weekday and time zone on the phone.", ToolSpec.schema(emptyMap())))
+                listOf("query")), Capability.PHONE))
+        add(ToolSpec(DATETIME, "The current date, time, weekday and time zone on the phone.", ToolSpec.schema(emptyMap()), free = true))
         if (messages != null || phone != null) add(ToolSpec(OPEN_RESULT, "Open a result found with " +
             listOfNotNull(SEARCH_MESSAGES.takeIf { messages != null }, SEARCH.takeIf { phone != null }).joinToString(" or ") +
-            " on the phone. The user confirms.",
-            ToolSpec.schema(mapOf("ref" to str("The result's ref, like r1")), listOf("ref")), confirm = true))
-        add(ToolSpec(OPEN_URL, "Open a web address in the user's browser. The user confirms.",
-            ToolSpec.schema(mapOf("url" to str("An http or https address")), listOf("url")), confirm = true))
-        add(ToolSpec(DIAL, "Open the phone's dialer with a number typed in (it does not call). The user confirms.",
-            ToolSpec.schema(mapOf("number" to str("The phone number")), listOf("number")), confirm = true))
-        add(ToolSpec(MESSAGE, "Open a new text message, written but not sent: the user sends it. The user confirms.",
-            ToolSpec.schema(mapOf("to" to str("Phone number"), "text" to str("The message")), listOf("to", "text")), confirm = true))
-        add(ToolSpec(EMAIL, "Open a new email, written but not sent: the user sends it. The user confirms.",
-            ToolSpec.schema(mapOf("to" to str("Email address"), "subject" to str("Subject"), "text" to str("The email's text")), listOf("to")), confirm = true))
+            " on the phone.",
+            ToolSpec.schema(mapOf("ref" to str("The result's ref, like r1")), listOf("ref")), Capability.LEAVE, confirm = true))
+        add(ToolSpec(OPEN_URL, "Open a web address in the user's browser.",
+            ToolSpec.schema(mapOf("url" to str("An http or https address")), listOf("url")), Capability.LEAVE, confirm = true))
+        add(ToolSpec(DIAL, "Open the phone's dialer with a number typed in (it does not call).",
+            ToolSpec.schema(mapOf("number" to str("The phone number")), listOf("number")), Capability.LEAVE, confirm = true))
+        add(ToolSpec(MESSAGE, "Open a new text message, written but not sent: the user sends it.",
+            ToolSpec.schema(mapOf("to" to str("Phone number"), "text" to str("The message")), listOf("to", "text")), Capability.LEAVE, confirm = true))
+        add(ToolSpec(EMAIL, "Open a new email, written but not sent: the user sends it.",
+            ToolSpec.schema(mapOf("to" to str("Email address"), "subject" to str("Subject"), "text" to str("The email's text")), listOf("to")), Capability.LEAVE, confirm = true))
     }
 
     override fun specs() = specs
@@ -119,13 +130,13 @@ class PhoneTools(
         }
     }
 
-    override fun run(call: ToolCall): ToolResult {
+    override fun run(call: ToolCall, scope: Set<Capability>): ToolResult {
         val a = call.args()
         // a tool that is not offered in this chat is not run either
         if (specs.none { it.name == call.name }) return ToolResult("No such tool: ${call.name}", true)
         return when (call.name) {
-            SEARCH -> search(a)
-            SEARCH_MESSAGES -> searchMessages(a)
+            SEARCH -> search(call, a, scope)
+            SEARCH_MESSAGES -> searchMessages(a, scope)
             DATETIME -> now().let { t ->
                 ToolResult(JSONObject().put("datetime", t.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
                     .put("weekday", t.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH))
@@ -160,14 +171,17 @@ class PhoneTools(
 
     private fun ref(found: Any): String = "r${refs.size + 1}".also { refs[it] = found }
 
-    private fun search(a: JSONObject): ToolResult {
+    private fun search(call: ToolCall, a: JSONObject, scope: Set<Capability>): ToolResult {
+        if (Capability.PHONE !in scope) return ToolResult("Not allowed", true)
         val q = a.optString("query").trim()
         if (q.isEmpty()) return ToolResult("Give words to search for", true)
-        val asked = a.optString("kinds").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        val kinds = asked.filter { it in KINDS }.toSet()
-        if (asked.isNotEmpty() && kinds.isEmpty()) return ToolResult("Unknown kinds; use ${KINDS.joinToString(", ")}", true)
-        val found = phone!!.search(q, kinds)
-        if (found.isEmpty()) return ToolResult("Nothing found for “$q” (only sections the user allowed are searched)")
+        val wanted = kinds(call)
+        if (wanted.isEmpty()) return ToolResult("Unknown kinds; use ${KINDS.joinToString(", ")}", true)
+        // notifications can hold messages' words: only when the scope has the messages too
+        val kinds = if (scope.any { it in Capability.MESSAGES }) wanted else wanted - NOTIFICATIONS
+        val reads = if (NOTIFICATIONS in kinds) scope else setOf(Capability.PHONE)
+        val found = phone!!.search(q, if (kinds.size == KINDS.size) emptySet() else kinds).filter { it.kind in kinds || it.kind != NOTIFICATIONS }
+        if (found.isEmpty()) return ToolResult("Nothing found for “$q” (only sections the user allowed are searched)", reads = reads)
         val out = JSONArray()
         found.take(20).forEach { r ->
             out.put(JSONObject().put("ref", ref(r)).put("kind", r.kind).put("title", r.title).apply {
@@ -175,14 +189,16 @@ class PhoneTools(
                 if (r.time > 0) put("time", java.time.Instant.ofEpochMilli(r.time).toString())
             })
         }
-        return ToolResult(out.toString())
+        return ToolResult(out.toString(), reads = reads)
     }
 
-    private fun searchMessages(a: JSONObject): ToolResult {
+    private fun searchMessages(a: JSONObject, scope: Set<Capability>): ToolResult {
+        val kinds = scope.filter { it in Capability.MESSAGES }.toSet()
+        if (kinds.isEmpty()) return ToolResult("Not allowed", true)
         val q = a.optString("query").trim()
         if (q.length < 2) return ToolResult("Give words to search for (two letters or more)", true)
-        val found = messages!!.search(q, 20)
-        if (found.isEmpty()) return ToolResult("No message holds “$q”")
+        val found = messages!!.search(q, 20, kinds)
+        if (found.isEmpty()) return ToolResult("No message the user lets you search holds “$q”", reads = kinds)
         val out = JSONArray()
         found.take(20).forEach { m ->
             out.put(JSONObject().put("ref", ref(m)).put("with", m.name.ifEmpty { m.address }).apply {
@@ -191,6 +207,6 @@ class PhoneTools(
                 if (m.timestamp > 0) put("time", java.time.Instant.ofEpochMilli(m.timestamp).toString())
             })
         }
-        return ToolResult(out.toString())
+        return ToolResult(out.toString(), reads = kinds)
     }
 }

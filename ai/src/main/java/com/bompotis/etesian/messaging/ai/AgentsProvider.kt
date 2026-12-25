@@ -8,6 +8,13 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import com.bompotis.etesian.messaging.access.Access
+import com.bompotis.etesian.messaging.access.AppSubject
+import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Doors
+import com.bompotis.etesian.messaging.access.Readback
+import com.bompotis.etesian.messaging.access.Rule
+import com.bompotis.etesian.messaging.access.Subject
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -53,7 +60,7 @@ object Agents {
         (if (message > 0) "l.$EXTRA_MESSAGE=$message;" else "") + "end"
 
     /** Where an answer's text is read: opened once, for reading. */
-    fun answerUri(pkg: String, request: String) = "content://$pkg$AUTHORITY_SUFFIX/$PATH_ANSWERS/$request"
+    fun answerUri(authority: String, request: String) = "content://$authority/$PATH_ANSWERS/$request"
 
     fun searchRow(n: Int, h: Hit, backendLabel: String, pkg: String): Array<Any?> =
         arrayOf(n.toLong(), h.chat.id, h.messageId, h.chat.title, h.snippet, h.chat.updated, backendLabel, openUri(pkg, h.chat.id, h.messageId))
@@ -61,12 +68,17 @@ object Agents {
 
 /**
  * The assistant for other Etesian apps (docs/agents-api.md): whether it is set up, a one-shot answer streamed through a
- * pipe (asked for with a call, read by opening its URI), starting a chat with a prompt, keeping a finished question and answer as a chat, and searching the chats. Only
- * apps holding [Agents.PERMISSION] (signature) get in; no key and no setting ever leaves through here.
+ * pipe (asked for with a call, read by opening its URI), starting a chat with a prompt, keeping a finished question and
+ * answer as a chat, and searching the chats. Only apps holding [Agents.PERMISSION] (signature) get in, and each does
+ * only what the user lets it ([Access], docs/access.md); no key and no setting ever leaves through here.
  */
-class AgentsProvider : ContentProvider() {
+open class AgentsProvider : ContentProvider() {
     private val pool = Executors.newCachedThreadPool()
     private val answers = Answers(pool)
+
+    /** The suffix this provider's authority has after the app's id. */
+    protected open val suffix get() = Agents.AUTHORITY_SUFFIX
+    protected open fun openUri(uri: String) = uri
 
     override fun onCreate(): Boolean {
         val ctx = context ?: return false
@@ -77,11 +89,26 @@ class AgentsProvider : ContentProvider() {
     private fun ctx(): Context = context!!.applicationContext
 
     /** The manifest guards the provider; a call is checked again here, as calls pass no read or write check of their own. */
-    private fun enforce() { context!!.enforceCallingOrSelfPermission(Agents.PERMISSION, "Etesian Messaging's agents API") }
+    protected open fun enforce() { context!!.enforceCallingOrSelfPermission(Agents.PERMISSION, "Etesian Messaging's agents API") }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         enforce()
         val app = ctx()
+        val who = Access.caller(this)
+        if (method == Agents.CANCEL) return Bundle().apply { putBoolean("cancelled", answers.cancel(arg, owner(who))) }
+        val v = Access.gate.check(who, setOf(Doors.call(method) ?: return null))
+        // whether there is an assistant is asked at every keystroke and is no use of it
+        if (method != Agents.ENABLED) Access.used(app, who, v)
+        Access.told(app, who, v)?.let { told ->
+            // the words an app that knows nothing of access already understands
+            when (method) {
+                Agents.ENABLED -> told.putBoolean("enabled", false)
+                Agents.ANSWER -> told.putString("error", app.getString(R.string.access_told))
+                else -> told.putLong("chat", 0L)
+            }
+            return told
+        }
+        val origin = who as? AppSubject
         // what Glance kept comes over before the first answer, also when another app asks before Messaging was opened
         GlanceImport.runIfDue(app)
         val config = Ai.config(app)
@@ -103,21 +130,20 @@ class AgentsProvider : ContentProvider() {
                     ?: return out.apply { putString("error", "No AI backend is set up in Messaging") }
                 val model = extras?.getString("model")?.ifEmpty { null } ?: b.model
                 // the answer is asked for when its stream is opened (openFile)
-                val id = answers.prepare(b, model, text)
-                out.putString("request", id); out.putString("stream", Agents.answerUri(app.packageName, id))
+                val id = answers.prepare(b, model, text, owner(who))
+                out.putString("request", id); out.putString("stream", Agents.answerUri(app.packageName + suffix, id))
                 out.putString("backend", b.id); out.putString("backend_label", b.label); out.putString("model", model)
             }
-            Agents.CANCEL -> out.putBoolean("cancelled", answers.cancel(arg))
             Agents.ASK -> {
-                val id = ChatEngine.send(app, 0, extras?.getString("text").orEmpty(), extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"))
+                val id = ChatEngine.send(app, 0, extras?.getString("text").orEmpty(), extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
                 out.putLong("chat", id ?: 0L)
-                if (id != null) out.putString("open", Agents.openUri(app.packageName, id))
+                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id)))
             }
             Agents.SAVE -> {
                 val id = ChatEngine.create(app, extras?.getString("question").orEmpty(), extras?.getString("answer").orEmpty(),
-                    extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"))
+                    extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
                 out.putLong("chat", id ?: 0L)
-                if (id != null) out.putString("open", Agents.openUri(app.packageName, id))
+                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id)))
             }
             else -> return null
         }
@@ -131,10 +157,18 @@ class AgentsProvider : ContentProvider() {
         val out = MatrixCursor(Agents.SEARCH_COLUMNS)
         val q = uri.getQueryParameter(Agents.PARAM_QUERY)?.trim().orEmpty()
         if (q.length < 2) return out
+        val who = Access.caller(this)
+        val v = Access.gate.check(who, setOf(Capability.AI_CHATS))
+        Access.used(app, who, v)
+        Access.told(app, who, v)?.let { out.extras = it; return out }
         val config = Ai.config(app)
-        ChatStore.of(app).search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT))).forEachIndexed { n, h ->
+        val store = ChatStore.of(app)
+        val shown = Readback(Access.gate, who!!) { store.messages(it) }
+        store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), shown::may).forEachIndexed { n, h ->
             val b = config.backend(h.chat.backend)
-            out.addRow(Agents.searchRow(n, h, b?.label ?: Providers.of(b?.provider ?: "").name, app.packageName))
+            val row = Agents.searchRow(n, h, b?.label ?: Providers.of(b?.provider ?: "").name, app.packageName)
+            row[row.size - 1] = openUri(row.last() as String)
+            out.addRow(row)
         }
         return out
     }
@@ -149,13 +183,19 @@ class AgentsProvider : ContentProvider() {
         enforce()
         val seg = uri.pathSegments
         if (seg.size != 2 || seg[0] != Agents.PATH_ANSWERS || mode != "r") throw java.io.FileNotFoundException("No such stream: $uri ($mode)")
+        val who = Access.caller(this)
+        fun may() = Access.gate.now(who, Capability.ASSISTANT) == Rule.ALLOW
+        if (!may()) throw java.io.FileNotFoundException(ctx().getString(R.string.access_told))
         val pipe = try { ParcelFileDescriptor.createReliablePipe() } catch (e: IOException) { throw java.io.FileNotFoundException("The answer could not be started") }
-        if (!answers.open(seg[1], PipeSink(pipe[1]))) {
+        if (!answers.open(seg[1], PipeSink(pipe[1]), owner(who), ::may)) {
             runCatching { pipe[0].close() }; runCatching { pipe[1].close() }
             throw java.io.FileNotFoundException("No such request: it was opened already, cancelled, or waited too long")
         }
         return pipe[0]
     }
+
+    /** A request is its app's own: no other opens or stops it. */
+    private fun owner(who: Subject?) = who?.let { it.key + "#" + it.stamp } ?: "?"
 
     /** The write end of the pipe handed to the caller. */
     private class PipeSink(private val pfd: ParcelFileDescriptor) : AnswerSink {
@@ -169,4 +209,15 @@ class AgentsProvider : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int = throw UnsupportedOperationException()
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int = throw UnsupportedOperationException()
+}
+
+/**
+ * The same for other developers' apps, at an authority of its own (".apps.agents"): no permission guards it, so Android
+ * keeps it switched off until the user lets such apps in ([Access.setOthers]), and the gate says no to every app the
+ * user did not let in by name.
+ */
+class OtherAppsAgentsProvider : AgentsProvider() {
+    override val suffix get() = ".apps" + Agents.AUTHORITY_SUFFIX
+    override fun openUri(uri: String) = Doors.forOthersUri(uri)
+    override fun enforce() {}
 }

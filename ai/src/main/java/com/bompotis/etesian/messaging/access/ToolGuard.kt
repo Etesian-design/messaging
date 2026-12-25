@@ -1,0 +1,166 @@
+package com.bompotis.etesian.messaging.access
+
+import com.bompotis.etesian.messaging.ai.Message
+import com.bompotis.etesian.messaging.ai.PhoneTools
+import com.bompotis.etesian.messaging.ai.Stored
+import com.bompotis.etesian.messaging.ai.ToolCall
+import com.bompotis.etesian.messaging.ai.ToolJson
+import com.bompotis.etesian.messaging.ai.ToolResult
+import com.bompotis.etesian.messaging.ai.ToolSpec
+
+/** What the user is asked in a chat before a tool runs: the call, and which capabilities it needs their yes for. */
+data class ToolQuestion(val call: ToolCall, val spec: ToolSpec, val caps: Set<Capability>,
+                        /** A yes can hold for this model from now on: only for searches, and when it is the model's own rule that asks. */
+                        val always: Boolean)
+
+/** The user's answer to a [ToolQuestion]. [ALWAYS]: yes, and from now on without asking for this model. */
+enum class Reply { NO, YES, ALWAYS }
+
+/** What a call may do: run and read [Go.scope], or not run at all ([No.result] is what the model is told). */
+sealed interface Decision {
+    data class Go(val scope: Set<Capability>) : Decision
+    data class No(val result: ToolResult) : Decision
+}
+
+/** What stands between a model and the tools ([com.bompotis.etesian.messaging.ai.Agent] asks it at every step). */
+interface Guard {
+    /** Whether the model is told of the tool at all. */
+    fun offers(spec: ToolSpec): Boolean
+    /** Before a call runs; blocks while the user is asked. */
+    fun check(call: ToolCall, spec: ToolSpec): Decision
+    /** The chat as this model may see it: called before each request. */
+    fun outgoing(messages: List<Message>): List<Message>
+}
+
+/**
+ * The rules in one turn of a chat: the [model]'s, and when an app started the chat the stricter of the app's and the
+ * model's, so that no app gets at messages through the assistant that it may not search itself. Rules are read at
+ * every step: a change holds at once.
+ */
+class ToolGuard(
+    private val gate: Gate,
+    private val model: ModelSubject,
+    /** The app that started the chat; null when the user did. */
+    private val app: AppSubject?,
+    /** The kinds of messages there are on this phone ([Capability.MESSAGES]): nobody is asked about kinds there are none of. */
+    private val kinds: () -> Set<Capability>,
+    /** Puts the question to the user and waits for the answer. */
+    private val ask: (ToolQuestion) -> Reply,
+    /** Told of each use, and of each one the user or a rule refused. */
+    private val used: (Set<Capability>, Boolean) -> Unit = { _, _ -> },
+) : Guard {
+    /** Messages were read in this chat, so what a model writes may hold some of them. */
+    private var read = false
+    /** Something found earlier was left out of what this model was sent. */
+    @Volatile var withheld = false
+        private set
+
+    fun rule(c: Capability): Rule =
+        if (app != null && c.apps) gate.rule(model, c) and gate.now(app, c) else gate.rule(model, c)
+
+    override fun offers(spec: ToolSpec): Boolean = spec.free || when (val c = spec.capability) {
+        null -> false
+        Capability.TEXTS -> kinds().any { rule(it) != Rule.DENY }
+        else -> rule(c) != Rule.DENY
+    }
+
+    override fun check(call: ToolCall, spec: ToolSpec): Decision {
+        if (spec.free) return Decision.Go(emptySet())
+        var yes = emptySet<Capability>()
+        while (true) {
+            // read again after each answer: the rules may have changed while the user was asked
+            val n = need(call, spec) ?: return refuse(spec, "Not allowed: the user's settings in Messaging do not let this model do that")
+            val open = n.ask - yes
+            if (open.isEmpty()) {
+                if (n.scope.any { it in Capability.MESSAGES || it == Capability.PHONE }) read = true
+                used(n.scope, true)
+                return Decision.Go(n.scope)
+            }
+            when (ask(ToolQuestion(call, spec, open, always = spec.capability in SEARCHES && open.all { gate.rule(model, it) == Rule.ASK } &&
+                (app == null || open.none { it.apps && gate.now(app, it) != Rule.ALLOW })))) {
+                Reply.NO -> return refuse(spec, "The user did not allow this")
+                Reply.YES -> yes = yes + open
+                Reply.ALWAYS -> { gate.set(model, open.associateWith { Rule.ALLOW }, model.model); yes = yes + open }
+            }
+        }
+    }
+
+    private fun refuse(spec: ToolSpec, why: String): Decision {
+        spec.capability?.let { used(setOf(it), false) }
+        return Decision.No(ToolResult(why, true))
+    }
+
+    private class Need(val scope: Set<Capability>, val ask: Set<Capability>)
+
+    /** What the call reads or does, and what of it has to be asked; null when it is not allowed. */
+    private fun need(call: ToolCall, spec: ToolSpec): Need? {
+        val c = spec.capability ?: return null
+        fun asks(s: Set<Capability>) = s.filter { rule(it) == Rule.ASK }.toSet()
+        return when (c) {
+            // one search over every kind of message: the kinds that are not allowed are left out
+            Capability.TEXTS -> kinds().filter { rule(it) != Rule.DENY }.toSet().takeIf { it.isNotEmpty() }?.let { Need(it, asks(it)) }
+            Capability.PHONE -> {
+                if (rule(c) == Rule.DENY) return null
+                // a notification holds a message's words: it is there only for who may have every kind of message there is
+                val wanted = PhoneTools.kinds(call)
+                val messages = kinds() + Capability.TEXTS
+                val with = PhoneTools.NOTIFICATIONS in wanted && messages.none { rule(it) == Rule.DENY }
+                if (!with && wanted == setOf(PhoneTools.NOTIFICATIONS)) return null
+                val scope = setOf(c) + if (with) messages else emptySet()
+                Need(scope, asks(scope))
+            }
+            Capability.MCP -> when (rule(c)) {
+                Rule.DENY -> null
+                Rule.ALLOW -> Need(setOf(c), emptySet())
+                // a tool that only reads runs by itself, until messages were read: then what it is given may hold some
+                Rule.ASK -> Need(setOf(c), if (spec.confirm || read) setOf(c) else emptySet())
+            }
+            else -> if (rule(c) == Rule.DENY) null else Need(setOf(c), asks(setOf(c)))
+        }
+    }
+
+    /**
+     * What was found for another model, or is not allowed any longer, is left out, and so is what other models wrote
+     * after they had read it. The model's own words stay: it has them already.
+     */
+    override fun outgoing(messages: List<Message>): List<Message> {
+        var left = false
+        return messages.map { m ->
+            val found = ToolJson.reads(m)
+            when {
+                m.role == Message.TOOL -> {
+                    if (found.isNotEmpty()) read = true
+                    if (found.isEmpty() || found.all { r -> rule(r) == Rule.ALLOW || (rule(r) == Rule.ASK && ToolJson.by(m) == model.destination) }) m
+                    else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
+                }
+                m.role == Message.ASSISTANT && left && ToolJson.by(m) != model.destination ->
+                    Message(m.role, if (m.content.isEmpty()) "" else LEFT_OUT, ToolJson.calls(ToolJson.calls(m).map { it.copy(arguments = "{}") }))
+                else -> m
+            }
+        }
+    }
+
+    companion object {
+        /** What stands where something was left out, for the model. */
+        const val LEFT_OUT = "(Left out: it came from messages this model may not read)"
+        private val SEARCHES = setOf(Capability.TEXTS, Capability.PHONE)
+    }
+}
+
+/**
+ * What an app that searches the AI chats may see of them: an answer can hold the messages it was made from, so a hit
+ * in a chat after messages were read there is given only to an app that may search those messages itself.
+ */
+class Readback(private val gate: Gate, private val app: Subject, private val chat: (Long) -> List<Stored>) {
+    private val chats = HashMap<Long, List<Pair<Long, Set<Capability>>>>()
+
+    /** Whether [message] of [chat] may be shown to the app. */
+    fun may(chat: Long, message: Long): Boolean {
+        if (app === Self) return true
+        val reads = chats.getOrPut(chat) { this.chat(chat).mapNotNull { m -> ToolJson.reads(m.message).takeIf { it.isNotEmpty() }?.let { m.id to it } } }
+        return reads.filter { it.first <= message }.flatMap { it.second }.toSet().all { c ->
+            // what Glance found, Glance has
+            if (c == Capability.PHONE) (app as? AppSubject)?.glance == true else gate.now(app, c) == Rule.ALLOW
+        }
+    }
+}

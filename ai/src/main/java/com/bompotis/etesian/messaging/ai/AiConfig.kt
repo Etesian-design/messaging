@@ -58,6 +58,7 @@ object Ai {
     /** Once per process, before anything is asked: where requests made away from a screen find the app. */
     fun init(ctx: Context) {
         val app = ctx.applicationContext
+        com.bompotis.etesian.messaging.access.Access.init(app)
         CloudCompanion.init(app)
         Local.init(app)
         if (phone == null) phone = GlancePhoneSearch(app)
@@ -151,6 +152,8 @@ class OwnAiConfig(private val ctx: Context) : AiConfig {
         prefs.edit().putString(BACKENDS, toJson(backends().filter { it.id != id })).remove(keyName(id)).apply {
             if (defaultId() == id) remove(DEFAULT)
         }.apply()
+        // the rules for this backend and its models go with it
+        com.bompotis.etesian.messaging.access.Access.forgetBackend(id)
     }
 
     fun setDefault(id: String) = prefs.edit().putString(DEFAULT, id).apply()

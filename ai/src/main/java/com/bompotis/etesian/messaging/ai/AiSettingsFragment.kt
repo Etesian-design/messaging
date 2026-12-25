@@ -12,6 +12,9 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreferenceCompat
+import com.bompotis.etesian.messaging.access.Access
+import com.bompotis.etesian.messaging.access.AccessFragment
+import com.bompotis.etesian.messaging.access.Place
 import java.util.concurrent.Executors
 
 /**
@@ -214,6 +217,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         }
         screen.field("system_prompt", s(R.string.ai_system_prompt), b.systemPrompt, enabled = own != null, lines = true) { v -> edit { it.copy(systemPrompt = v) } }
         screen.switch(s(R.string.ai_use_tools), s(R.string.ai_use_tools_summary), b.tools, enabled = own != null) { on -> edit { it.copy(tools = on) } }
+        access(screen, b)
         screen.row(s(R.string.ai_test), key = "test") {
             toast(s(R.string.ai_testing))
             val withKey = config.withKey(config.backend(id) ?: return@row)
@@ -228,6 +232,11 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         screen.row(s(R.string.ai_remove), key = "remove") {
             confirm(s(R.string.ai_remove_q), s(R.string.ai_delete)) { own.remove(id); back() }
         }
+    }
+
+    /** What this backend's models may do with the messages and the phone: the rules' own page. */
+    private fun access(screen: PreferenceGroup, b: Backend) = screen.row(s(R.string.access_backend_row), Access.words(requireContext()).runs(Place.of(b)), key = "access") {
+        parentFragmentManager.beginTransaction().replace(this.id, AccessFragment.service(b.id)).addToBackStack("access").commit()
     }
 
     private fun menu(title: String, items: List<Pair<String, () -> Unit>>) {
@@ -301,6 +310,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         screen.switch(s(R.string.ai_local_wifi), s(R.string.ai_local_wifi_summary), ModelJob.wifiOnly(c), enabled = own != null) { on -> ModelJob.setWifiOnly(c, on) }
         screen.field("system_prompt", s(R.string.ai_system_prompt), b.systemPrompt, enabled = own != null, lines = true) { v -> edit { it.copy(systemPrompt = v) } }
         screen.switch(s(R.string.ai_use_tools), s(R.string.ai_local_tools_summary), b.tools, enabled = own != null) { on -> edit { it.copy(tools = on) } }
+        access(screen, b)
         screen.row(s(R.string.ai_local_try), key = "local_try") {
             val now = Ai.config(c).backend(b.id) ?: return@row
             if (now.model.isEmpty()) { toast(s(R.string.ai_local_choose)); return@row }

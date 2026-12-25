@@ -1,8 +1,11 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.Decision
+import com.bompotis.etesian.messaging.access.Guard
+
 /**
- * One request of the user's, answered with tools: the model answers; when it calls tools, each runs (those that
- * [ToolSpec.confirm] only once the user allows them) and the results go back, until it answers without calling any,
+ * One request of the user's, answered with tools: the model answers; when it calls tools, each runs (once the [guard]
+ * lets it: the user's rules, and their yes where a rule says to ask) and the results go back, until it answers without calling any,
  * [MAX_ROUNDS] go by, or [call] is cancelled.
  *
  * A server that refuses the tools (a 400 that names them: an old Ollama, a model without tool support) is asked
@@ -14,12 +17,14 @@ class Agent(
     private val toolbox: Toolbox,
     private val call: Call,
     private val listener: Listener,
+    private val guard: Guard,
     /** The model, one answer at a time: [Client.turn]; tests give a fake. */
     private val turn: (List<Message>, List<ToolSpec>, (String) -> Unit) -> Reply =
         { messages, tools, onText -> Client.turn(b, messages, model, call, tools, onText) },
 ) {
     companion object {
         const val MAX_ROUNDS = 8
+        private val STOPPED = Decision.No(ToolResult("Stopped by the user", true))
 
         /** A 400 about tools: the server or model cannot take them. */
         fun refusesTools(e: AiException) = e.code == 400 && Regex("tool|function", RegexOption.IGNORE_CASE).containsMatchIn(e.detail + " " + e.message)
@@ -30,12 +35,12 @@ class Agent(
         fun text(piece: String)
         /** The answer is complete: its text and the tools it called (none: the request is answered). */
         fun answered(text: String, calls: List<ToolCall>)
-        /** Before a tool that needs the user's yes: blocks until they answer; false (or cancelled) and it does not run. */
-        fun allow(call: ToolCall, line: String): Boolean
+        /** An answer's extra, with who wrote it. */
+        fun written(extra: String): String = extra
         /** A tool is running ([line] says what it does). */
         fun running(call: ToolCall, line: String) {}
-        /** A tool's result, as it goes back to the model. */
-        fun result(call: ToolCall, line: String, result: ToolResult)
+        /** A tool's result; returns it as the message that goes back to the model. */
+        fun result(call: ToolCall, line: String, result: ToolResult): Message
         /** Another answer starts (after tool results). */
         fun nextAnswer() {}
         /** The server refused the tools: answered without them. */
@@ -45,34 +50,41 @@ class Agent(
     /** Runs the request; [history] ends with the user's message. Throws [AiException] as [Client.turn] does. */
     fun run(history: List<Message>) {
         val messages = history.toMutableList()
-        var specs = if (b.tools) toolbox.specs() else emptyList()
+        var specs = if (b.tools) toolbox.specs().filter { guard.offers(it) } else emptyList()
         var round = 0
         while (!call.cancelled) {
             // the tools stay offered (Anthropic wants them while the history holds tool calls); the last round's calls are not run
             val last = round == MAX_ROUNDS - 1
+            // before every request: what the rules no longer let this model have is taken out of the chat it is sent
+            val chat = guard.outgoing(messages)
             val reply = try {
-                turn(messages, specs, listener::text)
+                turn(chat, specs, listener::text)
             } catch (e: AiException) {
                 if (specs.isEmpty() || !refusesTools(e)) throw e
                 specs = emptyList(); listener.toolsDropped()
-                turn(messages, specs, listener::text)
+                turn(chat, specs, listener::text)
             }
             val calls = if (call.cancelled || last) emptyList() else reply.calls
             listener.answered(reply.text, calls)
             if (calls.isEmpty()) return
-            messages += Message(Message.ASSISTANT, reply.text, ToolJson.calls(calls))
+            messages += Message(Message.ASSISTANT, reply.text, listener.written(ToolJson.calls(calls)))
             for (c in calls) {
                 val spec = specs.firstOrNull { it.name == c.name }
                 val line = toolbox.describe(c)
-                val result = when {
-                    call.cancelled -> ToolResult("Stopped by the user", true)
-                    spec == null -> ToolResult("No such tool: ${c.name}", true)
-                    spec.confirm && !listener.allow(c, line) -> ToolResult("The user did not allow this", true)
-                    call.cancelled -> ToolResult("Stopped by the user", true)
-                    else -> { listener.running(c, line); runCatching { toolbox.run(c) }.getOrElse { ToolResult(it.message ?: "The tool failed", true) } }
+                val decision = when {
+                    call.cancelled -> STOPPED
+                    spec == null -> Decision.No(ToolResult("No such tool: ${c.name}", true))
+                    else -> guard.check(c, spec)
                 }
-                listener.result(c, line, result)
-                messages += ToolJson.result(c, result, line)
+                val result = when {
+                    decision is Decision.No -> decision.result
+                    call.cancelled -> STOPPED.result
+                    else -> {
+                        listener.running(c, line)
+                        runCatching { toolbox.run(c, (decision as Decision.Go).scope) }.getOrElse { ToolResult(it.message ?: "The tool failed", true) }
+                    }
+                }
+                messages += listener.result(c, line, result)
             }
             if (call.cancelled) return
             round++

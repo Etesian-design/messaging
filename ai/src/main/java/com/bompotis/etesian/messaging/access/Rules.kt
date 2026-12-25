@@ -1,0 +1,169 @@
+package com.bompotis.etesian.messaging.access
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** What the user decided for one capability of one app or model. In order: a later one is stricter. */
+enum class Rule(val id: String) {
+    ALLOW("allow"), ASK("ask"), DENY("deny");
+
+    /** The stricter of the two. */
+    infix fun and(o: Rule): Rule = if (ordinal >= o.ordinal) this else o
+
+    companion object {
+        /** A word this version does not know is a no. */
+        fun of(id: String?): Rule = entries.firstOrNull { it.id == id } ?: DENY
+    }
+}
+
+/** What an app ([apps]) or an AI model ([models]) can be allowed to do with Messaging. [id] is what is kept on disk. */
+enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
+    /** Search the texts (SMS and MMS). */
+    TEXTS("texts", true, true),
+    /** Search the chats from other networks. */
+    CHATS("chats", true, true),
+    /** Search the chats that are encrypted from end to end. */
+    ENCRYPTED("encrypted_chats", true, true),
+    /** The list of conversations: names and times; the latest words only with the search of that kind of message. */
+    CONVERSATIONS("conversations", true, false),
+    /** Show a conversation, an AI chat or the assistant's settings on the screen. */
+    OPEN("open", true, false),
+    /** Whether an assistant is set up, and one-shot answers. */
+    ASSISTANT("assistant", true, false),
+    /** Start an AI chat, or keep a finished question and answer as one. */
+    START_AI("start_ai_chats", true, false),
+    /** Search the AI chats. */
+    AI_CHATS("ai_chats", true, false),
+    /** Search the rest of the phone through Etesian Glance. */
+    PHONE("phone", false, true),
+    /** Call the tools of the user's MCP servers. */
+    MCP("mcp", false, true),
+    /** Open results, links, the dialer, a new text or email (written, never sent). */
+    LEAVE("open_apps", false, true);
+
+    companion object {
+        fun of(id: String?): Capability? = entries.firstOrNull { it.id == id }
+        /** The kinds of messages: what reading one of them needs. */
+        val MESSAGES: Set<Capability> = setOf(TEXTS, CHATS, ENCRYPTED)
+    }
+}
+
+/** Who asks. [stamp] tells one installation, or one address, from another that has the same [key]. */
+sealed interface Subject {
+    val key: String
+    val stamp: String
+    /** The rule while the user has not decided. */
+    fun default(c: Capability): Rule
+}
+
+/** Messaging itself: always let through, also when the rules cannot be read. */
+object Self : Subject {
+    override val key = "self"
+    override val stamp = ""
+    override fun default(c: Capability) = Rule.ALLOW
+}
+
+/**
+ * Another app: its package and the certificate it is signed with, never the name alone. Apps that share a user id
+ * ([shared], its name) can use each other's access, so they are one subject. [stamp] is when it was installed: an app
+ * that was removed and installed again starts anew. [glance]: Etesian Glance, signed as Messaging is. [foreign]:
+ * another developer's app: it has only what the user gave it when it asked, and that only while the user lets such
+ * apps in at all ([Rules.others]).
+ */
+data class AppSubject(val pkg: String, val cert: String, override val stamp: String, val shared: String = "",
+                      val glance: Boolean = false, val foreign: Boolean = false) : Subject {
+    override val key get() = PREFIX + (if (shared.isEmpty()) pkg else "uid:$shared") + "@" + cert
+
+    /** Glance keeps what it could do before there were rules; encrypted chats are new, so they ask. */
+    override fun default(c: Capability) = when {
+        foreign -> Rule.DENY
+        glance && c != Capability.ENCRYPTED -> Rule.ALLOW
+        else -> Rule.ASK
+    }
+
+    /** Kept with a chat the app started. */
+    fun toJson(): String = JSONObject().put("package", pkg).put("cert", cert).put("stamp", stamp).put("shared", shared)
+        .put("glance", glance).put("foreign", foreign).toString()
+
+    companion object {
+        const val PREFIX = "app:"
+        /** What [toJson] wrote; null for none. Text that is not that is an app nobody knows ([UNKNOWN]). */
+        fun fromJson(s: String): AppSubject? = if (s.isEmpty()) null else runCatching {
+            val o = JSONObject(s)
+            AppSubject(o.getString("package"), o.getString("cert"), o.getString("stamp"), o.optString("shared"),
+                o.optBoolean("glance"), o.optBoolean("foreign"))
+        }.getOrDefault(UNKNOWN)
+        val UNKNOWN = AppSubject("?", "?", "?", foreign = true)
+    }
+}
+
+/**
+ * An AI model: [model] of the backend [backend]. A rule for the whole backend ([serviceKey]) holds for each of its
+ * models that has none of its own. [address] is where it is: a rule given for one address says nothing about another.
+ * An empty [model] is the backend as a whole.
+ */
+data class ModelSubject(val backend: String, val model: String, val address: String, val onPhone: Boolean) : Subject {
+    val serviceKey get() = SERVICE + backend
+    override val key get() = if (model.isEmpty()) serviceKey else "$MODEL$backend/$model"
+    override val stamp get() = address
+    /** Where what is found is sent: this model at this address. Kept with each result, so no other model gets it. */
+    val destination get() = "$key@$address"
+
+    override fun default(c: Capability) = when {
+        c == Capability.ENCRYPTED -> Rule.DENY
+        // nothing leaves the phone
+        onPhone && (c == Capability.TEXTS || c == Capability.CHATS || c == Capability.PHONE) -> Rule.ALLOW
+        else -> Rule.ASK
+    }
+
+    companion object {
+        const val SERVICE = "service:"
+        const val MODEL = "model:"
+    }
+}
+
+/** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules.
+ * [foreign]: another developer's app. */
+data class Entry(val stamp: String, val pkg: String = "", val name: String = "", val rules: Map<Capability, Rule> = emptyMap(),
+                 val foreign: Boolean = false)
+
+/** Every decision of the user's, as kept on disk. [others]: other developers' apps may ask for access. */
+data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean = false) {
+    fun toJson(): String = JSONObject().put("version", VERSION).put("others", others).put("who", JSONObject().apply {
+        who.forEach { (k, e) ->
+            put(k, JSONObject().put("stamp", e.stamp).put("package", e.pkg).put("name", e.name).put("foreign", e.foreign).put("rules", JSONObject().apply {
+                e.rules.forEach { (c, r) -> put(c.id, r.id) }
+            }))
+        }
+    }).toString()
+
+    companion object {
+        const val VERSION = 1
+
+        /** Throws when [s] is not what [toJson] writes: half a file must not read as fewer rules. */
+        fun parse(s: String): Rules {
+            val o = JSONObject(s)
+            require(o.getInt("version") == VERSION) { "rules of another version" }
+            val who = o.getJSONObject("who")
+            return Rules(who.keys().asSequence().associateWith { k ->
+                val e = who.getJSONObject(k)
+                val r = e.getJSONObject("rules")
+                Entry(e.getString("stamp"), e.optString("package"), e.optString("name"),
+                    r.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to Rule.of(r.getString(id)) } }.toMap(), e.getBoolean("foreign"))
+            }, o.getBoolean("others"))
+        }
+    }
+}
+
+/** One use of an access, or one that was refused: who, what kind and when. Never what was searched or found. */
+data class Use(val who: String, val name: String, val what: Set<Capability>, val at: Long, val allowed: Boolean) {
+    fun toJson(): JSONObject = JSONObject().put("who", who).put("name", name).put("what", JSONArray(what.map { it.id })).put("at", at).put("allowed", allowed)
+
+    companion object {
+        fun fromJson(o: JSONObject): Use {
+            val a = o.getJSONArray("what")
+            return Use(o.getString("who"), o.optString("name"), (0 until a.length()).mapNotNull { Capability.of(a.getString(it)) }.toSet(),
+                o.getLong("at"), o.optBoolean("allowed"))
+        }
+    }
+}

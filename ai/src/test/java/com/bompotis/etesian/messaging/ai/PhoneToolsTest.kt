@@ -2,6 +2,7 @@ package com.bompotis.etesian.messaging.ai
 
 import android.content.ContextWrapper
 import android.content.Intent
+import com.bompotis.etesian.messaging.access.Capability
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -15,11 +16,14 @@ import java.time.ZonedDateTime
 class PhoneToolsTest {
     private val started = ArrayList<Intent>()
     private val askedMessages = ArrayList<Pair<String, Int>>()
+    private val askedKinds = ArrayList<Set<Capability>>()
+    /** Everything a search can be let read. */
+    private val all = Capability.MESSAGES + Capability.PHONE
     private val anna = FoundMessage("7", "42", "Anna Smith", "+30210", "see you at nine", 1_766_000_000_000, true, "sms")
     private val opened = Intent("opened")
 
     private val messages = object : MessageSearch {
-        override fun search(query: String, limit: Int): List<FoundMessage> { askedMessages += query to limit; return if (query == "nothing") emptyList() else listOf(anna) }
+        override fun search(query: String, limit: Int, kinds: Set<Capability>): List<FoundMessage> { askedMessages += query to limit; askedKinds += kinds; return if (query == "nothing") emptyList() else listOf(anna) }
         override fun open(m: FoundMessage) = opened
     }
 
@@ -50,7 +54,7 @@ class PhoneToolsTest {
             assertEquals(listOf(PhoneTools.SEARCH_MESSAGES, PhoneTools.DATETIME, PhoneTools.OPEN_RESULT) + always.drop(1), names(t))
             assertEquals(1, phone.availableAsked)
             // a model that calls it anyway gets an error, and Glance is not asked
-            assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna"}""")).isError)
+            assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna"}"""), all).isError)
             assertTrue(phone.asked.isEmpty())
         }
     }
@@ -59,7 +63,7 @@ class PhoneToolsTest {
         val phone = FakePhone(there = true)
         val t = tools(phone = phone)
         assertTrue(PhoneTools.SEARCH in names(t) && PhoneTools.OPEN_RESULT in names(t))
-        val r = t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna","kinds":"contacts, files, messages, nonsense"}"""))
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"anna","kinds":"contacts, files, messages, nonsense"}"""), all)
         val first = JSONArray(r.content).getJSONObject(0)
         assertEquals("r1", first.getString("ref")); assertEquals("contacts", first.getString("kind"))
         assertEquals("+30 210", first.getString("detail")); assertEquals("2025-12-17T19:33:20Z", first.getString("time"))
@@ -70,14 +74,14 @@ class PhoneToolsTest {
         assertEquals(listOf("glance-ref-9"), phone.openedRefs)
         assertTrue(started.isEmpty())
         assertTrue(t.run(ToolCall("3", PhoneTools.OPEN_RESULT, """{"ref":"r9"}""")).isError)
-        assertTrue(t.run(ToolCall("4", PhoneTools.SEARCH, """{"query":"x","kinds":"nonsense"}""")).isError)
-        t.run(ToolCall("5", PhoneTools.SEARCH, """{"query":"x"}"""))
+        assertTrue(t.run(ToolCall("4", PhoneTools.SEARCH, """{"query":"x","kinds":"nonsense"}"""), all).isError)
+        t.run(ToolCall("5", PhoneTools.SEARCH, """{"query":"x"}"""), all)
         assertEquals(emptySet<String>(), phone.asked.last().second)
     }
 
     @Test fun messagesAreSearchedInMessagingItself() {
         val t = tools()
-        val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""))
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), all)
         assertFalse(r.isError)
         val m = JSONArray(r.content).getJSONObject(0)
         assertEquals("r1", m.getString("ref")); assertEquals("Anna Smith", m.getString("with")); assertEquals("+30210", m.getString("number"))
@@ -87,15 +91,15 @@ class PhoneToolsTest {
         // opening it starts Messaging's own intent for that message
         assertEquals("Opened “Anna Smith”", t.run(ToolCall("2", PhoneTools.OPEN_RESULT, """{"ref":"r1"}""")).content)
         assertEquals(listOf(opened), started)
-        assertFalse(t.run(ToolCall("3", PhoneTools.SEARCH_MESSAGES, """{"query":"nothing"}""")).isError)
-        assertTrue(t.run(ToolCall("4", PhoneTools.SEARCH_MESSAGES, """{"query":"a"}""")).isError)
+        assertFalse(t.run(ToolCall("3", PhoneTools.SEARCH_MESSAGES, """{"query":"nothing"}"""), all).isError)
+        assertTrue(t.run(ToolCall("4", PhoneTools.SEARCH_MESSAGES, """{"query":"a"}"""), all).isError)
     }
 
     @Test fun refsOfBothSearchesNeverCollide() {
         val phone = FakePhone(there = true)
         val t = tools(phone = phone)
-        t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""))
-        val second = JSONArray(t.run(ToolCall("2", PhoneTools.SEARCH, """{"query":"anna"}""")).content).getJSONObject(0)
+        t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), all)
+        val second = JSONArray(t.run(ToolCall("2", PhoneTools.SEARCH, """{"query":"anna"}"""), all).content).getJSONObject(0)
         assertEquals("r2", second.getString("ref"))
         t.run(ToolCall("3", PhoneTools.OPEN_RESULT, """{"ref":"r2"}"""))
         assertEquals(listOf("glance-ref-9"), phone.openedRefs); assertTrue(started.isEmpty())
@@ -115,5 +119,27 @@ class PhoneToolsTest {
     @Test fun onlyWebAddresses() {
         assertTrue(tools().run(ToolCall("1", PhoneTools.OPEN_URL, """{"url":"file:///sdcard/x"}""")).isError)
         assertTrue(started.isEmpty())
+    }
+
+    @Test fun aSearchReadsOnlyItsScope() {
+        val phone = FakePhone(there = true)
+        val t = tools(phone = phone)
+        val r = t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}"""), setOf(Capability.CHATS))
+        assertEquals(setOf(Capability.CHATS), askedKinds.single()); assertEquals(setOf(Capability.CHATS), r.reads)
+        // nothing found says something as well: it is marked the same
+        assertEquals(setOf(Capability.TEXTS), t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nothing"}"""), setOf(Capability.TEXTS)).reads)
+        // no scope, no search
+        assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH_MESSAGES, """{"query":"nine"}""")).isError)
+        assertTrue(t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}""")).isError)
+        assertEquals(2, askedMessages.size); assertTrue(phone.asked.isEmpty())
+        // the phone without the messages: notifications are left out
+        assertEquals(setOf(Capability.PHONE), t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}"""), setOf(Capability.PHONE)).reads)
+        assertEquals(PhoneTools.KINDS.toSet() - PhoneTools.NOTIFICATIONS, phone.asked.single().second)
+        assertEquals(all, t.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"nine"}"""), all).reads)
+        assertEquals(emptySet<String>(), phone.asked.last().second)
+    }
+
+    @Test fun everyToolNamesWhatItNeeds() {
+        tools(phone = FakePhone(true)).specs().forEach { assertTrue(it.name, it.free != (it.capability != null)) }
     }
 }

@@ -32,38 +32,46 @@ class Answers(
     companion object {
         /** How long a request waits for its stream to be opened. */
         const val PENDING_MS = 60_000L
+        const val NOT_ALLOWED = "Not allowed any longer in Messaging"
     }
 
-    private class Pending(val b: Backend, val model: String, val text: String, val at: Long)
+    private class Pending(val b: Backend, val model: String, val text: String, val at: Long, val owner: String)
+    private class Running(val call: Call, val owner: String)
 
     private val pending = ConcurrentHashMap<String, Pending>()
-    private val running = ConcurrentHashMap<String, Call>()
+    private val running = ConcurrentHashMap<String, Running>()
 
     /** How many are being answered now. */
     fun active() = running.size
 
-    /** A request to answer [text] with [b] (its key in it) and [model]: its id. Nothing is sent until its stream is opened. */
-    fun prepare(b: Backend, model: String, text: String): String {
+    /**
+     * A request to answer [text] with [b] (its key in it) and [model]: its id. Nothing is sent until its stream is
+     * opened. Only [owner], the app that asked, may open or cancel it.
+     */
+    fun prepare(b: Backend, model: String, text: String, owner: String = ""): String {
         val t = now()
         pending.entries.removeIf { t - it.value.at > PENDING_MS }
         val id = UUID.randomUUID().toString()
-        pending[id] = Pending(b, model, text, t)
+        pending[id] = Pending(b, model, text, t, owner)
         return id
     }
 
     /**
      * Starts answering request [id], its text to [sink] from a worker. False (and [sink] is left alone) when there is
-     * no such request waiting: an id never given, one opened already (a request is answered once), cancelled or too old.
+     * no such request of [owner]'s waiting: an id never given, one opened already (a request is answered once), cancelled
+     * or too old. [may] is asked before each piece: once it says no, the answer stops there and fails.
      */
-    fun open(id: String?, sink: AnswerSink): Boolean {
-        val p = pending.remove(id ?: return false) ?: return false
+    fun open(id: String?, sink: AnswerSink, owner: String = "", may: () -> Boolean = { true }): Boolean {
+        val p = pending[id ?: return false]?.takeIf { it.owner == owner } ?: return false
+        if (!pending.remove(id, p)) return false
         if (now() - p.at > PENDING_MS) return false
         val call = Call()
-        running[id] = call
+        running[id] = Running(call, owner)
         executor.execute {
             var failure: String? = null
             try {
                 ask(p.b, listOf(Message(Message.USER, p.text)), p.model, call) { piece ->
+                    if (!call.cancelled && !may()) { failure = NOT_ALLOWED; call.cancel() }
                     if (!call.cancelled) try { sink.write(piece.toByteArray(Charsets.UTF_8)) } catch (e: IOException) { call.cancel() }
                 }
             } catch (e: Exception) {
@@ -78,12 +86,13 @@ class Answers(
 
     /**
      * Stops the answer [id]: its stream ends with what came so far; one not opened yet is dropped. False when there is
-     * none (it ended already).
+     * none of [owner]'s (it ended already).
      */
-    fun cancel(id: String?): Boolean {
-        if (pending.remove(id ?: return false) != null) return true
-        val call = running[id] ?: return false
-        call.cancel()
+    fun cancel(id: String?, owner: String = ""): Boolean {
+        val p = pending[id ?: return false]
+        if (p != null) return p.owner == owner && pending.remove(id, p)
+        val r = running[id]?.takeIf { it.owner == owner } ?: return false
+        r.call.cancel()
         return true
     }
 }

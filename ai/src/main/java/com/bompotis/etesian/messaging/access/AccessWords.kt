@@ -1,0 +1,114 @@
+package com.bompotis.etesian.messaging.access
+
+import android.content.Context
+import com.bompotis.etesian.messaging.ai.Backend
+import com.bompotis.etesian.messaging.ai.ChatEngine
+import com.bompotis.etesian.messaging.ai.CloudCompanion
+import com.bompotis.etesian.messaging.ai.LocalCatalogue
+import com.bompotis.etesian.messaging.ai.R
+
+/** The rules, questions and history in words, the same everywhere. */
+class AccessWords(private val ctx: Context) {
+    private fun s(id: Int, vararg a: Any): String = ctx.getString(id, *a)
+
+    fun rule(r: Rule) = s(when (r) { Rule.ALLOW -> R.string.access_allow; Rule.ASK -> R.string.access_ask; Rule.DENY -> R.string.access_deny })
+
+    /** "Search your texts". */
+    fun capability(c: Capability) = s(when (c) {
+        Capability.TEXTS -> R.string.access_texts
+        Capability.CHATS -> R.string.access_chats
+        Capability.ENCRYPTED -> R.string.access_encrypted
+        Capability.CONVERSATIONS -> R.string.access_conversations
+        Capability.OPEN -> R.string.access_open
+        Capability.ASSISTANT -> R.string.access_assistant
+        Capability.START_AI -> R.string.access_start_ai
+        Capability.AI_CHATS -> R.string.access_ai_chats
+        Capability.PHONE -> R.string.access_phone
+        Capability.MCP -> R.string.access_mcp
+        Capability.LEAVE -> R.string.access_leave
+    })
+
+    /** What needs saying beside the name; null when the name says it all. */
+    fun note(c: Capability, r: Rule, model: Boolean): String? = when {
+        c == Capability.CONVERSATIONS -> s(R.string.access_conversations_note)
+        c == Capability.PHONE -> s(R.string.access_phone_note)
+        c == Capability.MCP && r == Rule.ASK -> s(R.string.access_mcp_ask_note)
+        c == Capability.MCP && r == Rule.ALLOW -> s(R.string.access_mcp_allow_note)
+        c == Capability.LEAVE -> s(R.string.access_leave_note)
+        c == Capability.ENCRYPTED && model -> s(R.string.access_encrypted_note)
+        else -> null
+    }
+
+    fun list(caps: Set<Capability>, between: String = "\n") = Capability.entries.filter { it in caps }.joinToString(between) { capability(it) }
+
+    /** An app by the name it shows on this phone. Apps that share a user id share the access: that is said. */
+    fun app(a: AppSubject): String {
+        val pm = ctx.packageManager
+        val name = runCatching { pm.getApplicationInfo(a.pkg, 0).loadLabel(pm).toString() }.getOrNull()
+            ?.replace(Regex("\\s+"), " ")?.trim()?.take(60)?.ifEmpty { null } ?: a.pkg
+        if (a.shared.isEmpty()) return name
+        val others = runCatching { pm.getPackagesForUid(pm.getApplicationInfo(a.pkg, 0).uid)!!.size - 1 }.getOrDefault(0)
+        return if (others > 0) ctx.resources.getQuantityString(R.plurals.access_app_and_others, others, name, others) else name
+    }
+
+    /** "gpt-5 · OpenAI". */
+    fun model(b: Backend, model: String): String {
+        val name = LocalCatalogue.of(model)?.name ?: CloudCompanion.modelName(b, model)
+        return if (name.isEmpty()) b.label else "$name · ${b.label}"
+    }
+
+    /** What Android itself gives [pkg] of the texts, past the choices made here: told beside them. Null when nothing. */
+    fun around(pkg: String): String? = listOfNotNull(
+        s(R.string.access_android_sms).takeIf { Access.readsSms(ctx, pkg) },
+        s(R.string.access_android_notifications).takeIf { Access.readsNotifications(ctx, pkg) }).joinToString("\n").ifEmpty { null }
+
+    // ---- where a model runs ----
+
+    fun runs(p: Place): String = when {
+        p.where == Where.PHONE -> s(R.string.access_runs_phone)
+        p.where == Where.OWN -> s(R.string.access_runs_own, p.name)
+        p.through.isNotEmpty() -> s(R.string.access_runs_through, p.name, p.through)
+        else -> s(R.string.access_runs_at, p.name)
+    }
+
+    fun sent(p: Place): String = when {
+        p.where == Where.PHONE -> s(R.string.access_sent_phone)
+        p.where == Where.OWN -> s(R.string.access_sent_own, p.name)
+        p.through.isNotEmpty() -> s(R.string.access_sent_through, p.name, p.through)
+        else -> s(R.string.access_sent_to, p.name)
+    }
+
+    // ---- questions ----
+
+    /** The row an app shows to lead to the question. */
+    fun row(q: Question): String = s(R.string.access_row, app(q.app), list(q.caps, ", ").replaceFirstChar { it.lowercase() })
+
+    /** The question in a chat before a tool runs. [recipient]: who else is sent what the call is given; [line]: what it does. */
+    fun ask(q: ToolQuestion, b: Backend, model: String, origin: AppSubject?, recipient: String?, line: String): ChatEngine.Ask {
+        val search = q.spec.capability == Capability.TEXTS || q.spec.capability == Capability.PHONE
+        val title = when {
+            search -> s(R.string.access_q_search, q.call.args().optString("query").take(200))
+            recipient != null -> s(R.string.access_q_mcp, q.spec.name.substringAfter("__"), recipient)
+            else -> s(R.string.access_q_do, line.take(500))
+        }
+        val detail = listOfNotNull(
+            list(q.caps).takeIf { search },
+            sent(Place.of(b, model)).takeIf { search },
+            recipient?.let { s(R.string.access_q_mcp_sent, q.call.arguments.ifBlank { "{}" }.take(600)) },
+            origin?.let { s(R.string.access_q_started, app(it)) })
+        return ChatEngine.Ask(title, detail.joinToString("\n"), q.always)
+    }
+
+    // ---- another developer's app that asks ----
+
+    /** What the user should know before letting it in: only what applies to what it asks for. */
+    fun warnings(caps: Set<Capability>): List<String> {
+        val reads = caps.any { it in Capability.MESSAGES || it == Capability.CONVERSATIONS || it == Capability.AI_CHATS }
+        return listOfNotNull(
+            s(R.string.access_warn_codes).takeIf { Capability.TEXTS in caps },
+            s(R.string.access_warn_read).takeIf { reads && Capability.TEXTS !in caps },
+            s(R.string.access_warn_sent).takeIf { reads },
+            s(R.string.access_warn_cost).takeIf { Capability.ASSISTANT in caps || Capability.START_AI in caps },
+            s(R.string.access_warn_encrypted).takeIf { Capability.ENCRYPTED in caps })
+    }
+}

@@ -152,6 +152,26 @@ class AnswersTest {
         assertFalse(two.call!!.cancelled)
         two.pieces += "<end>"; assertTrue(p2.ended.await(2, TimeUnit.SECONDS))
     }
+
+    @Test fun aRequestIsItsAppsOwn() {
+        val model = Model(); val answers = Answers(pool, model.ask)
+        val id = answers.prepare(b, "m", "mine", "app:a@1#1")
+        val other = Pipe()
+        assertFalse(answers.open(id, other, "app:b@1#1")); assertFalse(answers.cancel(id, "app:b@1#1"))
+        val pipe = Pipe()
+        assertTrue(answers.open(id, pipe, "app:a@1#1")); assertFalse(answers.cancel(id, "app:b@1#1"))
+        assertTrue(answers.cancel(id, "app:a@1#1")); assertTrue(pipe.ended.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test fun anAnswerUnderWayEndsWhenItIsNoLongerAllowed() {
+        val model = Model(); val answers = Answers(pool, model.ask); val pipe = Pipe()
+        val may = java.util.concurrent.atomic.AtomicBoolean(true)
+        assertTrue(answers.open(answers.prepare(b, "m", "hi", "a"), pipe, "a") { may.get() })
+        model.pieces += "One"; assertEquals("One", pipe.read(3))
+        may.set(false); model.pieces += "Two"
+        assertTrue(pipe.ended.await(5, TimeUnit.SECONDS))
+        assertEquals(Answers.NOT_ALLOWED, pipe.failure); assertEquals("", pipe.read(3)); assertTrue(model.call!!.cancelled)
+    }
 }
 
 /** The agents API's parts that need no phone. */
@@ -172,7 +192,7 @@ class AgentsTest {
     }
 
     @Test fun anAnswersStreamIsNamedByItsRequest() {
-        assertEquals("content://com.android.messaging.agents/answers/abc-1", Agents.answerUri("com.android.messaging", "abc-1"))
+        assertEquals("content://com.android.messaging.agents/answers/abc-1", Agents.answerUri("com.android.messaging.agents", "abc-1"))
     }
 
     @Test fun limits() {

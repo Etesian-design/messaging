@@ -1,0 +1,1418 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 992523a..676ac01 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -71,6 +71,14 @@
+         <provider android:authorities="com.bompotis.etesian.glance.ai.chats" />
+         <provider android:authorities="com.bompotis.etesian.glance.search.phone" />
+     </queries>
++    <!-- Etesian: the access question and request (etesian/access) let no other app's window show over them -->
++    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
++    <!-- Etesian: the access page shows the apps that asked for access by their own name and icon -->
++    <queries>
++        <intent>
++            <action android:name="android.intent.action.MAIN" />
++        </intent>
++    </queries>
+     <!-- Etesian: the assistant for other Etesian apps (the agents API). Signature: apps signed as this one is -->
+     <permission
+         android:name="com.bompotis.etesian.permission.AGENTS"
+@@ -343,22 +351,15 @@
+         <!-- Action Services -->
+         <!-- Etesian: bound by the Companion app while the phone is paired with Cloud Companion (texts synced and sent
+              through this phone, as switched on in its account settings). -->
+-        <!-- Etesian: a chat with an AI model (etesian/AiChats). Other Etesian apps open it at a chat and message, or
+-             with a prompt: only holders of the agents permission may. -->
++        <!-- Etesian: a chat with an AI model (etesian/AiChats). Other apps open it through AccessOpenActivity. -->
+         <activity
+             android:name=".etesian.AiChatActivity"
+             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
+-            android:exported="true"
+-            android:permission="com.bompotis.etesian.permission.AGENTS"
++            android:exported="false"
+             android:parentActivityName="com.android.messaging.ui.conversationlist.ConversationListActivity"
+             android:screenOrientation="user"
+             android:theme="@style/BugleTheme.ConversationActivity"
+-            android:windowSoftInputMode="stateHidden|adjustResize">
+-            <intent-filter>
+-                <action android:name="com.bompotis.etesian.messaging.AI_CHAT" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-            </intent-filter>
+-        </activity>
++            android:windowSoftInputMode="stateHidden|adjustResize" />
+         <!-- Etesian: the agents API (etesian-messaging-ai's AgentsProvider): the assistant for holders of the agents
+              permission. The authority is the app's id and ".agents". -->
+         <provider
+@@ -367,22 +368,16 @@
+             android:exported="true"
+             android:permission="com.bompotis.etesian.permission.AGENTS" />
+         <!-- Etesian: the assistant's settings pages (backends, keys, MCP servers), from Settings. -->
+-        <!-- Other Etesian apps that hold the agents permission open them too (Glance's settings point here). -->
++        <!-- Other apps open them through AccessOpenActivity (Glance's settings point here). -->
+         <activity
+             android:name=".etesian.AiSettingsActivity"
+             android:configChanges="orientation|screenSize|keyboardHidden"
+-            android:exported="true"
+-            android:permission="com.bompotis.etesian.permission.AGENTS"
++            android:exported="false"
+             android:label="@string/etesian_ai_settings"
+             android:parentActivityName="com.android.messaging.ui.appsettings.ApplicationSettingsActivity"
+             android:screenOrientation="user"
+             android:theme="@style/BugleTheme.SettingsActivity"
+-            android:windowSoftInputMode="adjustResize">
+-            <intent-filter>
+-                <action android:name="com.bompotis.etesian.messaging.AI_SETTINGS" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-            </intent-filter>
+-        </activity>
++            android:windowSoftInputMode="adjustResize" />
+         <!-- Etesian: downloads a model the user asked for, to run on the phone (etesian-messaging-ai's ModelJob). -->
+         <service
+             android:name="com.bompotis.etesian.messaging.ai.ModelJob"
+@@ -399,16 +394,107 @@
+         <activity
+             android:name=".etesian.search.SearchOpenActivity"
+             android:excludeFromRecents="true"
+-            android:exported="true"
++            android:exported="false"
+             android:noHistory="true"
+-            android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES"
+             android:taskAffinity=""
+-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
++        <!-- Etesian: who may do what (etesian/access; the rules are etesian-messaging-ai's access package).
++             The way in to Messaging's screens for other apps: one name per permission. -->
++        <activity
++            android:name=".etesian.access.AccessOpenActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++        <activity-alias
++            android:name=".etesian.access.OpenConversation"
++            android:exported="true"
++            android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES"
++            android:targetActivity=".etesian.access.AccessOpenActivity">
+             <intent-filter>
+                 <action android:name="com.bompotis.etesian.messaging.OPEN_CONVERSATION" />
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
++        </activity-alias>
++        <activity-alias
++            android:name=".etesian.access.OpenAssistant"
++            android:exported="true"
++            android:permission="com.bompotis.etesian.permission.AGENTS"
++            android:targetActivity=".etesian.access.AccessOpenActivity">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.AI_CHAT" />
++                <action android:name="com.bompotis.etesian.messaging.AI_SETTINGS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity-alias>
++        <!-- "Allow this app?": one screen for every question, reached with a PendingIntent Messaging gave out. -->
++        <activity
++            android:name=".etesian.access.AccessQuestionActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:launchMode="singleInstance"
++            android:taskAffinity="com.bompotis.etesian.messaging.access"
++            android:theme="@style/BugleTheme.AccessScreen">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.ACCESS_QUESTION" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <data android:scheme="access-question" />
++            </intent-filter>
++        </activity>
++        <activity
++            android:name=".etesian.access.AccessSettingsActivity"
++            android:configChanges="orientation|screenSize|keyboardHidden"
++            android:exported="false"
++            android:label="@string/access_title"
++            android:parentActivityName="com.android.messaging.ui.appsettings.ApplicationSettingsActivity"
++            android:screenOrientation="user"
++            android:theme="@style/BugleTheme.SettingsActivity" />
++        <!-- The ways in for other developers' apps: switched off here, and on only while the user lets such apps ask
++             (Access.setOthers finds them by FOR_OTHER_APPS). No permission guards them: the rules do. -->
++        <activity
++            android:name=".etesian.access.AccessRequestActivity"
++            android:enabled="false"
++            android:excludeFromRecents="true"
++            android:exported="true"
++            android:taskAffinity=""
++            android:theme="@style/BugleTheme.AccessScreen">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.apps.REQUEST_ACCESS" />
++                <action android:name="com.bompotis.etesian.messaging.FOR_OTHER_APPS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
+         </activity>
++        <activity-alias
++            android:name=".etesian.access.OpenForOtherApps"
++            android:enabled="false"
++            android:exported="true"
++            android:targetActivity=".etesian.access.AccessOpenActivity">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.apps.OPEN_CONVERSATION" />
++                <action android:name="com.bompotis.etesian.messaging.apps.AI_CHAT" />
++                <action android:name="com.bompotis.etesian.messaging.FOR_OTHER_APPS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity-alias>
++        <provider
++            android:name=".etesian.search.OtherAppsSearchProvider"
++            android:authorities="com.android.messaging.apps.search"
++            android:enabled="false"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.FOR_OTHER_APPS" />
++            </intent-filter>
++        </provider>
++        <provider
++            android:name="com.bompotis.etesian.messaging.ai.OtherAppsAgentsProvider"
++            android:authorities="com.android.messaging.apps.agents"
++            android:enabled="false"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.FOR_OTHER_APPS" />
++            </intent-filter>
++        </provider>
+         <!-- Etesian: a conversation from another network, through Cloud Companion (etesian/CompanionChat). -->
+         <activity
+             android:name=".etesian.ChatActivity"
+diff --git a/res/color/etesian_access_button.xml b/res/color/etesian_access_button.xml
+new file mode 100644
+index 0000000..cb9a971
+--- /dev/null
++++ b/res/color/etesian_access_button.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: an answer, grey until it can be given -->
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_enabled="false" android:color="@color/etesian_access_text_secondary" android:alpha="0.5" />
++    <item android:color="@color/n9_blue" />
++</selector>
+diff --git a/res/drawable/etesian_access_card.xml b/res/drawable/etesian_access_card.xml
+new file mode 100644
+index 0000000..944978f
+--- /dev/null
++++ b/res/drawable/etesian_access_card.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: the card of the access question, as Messaging's dialogs -->
++<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="12dp">
++    <shape android:shape="rectangle">
++        <solid android:color="@color/etesian_access_card" />
++        <corners android:radius="28dp" />
++    </shape>
++</inset>
+diff --git a/res/layout/etesian_access_choice.xml b/res/layout/etesian_access_choice.xml
+new file mode 100644
+index 0000000..a4ef313
+--- /dev/null
++++ b/res/layout/etesian_access_choice.xml
+@@ -0,0 +1,84 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: one thing an app asks for, with its three choices -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="vertical"
++    android:paddingTop="8dp">
++
++    <TextView
++        android:id="@+id/access_choice_name"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:textColor="@color/action_bar_title_text_color"
++        android:textSize="16sp" />
++
++    <RadioGroup
++        android:id="@+id/access_choice"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="horizontal">
++
++        <RadioButton
++            android:id="@+id/access_choice_deny"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:minHeight="48dp"
++            android:textColor="@color/etesian_access_text_secondary"
++            android:textSize="13sp"
++            android:text="@string/access_deny" />
++
++        <RadioButton
++            android:id="@+id/access_choice_ask"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:minHeight="48dp"
++            android:textColor="@color/etesian_access_text_secondary"
++            android:textSize="13sp"
++            android:text="@string/access_ask" />
++
++        <RadioButton
++            android:id="@+id/access_choice_allow"
++            android:layout_width="0dp"
++            android:layout_height="match_parent"
++            android:layout_weight="1"
++            android:minHeight="48dp"
++            android:textColor="@color/etesian_access_text_secondary"
++            android:textSize="13sp"
++            android:text="@string/access_allow" />
++    </RadioGroup>
++
++    <TextView
++        android:id="@+id/access_choice_note"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:textColor="@color/action_bar_title_text_color"
++        android:textSize="14sp"
++        android:visibility="gone" />
++
++    <Button
++        android:id="@+id/access_choice_android"
++        style="?android:attr/borderlessButtonStyle"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:textAllCaps="false"
++        android:textColor="@color/n9_blue"
++        android:text="@string/access_android_settings"
++        android:visibility="gone" />
++
++    <Button
++        android:id="@+id/access_choice_listeners"
++        style="?android:attr/borderlessButtonStyle"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:textAllCaps="false"
++        android:textColor="@color/n9_blue"
++        android:text="@string/access_android_listeners"
++        android:visibility="gone" />
++</LinearLayout>
+diff --git a/res/layout/etesian_access_question.xml b/res/layout/etesian_access_question.xml
+new file mode 100644
+index 0000000..2bc15e8
+--- /dev/null
++++ b/res/layout/etesian_access_question.xml
+@@ -0,0 +1,105 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: "Allow Etesian Glance?" (access/AccessQuestionActivity) -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="vertical"
++    android:paddingStart="24dp"
++    android:paddingEnd="16dp"
++    android:paddingTop="24dp"
++    android:paddingBottom="8dp">
++
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1">
++
++        <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical">
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:gravity="center_vertical"
++            android:orientation="horizontal">
++
++            <ImageView
++                android:id="@+id/access_icon"
++                android:layout_width="48dp"
++                android:layout_height="48dp"
++                android:importantForAccessibility="no" />
++
++            <LinearLayout
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="16dp"
++                android:layout_weight="1"
++                android:orientation="vertical">
++
++                <TextView
++                    android:id="@+id/access_title"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:accessibilityHeading="true"
++                    android:textColor="@color/action_bar_title_text_color"
++                    android:textSize="20sp" />
++
++                <TextView
++                    android:id="@+id/access_package"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:textColor="@color/etesian_access_text_secondary"
++                    android:textSize="13sp" />
++            </LinearLayout>
++        </LinearLayout>
++
++        <TextView
++            android:id="@+id/access_what"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="16dp"
++            android:textColor="@color/action_bar_title_text_color"
++            android:textSize="16sp" />
++
++        <TextView
++            android:id="@+id/access_for"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="16dp"
++            android:textColor="@color/etesian_access_text_secondary"
++            android:textSize="14sp" />
++        </LinearLayout>
++    </ScrollView>
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="end"
++        android:orientation="horizontal"
++        android:paddingTop="8dp">
++
++        <Button
++            android:id="@+id/access_no"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:filterTouchesWhenObscured="true"
++            android:textColor="@color/etesian_access_button"
++            android:text="@string/etesian_ai_deny" />
++
++        <Button
++            android:id="@+id/access_yes"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:filterTouchesWhenObscured="true"
++            android:textColor="@color/etesian_access_button"
++            android:text="@string/etesian_ai_allow" />
++    </LinearLayout>
++</LinearLayout>
+diff --git a/res/layout/etesian_access_request.xml b/res/layout/etesian_access_request.xml
+new file mode 100644
+index 0000000..0db14bb
+--- /dev/null
++++ b/res/layout/etesian_access_request.xml
+@@ -0,0 +1,123 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: another developer's app asks for access (access/AccessRequestActivity): who, the warnings, the choices -->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="vertical"
++    android:paddingStart="24dp"
++    android:paddingEnd="16dp"
++    android:paddingTop="24dp"
++    android:paddingBottom="8dp">
++
++    <ScrollView
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1">
++
++        <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="vertical">
++
++        <LinearLayout
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:gravity="center_vertical"
++            android:orientation="horizontal">
++
++            <ImageView
++                android:id="@+id/access_icon"
++                android:layout_width="48dp"
++                android:layout_height="48dp"
++                android:importantForAccessibility="no" />
++
++            <LinearLayout
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_marginStart="16dp"
++                android:layout_weight="1"
++                android:orientation="vertical">
++
++                <TextView
++                    android:id="@+id/access_title"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:accessibilityHeading="true"
++                    android:textColor="@color/action_bar_title_text_color"
++                    android:textSize="20sp" />
++
++                <TextView
++                    android:id="@+id/access_package"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:textColor="@color/etesian_access_text_secondary"
++                    android:textSize="13sp" />
++            </LinearLayout>
++        </LinearLayout>
++
++        <TextView
++            android:id="@+id/access_know"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="16dp"
++            android:accessibilityHeading="true"
++            android:text="@string/access_request_know"
++            android:textColor="@color/n9_blue"
++            android:textSize="14sp" />
++
++        <TextView
++            android:id="@+id/access_warnings"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="4dp"
++            android:textColor="@color/action_bar_title_text_color"
++            android:textSize="15sp" />
++
++        <TextView
++            android:id="@+id/access_choose"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="16dp"
++            android:accessibilityHeading="true"
++            android:text="@string/access_request_choose"
++            android:textColor="@color/n9_blue"
++            android:textSize="14sp" />
++
++        <LinearLayout
++            android:id="@+id/access_choices"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical" />
++        </LinearLayout>
++    </ScrollView>
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="end"
++        android:orientation="horizontal"
++        android:paddingTop="8dp">
++
++        <Button
++            android:id="@+id/access_no"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:filterTouchesWhenObscured="true"
++            android:textColor="@color/etesian_access_button"
++            android:text="@android:string/cancel" />
++
++        <Button
++            android:id="@+id/access_yes"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:filterTouchesWhenObscured="true"
++            android:textColor="@color/etesian_access_button"
++            android:text="@string/access_save" />
++    </LinearLayout>
++</LinearLayout>
+diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
+index dd49e5f..870ad64 100644
+--- a/res/layout/etesian_ai_chat_activity.xml
++++ b/res/layout/etesian_ai_chat_activity.xml
+@@ -36,7 +36,7 @@
+         android:paddingBottom="4dp"
+         android:visibility="gone" />
+ 
+-    <!-- a tool that leaves the chat waits for the user's yes -->
++    <!-- a tool waits for the user's yes: what it does, what is sent where, and the answers -->
+     <LinearLayout
+         android:id="@+id/ai_confirm"
+         android:layout_width="match_parent"
+@@ -53,8 +53,29 @@
+             style="@style/ConversationMessage"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:maxLines="6"
++            android:ellipsize="end"
+             android:textColor="@color/message_text_color_outgoing" />
+ 
++        <TextView
++            android:id="@+id/ai_confirm_detail"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:paddingTop="4dp"
++            android:maxLines="10"
++            android:scrollbars="vertical"
++            android:textColor="@color/settings_list_text_secondary"
++            android:textSize="14sp" />
++
++        <Button
++            android:id="@+id/ai_always"
++            style="?android:attr/borderlessButtonStyle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_gravity="end"
++            android:textColor="@color/n9_blue"
++            android:text="@string/access_always_model" />
++
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+diff --git a/res/values-night/colors.xml b/res/values-night/colors.xml
+index ec2aa08..6eaf4e8 100644
+--- a/res/values-night/colors.xml
++++ b/res/values-night/colors.xml
+@@ -20,4 +20,7 @@
+     <color name="n9_separator_highlight">#26FFFFFF</color>
+     <color name="n9_list_row_background">#00000000</color>
+     <color name="n9_compose_bar">#33000000</color>
++    <!-- Etesian: the smaller words on the access question and request -->
++    <color name="etesian_access_text_secondary">#B0B0B0</color>
++    <color name="etesian_access_card">#1E1E1E</color>
+ </resources>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index d5330ec..397d721 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -178,6 +178,9 @@
+     <color name="n9_send_top">#7BBF45</color>
+     <color name="n9_search_hint">#8C8C8C</color>
+     <color name="n9_compose_bar">#E9E9E9</color>
++    <!-- Etesian: the smaller words on the access question and request -->
++    <color name="etesian_access_text_secondary">#6d6d6d</color>
++    <color name="etesian_access_card">#F4F4F4</color>
+     <color name="n9_green_top">#7BBF45</color>
+     <color name="n9_green_bottom">#55A32A</color>
+     <!-- Etesian: the title bar's bubble in a chat that is not encrypted -->
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 6a7c911..64f51d1 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -769,8 +769,7 @@
+     <string name="etesian_ai_hint">Ask anything</string>
+     <string name="etesian_ai_stop">Stop</string>
+     <string name="etesian_ai_allow">Allow</string>
+-    <string name="etesian_ai_deny">Deny</string>
+-    <string name="etesian_ai_allow_q">Allow: <xliff:g id="what">%1$s</xliff:g>?</string>
++    <string name="etesian_ai_deny">Don\'t allow</string>
+     <string name="etesian_ai_writing">Writing…</string>
+     <string name="etesian_ai_tool_failed">did not work</string>
+     <string name="etesian_ai_backend">Backend</string>
+@@ -781,6 +780,7 @@
+     <string name="etesian_ai_settings">AI assistants</string>
+     <string name="etesian_ai_settings_summary">Backends, keys and tools for chats with AI models</string>
+     <string name="etesian_ai_settings_key" translatable="false">etesian_ai_settings</string>
++    <string name="etesian_access_settings_key" translatable="false">etesian_access_settings</string>
+     <string name="etesian_ai_no_backend">Add a backend in Settings → AI assistants first</string>
+     <string name="etesian_ai_account">Answered by <xliff:g id="backend">%1$s</xliff:g></string>
+     <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 4d5f05a..d329e27 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -74,6 +74,18 @@
+         <item name="android:elegantTextHeight">true</item>
+     </style>
+ 
++    <!-- Etesian: the question whether an app may do something, over the app that is asking -->
++    <style name="BugleTheme.AccessScreen" parent="BugleTheme.DialogActivity">
++        <item name="windowNoTitle">true</item>
++        <item name="android:windowNoTitle">true</item>
++        <item name="windowActionBar">false</item>
++        <item name="android:background">@null</item>
++        <item name="android:windowBackground">@drawable/etesian_access_card</item>
++        <item name="android:windowMinWidthMajor">0dp</item>
++        <item name="android:windowMinWidthMinor">0dp</item>
++        <item name="colorAccent">@color/lineage_accent</item>
++    </style>
++
+     <style name="BugleTheme.ConversationListActivity" parent="BugleTheme">
+         <item name="android:windowBackground">@color/window_background</item>
+     </style>
+diff --git a/res/xml/preferences_application.xml b/res/xml/preferences_application.xml
+index 2e4a223..31b8afd 100644
+--- a/res/xml/preferences_application.xml
++++ b/res/xml/preferences_application.xml
+@@ -55,6 +55,13 @@
+         android:summary="@string/etesian_ai_settings_summary"
+         android:persistent="false" />
+ 
++    <!-- Etesian: what other apps and AI models may do (etesian/access/AccessSettingsActivity) -->
++    <Preference
++        android:key="@string/etesian_access_settings_key"
++        android:title="@string/access_title"
++        android:summary="@string/access_summary"
++        android:persistent="false" />
++
+     <PreferenceScreen
+             android:key="@string/advanced_pref_key"
+             android:title="@string/advanced_settings" />
+diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
+index ca3ae16..df9652e 100644
+--- a/src/com/android/messaging/etesian/AiChatActivity.kt
++++ b/src/com/android/messaging/etesian/AiChatActivity.kt
+@@ -2,9 +2,9 @@
+  * Etesian: a chat with an AI model (AiChats), looking like a chat from another network: answers cyan on the right beside
+  * the backend's letter tile, what you wrote white on the left, "dd/mm/yy | h:mm" in the bubble, the N9 composer with
+  * Send above the keyboard, and the backend's bubble where another network has its squircle. Messaging's own assistant
+- * (etesian-messaging-ai) runs every turn in this process: this screen sends, stops and answers Allow/Deny, and shows what
+- * the engine tells it. Started by the list, and by other Etesian apps holding the agents permission
+- * (com.bompotis.etesian.messaging.AI_CHAT: chat and message, or prompt and backend).
++ * (etesian-messaging-ai) runs every turn in this process: this screen sends, stops and answers its questions, and shows what
++ * the engine tells it. Started by the list, and for other apps by AccessOpenActivity (chat and message, or prompt and
++ * backend).
+  */
+ package com.android.messaging.etesian
+ 
+@@ -42,6 +42,8 @@ import com.android.messaging.ui.EtesianUi
+ import com.android.messaging.ui.PlainTextEditText
+ import com.android.messaging.ui.conversation.ComposeMessageView
+ import com.android.messaging.util.AvatarUriUtil
++import com.bompotis.etesian.messaging.access.AppSubject
++import com.bompotis.etesian.messaging.access.Reply
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.Stored
+ import com.bompotis.etesian.toolbar.EtesianToolbar
+@@ -52,7 +54,8 @@ import java.util.concurrent.Executors
+ 
+ class AiChatActivity : BugleActionBarActivity() {
+     companion object {
+-        const val ACTION = "com.bompotis.etesian.messaging.AI_CHAT"
++        /** The app that asked for the prompt to be sent (AppSubject as JSON). */
++        const val ORIGIN = "origin"
+         private const val CHAT = "chat"
+         private const val MESSAGE = "message"
+         private const val PROMPT = "prompt"
+@@ -105,8 +108,9 @@ class AiChatActivity : BugleActionBarActivity() {
+         send = findViewById(R.id.send_message_button)
+         statusView = findViewById(R.id.ai_status)
+         confirm = findViewById(R.id.ai_confirm)
+-        findViewById<View>(R.id.ai_allow).setOnClickListener { answer(true) }
+-        findViewById<View>(R.id.ai_deny).setOnClickListener { answer(false) }
++        findViewById<View>(R.id.ai_allow).setOnClickListener { answer(Reply.YES) }
++        findViewById<View>(R.id.ai_deny).setOnClickListener { answer(Reply.NO) }
++        findViewById<View>(R.id.ai_always).setOnClickListener { answer(Reply.ALWAYS) }
+         statusView.setOnClickListener { if (state.busy) stopNow() }
+         send.setOnClickListener { if (state.busy) stopNow() else sendNow() }
+         findViewById<View>(R.id.n9_emoticon).setOnClickListener { emoticon() }
+@@ -138,9 +142,10 @@ class AiChatActivity : BugleActionBarActivity() {
+         info = null
+         adapter.set(emptyList())
+         val prompt = i.getStringExtra(PROMPT)
++        val origin = AppSubject.fromJson(i.getStringExtra(ORIGIN).orEmpty())
+         // Ask from another app: a new chat with the prompt sent at once
+         if (chat == 0L && !prompt.isNullOrBlank()) io.execute {
+-            val id = AiChats.send(0, prompt, backend)
++            val id = AiChats.send(0, prompt, backend, origin = origin)
+             main.post { if (id > 0) { chat = id; load() } else toast(getString(R.string.etesian_ai_no_backend)) }
+         }
+         load()
+@@ -202,7 +207,11 @@ class AiChatActivity : BugleActionBarActivity() {
+         statusView.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
+         val ask = state.pending
+         confirm.visibility = if (ask == null) View.GONE else View.VISIBLE
+-        if (ask != null) findViewById<TextView>(R.id.ai_confirm_text).text = getString(R.string.etesian_ai_allow_q, ask)
++        if (ask != null) {
++            findViewById<TextView>(R.id.ai_confirm_text).text = ask.title
++            findViewById<TextView>(R.id.ai_confirm_detail).apply { text = ask.detail; visibility = if (ask.detail.isEmpty()) View.GONE else View.VISIBLE }
++            findViewById<View>(R.id.ai_always).visibility = if (ask.always) View.VISIBLE else View.GONE
++        }
+         updateSend()
+         invalidateActionBar()
+     }
+@@ -255,7 +264,7 @@ class AiChatActivity : BugleActionBarActivity() {
+ 
+     private fun stopNow() { val id = chat; if (id > 0) io.execute { AiChats.stop(id) } }
+ 
+-    private fun answer(yes: Boolean) { val id = chat; confirm.visibility = View.GONE; if (id > 0) io.execute { AiChats.answer(id, yes) } }
++    private fun answer(reply: Reply) { val id = chat; confirm.visibility = View.GONE; if (id > 0) io.execute { AiChats.answer(id, reply) } }
+ 
+     private fun emoticon() { text.text?.insert(maxOf(0, text.selectionStart), ":)") }
+ 
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index bdec82d..a363866 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -15,6 +15,8 @@ import android.os.Looper
+ import android.util.Log
+ import com.android.messaging.R
+ import com.android.messaging.datamodel.MessagingContentProvider
++import com.bompotis.etesian.messaging.access.AppSubject
++import com.bompotis.etesian.messaging.access.Reply
+ import com.bompotis.etesian.messaging.ai.Ai
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.ChatRows
+@@ -43,7 +45,7 @@ object AiChats : ChatSource {
+         fun html(): String = htmlText.ifEmpty { android.text.TextUtils.htmlEncode(text).replace("\n", "<br>") }
+     }
+ 
+-    class State(val busy: Boolean, val status: String, val pending: String?)
++    class State(val busy: Boolean, val status: String, val pending: ChatEngine.Ask?)
+ 
+     class Backend(val id: String, val label: String, val providerName: String, val model: String, val isDefault: Boolean)
+ 
+@@ -144,12 +146,12 @@ object AiChats : ChatSource {
+             { emptyList<Pair<String, String>>() to (it.message ?: "The models could not be listed") })
+     }
+ 
+-    /** Sends [text] (to a new chat when [chat] is 0); the chat's id, 0 when nothing was sent. */
+-    fun send(chat: Long, text: String, backend: String? = null, model: String? = null): Long =
+-        ChatEngine.send(app!!, chat, text, backend, model) ?: 0L
++    /** Sends [text] (to a new chat when [chat] is 0, for the app [origin] when one asked); the chat's id, 0 when nothing was sent. */
++    fun send(chat: Long, text: String, backend: String? = null, model: String? = null, origin: AppSubject? = null): Long =
++        ChatEngine.send(app!!, chat, text, backend, model, origin) ?: 0L
+ 
+     fun stop(chat: Long) = ChatEngine.stop(chat)
+-    fun answer(chat: Long, yes: Boolean) = ChatEngine.answer(chat, yes)
++    fun answer(chat: Long, reply: Reply) = ChatEngine.answer(chat, reply)
+     fun seen(chat: Long) { store().markSeen(chat); refresh() }
+     fun delete(chat: Long) = ChatEngine.delete(app!!, chat)
+     fun setBackend(chat: Long, backend: String, model: String?) {
+diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
+new file mode 100644
+index 0000000..32bac57
+--- /dev/null
++++ b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
+@@ -0,0 +1,64 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.access
++
++import android.app.Activity
++import android.content.Intent
++import android.os.Bundle
++import android.widget.Toast
++import com.android.messaging.etesian.AiChatActivity
++import com.android.messaging.etesian.AiSettingsActivity
++import com.android.messaging.etesian.search.SearchOpenActivity
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.AppSubject
++import com.bompotis.etesian.messaging.access.Capability
++import com.bompotis.etesian.messaging.access.Doors
++import com.bompotis.etesian.messaging.access.Rule
++import com.bompotis.etesian.messaging.access.Verdict
++import com.bompotis.etesian.messaging.ai.Agents
++import com.bompotis.etesian.messaging.ai.R
++
++/**
++ * Etesian: the one way in to Messaging's screens for other apps: a conversation (search API), an AI chat and the
++ * assistant's settings (agents API). The manifest gives it a name per permission, and one for other developers' apps
++ * that is switched off with them. It asks the access rules about the app that started it, and then opens the screen,
++ * which no other app can start itself. Only the extras named here go on. Shows nothing of its own.
++ */
++class AccessOpenActivity : Activity() {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        Access.init(this)
++        // the way on is made once: a screen made again (a rotation) has done its work
++        if (savedInstanceState == null) runCatching { go() }
++        finish()
++    }
++
++    private fun go() {
++        val who = Access.starter(this)
++        val action = if (who is AppSubject && who.foreign) Doors.fromOthers(intent.action) else intent.action
++        val prompt = intent.getStringExtra(Agents.EXTRA_PROMPT)?.takeIf { it.isNotBlank() && intent.getLongExtra(Agents.EXTRA_CHAT, 0) == 0L }
++        val need = Doors.open(action, prompt != null) ?: return
++        val on = when (action) {
++            Doors.OPEN_CONVERSATION -> Intent(this, SearchOpenActivity::class.java).also { copy(it, "conversation_id", "message_id") }
++            Agents.ACTION_CHAT -> Intent(this, AiChatActivity::class.java).also { i ->
++                i.putExtra(Agents.EXTRA_CHAT, intent.getLongExtra(Agents.EXTRA_CHAT, 0)).putExtra(Agents.EXTRA_MESSAGE, intent.getLongExtra(Agents.EXTRA_MESSAGE, 0))
++                copy(i, Agents.EXTRA_BACKEND)
++                if (prompt != null) i.putExtra(Agents.EXTRA_PROMPT, prompt).putExtra(AiChatActivity.ORIGIN, (who as? AppSubject)?.toJson())
++            }
++            else -> Intent(this, AiSettingsActivity::class.java)
++        }.addFlags(intent.flags and (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
++        val v = Access.gate.check(who, setOf(need))
++        when {
++            need in v.allowed -> { Access.used(this, who, v); startActivity(on) }
++            need in v.ask && who is AppSubject -> Access.gate.question(who, v.ask, on)?.let { startActivity(Access.questionIntent(this, it)) }
++            else -> {
++                Access.used(this, who, v)
++                Toast.makeText(this, getString(R.string.access_told_app, (who as? AppSubject)?.let { Access.words(this).app(it) } ?: "?"), Toast.LENGTH_LONG).show()
++            }
++        }
++    }
++
++    private fun copy(to: Intent, vararg names: String) = names.forEach { n -> intent.getStringExtra(n)?.let { to.putExtra(n, it) } }
++}
+diff --git a/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
+new file mode 100644
+index 0000000..ecc421a
+--- /dev/null
++++ b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
+@@ -0,0 +1,78 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.access
++
++import android.content.Intent
++import android.os.Bundle
++import android.view.View
++import android.widget.ImageView
++import android.widget.TextView
++import com.android.messaging.R
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.Gate
++import com.bompotis.etesian.messaging.access.Question
++import com.bompotis.etesian.messaging.access.Rule
++import com.bompotis.etesian.messaging.access.Verdict
++
++/**
++ * Etesian: "Allow Etesian Glance?", for an app whose rule is to ask (docs/access.md). Not exported: an app opens it only
++ * with the PendingIntent its own answer held. One question at a time; one that comes meanwhile is shown next.
++ */
++class AccessQuestionActivity : AccessScreen() {
++    private var shown: Question? = null
++    private val allow get() = findViewById<View>(R.id.access_yes)
++    private val deny get() = findViewById<View>(R.id.access_no)
++    override val answers get() = listOfNotNull(allow, deny)
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setContentView(R.layout.etesian_access_question)
++        allow.setOnClickListener { answer(true) }
++        deny.setOnClickListener { answer(false) }
++        Access.gate.arrive(Access.questionId(intent))
++        next()
++    }
++
++    override fun onNewIntent(i: Intent) {
++        super.onNewIntent(i)
++        Access.gate.arrive(Access.questionId(i))
++        next()
++    }
++
++    private fun next() {
++        val q = Access.gate.current() ?: run { shown = null; finish(); return }
++        if (q === shown) return
++        // the app may be gone, or another one by its name, since it asked
++        val app = Access.app(this, q.app.pkg)
++        if (app?.key != q.app.key || app.stamp != q.app.stamp) { Access.gate.answer(q.id, false); next(); return }
++        shown = q
++        val words = Access.words(this)
++        title = getString(com.bompotis.etesian.messaging.ai.R.string.access_q_app, words.app(app))
++        findViewById<ImageView>(R.id.access_icon).setImageDrawable(runCatching { packageManager.getApplicationIcon(app.pkg) }.getOrNull())
++        findViewById<TextView>(R.id.access_title).text = title
++        findViewById<TextView>(R.id.access_package).text = app.pkg
++        findViewById<TextView>(R.id.access_what).text = words.list(q.caps)
++        findViewById<TextView>(R.id.access_for).text =
++            getString(com.bompotis.etesian.messaging.ai.R.string.access_q_app_for, (Gate.GRANT_MS / 60_000).toInt()) + "\n" +
++                getString(com.bompotis.etesian.messaging.ai.R.string.access_q_app_change)
++        hold()
++    }
++
++    private fun answer(yes: Boolean) {
++        val q = shown ?: return
++        val there = Access.app(this, q.app.pkg)?.let { it.key == q.app.key && it.stamp == q.app.stamp } == true
++        if (Access.gate.answer(q.id, yes && there)) {
++            val on = q.then as? Intent
++            if (yes && there && on != null && q.caps.all { Access.gate.now(q.app, it) == Rule.ALLOW }) {
++                Access.used(this, q.app, Verdict(q.caps, emptySet(), emptySet()))
++                startActivity(on.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++            } else if (!yes) Access.used(this, q.app, Verdict(emptySet(), emptySet(), q.caps))
++        }
++        next()
++    }
++
++    /** Leaving is a no to the question shown; those that wait were never seen and may come again. */
++    override fun refuse() { shown?.let { Access.gate.answer(it.id, false); Access.used(this, it.app, Verdict(emptySet(), emptySet(), it.caps)) }; shown = null }
++}
+diff --git a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
+new file mode 100644
+index 0000000..59f86fa
+--- /dev/null
++++ b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
+@@ -0,0 +1,128 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.access
++
++import android.app.Activity
++import android.content.Intent
++import android.os.Bundle
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.widget.ImageView
++import android.widget.RadioGroup
++import android.widget.TextView
++import com.android.messaging.R
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.AppSubject
++import com.bompotis.etesian.messaging.access.Capability
++import com.bompotis.etesian.messaging.access.Rule
++import com.bompotis.etesian.messaging.ai.R as AiR
++
++/**
++ * Etesian: another developer's app asks for access to Messaging (docs/access.md). It is there only while the user lets
++ * such apps ask. Started for a result, so Android says which app it is; what it wants comes as capability names. The
++ * user sees who asks and what it can do with it, and chooses for each. What was decided before, a no as well, is not
++ * asked again: the app gets the answer at once, and the user changes it in Settings → App and AI access.
++ */
++class AccessRequestActivity : AccessScreen() {
++    companion object {
++        const val EXTRA_CAPABILITIES = "capabilities"
++        /** In the result: what it may do now, and what it may ask for each time. */
++        const val EXTRA_ALLOWED = "allowed"
++        const val EXTRA_ASK = "ask"
++        private const val CHOSEN = "chosen"
++    }
++
++    private var app: AppSubject? = null
++    private var wanted = emptySet<Capability>()
++    private val chosen = LinkedHashMap<Capability, Rule>()
++    override val answers get() = listOfNotNull<View>(findViewById(R.id.access_yes), findViewById(R.id.access_no))
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setResult(Activity.RESULT_CANCELED)
++        val a = Access.asker(this)
++        wanted = intent.getStringArrayExtra(EXTRA_CAPABILITIES).orEmpty().take(50).mapNotNull { Capability.of(it) }.filter { it.apps }.toSet()
++        // one of ours needs no such request; the switch may have gone off since the app started this
++        if (a == null || !a.foreign || wanted.isEmpty() || !Access.gate.others()) { finish(); return }
++        app = a
++        val open = Access.gate.undecided(a, wanted)
++        if (open.isEmpty()) { done(); return }
++        open.sorted().forEach { chosen[it] = if (it == Capability.ENCRYPTED) Rule.DENY else Rule.ASK }
++        savedInstanceState?.getStringArrayList(CHOSEN)?.forEach { l ->
++            Capability.of(l.substringBefore('='))?.takeIf { it in chosen }?.let { chosen[it] = Rule.of(l.substringAfter('=')) }
++        }
++        setContentView(R.layout.etesian_access_request)
++        val words = Access.words(this)
++        title = getString(AiR.string.access_request_title, words.app(a))
++        findViewById<ImageView>(R.id.access_icon).setImageDrawable(runCatching { packageManager.getApplicationIcon(a.pkg) }.getOrNull())
++        findViewById<TextView>(R.id.access_title).text = title
++        findViewById<TextView>(R.id.access_package).text = a.pkg + "\n" + getString(AiR.string.access_not_etesian)
++        findViewById<TextView>(R.id.access_warnings).text = words.warnings(chosen.keys).joinToString("\n") { "• $it" }
++        val rows = findViewById<ViewGroup>(R.id.access_choices)
++        chosen.keys.toList().forEach { c -> rows.addView(choice(rows, c, words.capability(c))) }
++        findViewById<View>(R.id.access_yes).setOnClickListener { save() }
++        findViewById<View>(R.id.access_no).setOnClickListener { refuse(); finish() }
++        hold()
++    }
++
++    /** What Android gives the app past the choice on its texts, as it is now: also after a visit to Android's settings. */
++    override fun onResume() {
++        super.onResume()
++        val pkg = app?.pkg ?: return
++        val row = findViewById<View>(R.id.access_choices)?.findViewWithTag<View>(Capability.TEXTS) ?: return
++        val around = Access.words(this).around(pkg)
++        row.findViewById<TextView>(R.id.access_choice_note).apply { text = around; visibility = if (around == null) View.GONE else View.VISIBLE }
++        row.findViewById<View>(R.id.access_choice_android).apply {
++            visibility = if (Access.readsSms(this@AccessRequestActivity, pkg)) View.VISIBLE else View.GONE
++            setOnClickListener { leaveFor(Access.androidSettings(pkg)) }
++        }
++        row.findViewById<View>(R.id.access_choice_listeners).apply {
++            visibility = if (Access.readsNotifications(this@AccessRequestActivity, pkg)) View.VISIBLE else View.GONE
++            setOnClickListener { leaveFor(Access.listenerSettings()) }
++        }
++    }
++
++    private fun choice(parent: ViewGroup, c: Capability, name: String): View {
++        val v = LayoutInflater.from(this).inflate(R.layout.etesian_access_choice, parent, false)
++        v.tag = c
++        v.findViewById<TextView>(R.id.access_choice_name).text = name
++        val g = v.findViewById<RadioGroup>(R.id.access_choice)
++        g.contentDescription = name
++        // the choice is kept here: views with one id on one screen would restore each other's
++        g.isSaveFromParentEnabled = false
++        val ids = mapOf(Rule.DENY to R.id.access_choice_deny, Rule.ASK to R.id.access_choice_ask, Rule.ALLOW to R.id.access_choice_allow)
++        g.check(ids.getValue(chosen.getValue(c)))
++        g.setOnCheckedChangeListener { _, id -> ids.entries.firstOrNull { it.value == id }?.let { chosen[c] = it.key } }
++        return v
++    }
++
++    override fun onSaveInstanceState(out: Bundle) {
++        super.onSaveInstanceState(out)
++        out.putStringArrayList(CHOSEN, ArrayList(chosen.map { (c, r) -> c.id + "=" + r.id }))
++    }
++
++    private fun save() { decide(chosen); done() }
++
++    override fun refuse() { decide(chosen.mapValues { Rule.DENY }); answer() }
++
++    /** Only for the app that asked, as it is installed now, and only while such apps may ask. */
++    private fun decide(rules: Map<Capability, Rule>) {
++        val a = app ?: return
++        if (rules.isEmpty() || !Access.gate.others() || Access.app(this, a.pkg)?.let { it.key == a.key && it.stamp == a.stamp } != true) return
++        Access.gate.set(a, rules, Access.words(this).app(a))
++    }
++
++    private fun answer() {
++        val a = app ?: return
++        val now = wanted.groupBy { Access.gate.rule(a, it) }
++        fun ids(r: Rule) = now[r].orEmpty().map { it.id }.toTypedArray()
++        val some = ids(Rule.ALLOW).isNotEmpty() || ids(Rule.ASK).isNotEmpty()
++        setResult(if (some) Activity.RESULT_OK else Activity.RESULT_CANCELED,
++            Intent().putExtra(EXTRA_ALLOWED, ids(Rule.ALLOW)).putExtra(EXTRA_ASK, ids(Rule.ASK)))
++    }
++
++    private fun done() { answer(); finish() }
++}
+diff --git a/src/com/android/messaging/etesian/access/AccessScreen.kt b/src/com/android/messaging/etesian/access/AccessScreen.kt
+new file mode 100644
+index 0000000..18bd0ca
+--- /dev/null
++++ b/src/com/android/messaging/etesian/access/AccessScreen.kt
+@@ -0,0 +1,83 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.access
++
++import android.app.KeyguardManager
++import android.content.Context
++import android.content.Intent
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
++import android.os.PowerManager
++import android.view.MotionEvent
++import android.view.View
++import android.view.ViewGroup
++import androidx.activity.OnBackPressedCallback
++import androidx.appcompat.app.AppCompatActivity
++import androidx.appcompat.app.AppCompatDelegate
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.theme.EtesianBackground
++
++/**
++ * Etesian: a screen on which the user says what an app may do, over whatever they were in. A yes must be the user's own:
++ *  - no other app's window shows over it, and a touch that came through one is dropped;
++ *  - its buttons work only once it has been in front for a moment, so a tap meant for the app below is no answer;
++ *  - Back and leaving it are a no ([refuse]); the screen going off or a rotation are not.
++ */
++abstract class AccessScreen : AppCompatActivity() {
++    private val main = Handler(Looper.getMainLooper())
++    /** The user went to Android's settings from a button here: coming back goes on, and nothing was answered. */
++    private var away = false
++    /** What answers: off until the screen has been in front for a moment. */
++    protected abstract val answers: List<View>
++    /** The user left without an answer. */
++    protected abstract fun refuse()
++
++    override fun attachBaseContext(base: Context) {
++        delegate.localNightMode = if (EtesianBackground.content(base).dark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
++        super.attachBaseContext(base)
++    }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        Access.init(this)
++        window.setHideOverlayWindows(true)
++        setFinishOnTouchOutside(false)
++        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
++            override fun handleOnBackPressed() { refuse(); finish() }
++        })
++    }
++
++    override fun setContentView(id: Int) {
++        super.setContentView(id)
++        val m = resources.displayMetrics
++        window.setLayout(minOf((m.widthPixels * 0.94f).toInt(), (480 * m.density).toInt()), ViewGroup.LayoutParams.WRAP_CONTENT)
++    }
++
++    protected fun leaveFor(i: Intent) { away = true; runCatching { startActivity(i) }.onFailure { away = false } }
++
++    override fun onStart() { super.onStart(); away = false }
++
++    protected fun hold() {
++        answers.forEach { it.isEnabled = false }
++        main.removeCallbacksAndMessages(null)
++        if (hasWindowFocus()) main.postDelayed({ answers.forEach { it.isEnabled = true } }, 700)
++    }
++
++    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); hold() }
++
++    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
++        if (e.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) return true
++        return super.dispatchTouchEvent(e)
++    }
++
++    override fun onStop() {
++        super.onStop()
++        main.removeCallbacksAndMessages(null)
++        if (isFinishing || isChangingConfigurations || away) return
++        val awake = getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
++        if (awake) { refuse(); finish() }
++    }
++}
+diff --git a/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt b/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt
+new file mode 100644
+index 0000000..891f05a
+--- /dev/null
++++ b/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt
+@@ -0,0 +1,31 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.access
++
++import android.os.Bundle
++import android.view.MenuItem
++import com.android.messaging.etesian.AiChats
++import com.android.messaging.ui.BugleActionBarActivity
++import com.bompotis.etesian.messaging.access.AccessFragment
++
++/**
++ * Etesian: what other apps and AI models may do with Messaging, opened from Settings. The pages are etesian-messaging-ai's
++ * (AccessFragment), shown as Messaging's other settings pages are.
++ */
++class AccessSettingsActivity : BugleActionBarActivity() {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        AiChats.init(this)
++        supportActionBar?.setDisplayHomeAsUpEnabled(true)
++        if (savedInstanceState == null) {
++            supportFragmentManager.beginTransaction().replace(android.R.id.content, AccessFragment.page(AccessFragment.MAIN)).commit()
++        }
++    }
++
++    override fun onOptionsItemSelected(item: MenuItem): Boolean {
++        if (item.itemId == android.R.id.home) { onBackPressedDispatcher.onBackPressed(); return true }
++        return super.onOptionsItemSelected(item)
++    }
++}
+diff --git a/src/com/android/messaging/etesian/access/MessageKinds.kt b/src/com/android/messaging/etesian/access/MessageKinds.kt
+new file mode 100644
+index 0000000..07aec3a
+--- /dev/null
++++ b/src/com/android/messaging/etesian/access/MessageKinds.kt
+@@ -0,0 +1,43 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.access
++
++import android.content.Context
++import android.os.SystemClock
++import com.android.messaging.etesian.ChatKind
++import com.android.messaging.etesian.Chats
++import com.android.messaging.etesian.search.SearchApi
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.Capability
++import com.bompotis.etesian.messaging.access.Rule
++import com.bompotis.etesian.messaging.access.Subject
++
++/** Etesian: Messaging's kinds of messages as the access rules name them (etesian-messaging-ai's access package). */
++object MessageKinds {
++    private const val AGAIN_MS = 10_000L
++    @Volatile private var known: Pair<Long, Set<Capability>>? = null
++
++    fun of(h: SearchApi.Hit): Capability = when (h.kind) {
++        ChatKind.TEXT -> Capability.TEXTS
++        ChatKind.CHAT -> Capability.CHATS
++        ChatKind.ENCRYPTED -> Capability.ENCRYPTED
++    }
++
++    /**
++     * The kinds there are on this phone: nobody is asked about others. Told from the conversations, not from what a
++     * search finds, or the question itself would say that something was found. Never on the main thread.
++     */
++    fun there(ctx: Context): Set<Capability> {
++        val now = SystemClock.elapsedRealtime()
++        known?.takeIf { now - it.first < AGAIN_MS }?.let { return it.second }
++        val chats = Chats.sources.filter { it.searched }.flatMap { s ->
++            runCatching { s.init(ctx); s.recent(ctx, SearchApi.MAX_LIMIT) }.getOrDefault(emptyList())
++        }
++        return (setOf(Capability.TEXTS) + chats.map { of(it) }).also { known = now to it }
++    }
++
++    /** Whether [who] may see what [h] says now. */
++    fun shows(who: Subject?, h: SearchApi.Hit): Boolean = Access.gate.now(who, of(h)) == Rule.ALLOW
++}
+diff --git a/src/com/android/messaging/etesian/search/AiMessageSearch.kt b/src/com/android/messaging/etesian/search/AiMessageSearch.kt
+index b05e9a4..4187a85 100644
+--- a/src/com/android/messaging/etesian/search/AiMessageSearch.kt
++++ b/src/com/android/messaging/etesian/search/AiMessageSearch.kt
+@@ -1,14 +1,15 @@
+ /*
+  * Etesian: the assistant's search_messages tool (etesian-messaging-ai's PhoneTools) reads Messaging's own search here, in
+  * this process: the same messages, words and order as the search API gives other apps (SearchProvider.find), with no
+- * provider call and no permission in between. A result opens as the search API's do (SearchOpenActivity).
++ * provider call and no permission in between. Which kinds of messages a model may have is for the access rules to say
++ * (ToolGuard): only those are looked at. A result opens as the search API's do (SearchOpenActivity).
+  */
+ package com.android.messaging.etesian.search
+ 
+ import android.content.Context
+ import android.content.Intent
+-import com.android.messaging.etesian.ChatKind
+-import com.android.messaging.etesian.Chats
++import com.android.messaging.etesian.access.MessageKinds
++import com.bompotis.etesian.messaging.access.Capability
+ import com.bompotis.etesian.messaging.ai.FoundMessage
+ import com.bompotis.etesian.messaging.ai.MessageSearch
+ 
+@@ -16,16 +17,15 @@ class AiMessageSearch(ctx: Context) : MessageSearch {
+     private val app = ctx.applicationContext
+     private val provider = SearchProvider()
+ 
+-    override fun search(query: String, limit: Int): List<FoundMessage> {
++    override fun kinds(): Set<Capability> = MessageKinds.there(app)
++
++    override fun search(query: String, limit: Int, kinds: Set<Capability>): List<FoundMessage> {
+         val words = SearchApi.words(query)
+-        return provider.find(app, words, 0L, SearchApi.limit(limit.toString()), ::may).map { h ->
++        return provider.find(app, words, 0L, SearchApi.limit(limit.toString())) { MessageKinds.of(it) in kinds }.map { h ->
+             FoundMessage(h.conversation, h.message, h.name, h.address, SearchApi.snippet(h.text, words), h.timestamp, h.incoming, h.protocol)
+         }
+     }
+ 
+-    /** The one place that says which messages the assistant gets: the texts, and the chats whose source lets it. */
+-    private fun may(h: SearchApi.Hit) = h.kind == ChatKind.TEXT || (h.kind == ChatKind.CHAT && Chats.of(h.conversation)?.assistant == true)
+-
+     override fun open(m: FoundMessage): Intent = Intent(SearchApi.ACTION_OPEN).setPackage(app.packageName)
+         .putExtra(SearchApi.EXTRA_CONVERSATION, m.conversation).putExtra(SearchApi.EXTRA_MESSAGE, m.message)
+ }
+diff --git a/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt b/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
+new file mode 100644
+index 0000000..f296368
+--- /dev/null
++++ b/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
+@@ -0,0 +1,16 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.search
++
++import com.bompotis.etesian.messaging.access.Doors
++
++/**
++ * Etesian: the search API for other developers' apps, at an authority of its own (".apps.search"). No permission guards
++ * it, so Android keeps it switched off until the user lets such apps in (Access.setOthers), and the gate says no to
++ * every app the user did not let in by name.
++ */
++class OtherAppsSearchProvider : SearchProvider() {
++    override fun openUri(uri: String) = Doors.forOthersUri(uri)
++}
+diff --git a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+index 3911eaa..3ec37e4 100644
+--- a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
++++ b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+@@ -15,7 +15,7 @@ import com.android.messaging.ui.UIIntents
+ /**
+  * Etesian: opens a conversation found through the search API, scrolled to the message when one is named
+  * ([SearchApi.ACTION_OPEN]; extras conversation_id and message_id, both strings as the provider's rows give them).
+- * Only apps holding the search permission may start it (the manifest). Shows nothing itself.
++ * Other apps come here through AccessOpenActivity, which asks whether they may. Shows nothing itself.
+  */
+ class SearchOpenActivity : Activity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+index c016a48..ac76720 100644
+--- a/src/com/android/messaging/etesian/search/SearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -14,15 +14,23 @@ import android.util.Log
+ import com.android.messaging.datamodel.DataModel
+ import com.android.messaging.etesian.ChatSource
+ import com.android.messaging.etesian.Chats
++import com.android.messaging.etesian.access.MessageKinds
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.Capability
+ 
+ /**
+  * Etesian: messages for other Etesian apps' search (Glance), read-only: content://<app id>.search/search?q=… and
+- * /conversations ([SearchApi], docs/search-api.md). Only apps holding the signature permission get in (the manifest).
++ * /conversations ([SearchApi], docs/search-api.md). Only apps holding the signature permission get in (the manifest), and
++ * each gets only what the user lets it have ([Access], docs/access.md).
+  * A caller gives words, a limit and a time; its projection, selection and sort order are not used. Queries run on the
+  * binder thread that brought them, never the main one.
+  */
+-class SearchProvider : ContentProvider() {
+-    override fun onCreate() = true
++open class SearchProvider : ContentProvider() {
++    override fun onCreate(): Boolean { context?.let { Access.init(it) }; return true }
++
++    /** A row's open column, for the apps this provider is for. */
++    protected open fun openUri(uri: String) = uri
++    private fun row(r: Array<Any?>) = r.also { it[it.size - 1] = openUri(it.last() as String) }
+ 
+     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?,
+                        sortOrder: String?): Cursor? {
+@@ -33,13 +41,26 @@ class SearchProvider : ContentProvider() {
+                 val words = SearchApi.words(uri.getQueryParameter(SearchApi.PARAM_QUERY))
+                 val since = SearchApi.since(uri.getQueryParameter(SearchApi.PARAM_SINCE))
+                 val out = MatrixCursor(SearchApi.SEARCH_COLUMNS)
+-                find(ctx, words, since, limit).forEachIndexed { n, h -> out.addRow(SearchApi.searchRow(n, h, words, ctx.packageName)) }
++                if (words.isEmpty()) return out
++                val who = Access.caller(this)
++                val v = Access.gate.check(who, MessageKinds.there(ctx))
++                Access.used(ctx, who, v)
++                // what is allowed is searched; that there is more to ask for goes beside it
++                Access.told(ctx, who, v)?.let { out.extras = it }
++                if (v.allowed.isNotEmpty()) find(ctx, words, since, limit) { MessageKinds.shows(who, it) }
++                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.searchRow(n, h, words, ctx.packageName))) }
+                 out
+             }
+             SearchApi.PATH_CONVERSATIONS -> {
+                 val out = MatrixCursor(SearchApi.CONVERSATION_COLUMNS)
++                val who = Access.caller(this)
++                val v = Access.gate.check(who, setOf(Capability.CONVERSATIONS))
++                Access.used(ctx, who, v)
++                Access.told(ctx, who, v)?.let { out.extras = it; return out }
++                // the latest words are a message's: only for who may search that kind
+                 SearchApi.merge(recentTexts(SearchApi.recentTexts(limit)), chats { it.recent(ctx, limit) }, limit)
+-                    .forEachIndexed { n, h -> out.addRow(SearchApi.conversationRow(n, h, ctx.packageName)) }
++                    .map { if (MessageKinds.shows(who, it)) it else it.copy(text = "") }
++                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.conversationRow(n, h, ctx.packageName))) }
+                 out
+             }
+             else -> throw IllegalArgumentException("Unknown URI $uri")
+diff --git a/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java b/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
+index 8f4fdbb..56dffc0 100644
+--- a/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
++++ b/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
+@@ -151,6 +151,12 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
+                         com.android.messaging.etesian.AiSettingsActivity.class));
+                 return true;
+             }
++            if (getString(R.string.etesian_access_settings_key).equals(preference.getKey())) {
++                // Etesian: what other apps and AI models may do with the messages
++                startActivity(new Intent(getContext(),
++                        com.android.messaging.etesian.access.AccessSettingsActivity.class));
++                return true;
++            }
+             if (preference.getKey().equals(mNotificationsPreferenceKey)) {
+                 Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                 intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
