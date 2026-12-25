@@ -61,31 +61,105 @@ index 2bc15e8..3039a86 100644
              android:id="@+id/access_for"
              android:layout_width="match_parent"
 diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
-index f0880e7..98d3efa 100644
+index f0880e7..9ed2978 100644
 --- a/res/layout/etesian_ai_chat_activity.xml
 +++ b/res/layout/etesian_ai_chat_activity.xml
-@@ -67,6 +67,21 @@
-             android:textColor="@color/settings_list_text_secondary"
-             android:textSize="14sp" />
+@@ -5,7 +5,7 @@
+ -->
+ <!-- Etesian: a chat with an AI model (AiChats), on the N9 conversation background with the N9 composer, as a chat from
+      another network: the backend's bubble where that one has its network's squircle. -->
+-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++<com.android.messaging.etesian.AiChatLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
+     android:orientation="vertical"
+@@ -36,36 +36,61 @@
+         android:paddingBottom="4dp"
+         android:visibility="gone" />
  
-+        <TextView
-+            android:id="@+id/ai_confirm_message"
-+            android:layout_width="match_parent"
-+            android:layout_height="wrap_content"
-+            android:layout_marginTop="8dp"
-+            android:layout_marginEnd="8dp"
-+            android:padding="10dp"
-+            android:background="#FFEEEEEE"
-+            android:fadeScrollbars="false"
-+            android:maxLines="8"
-+            android:scrollbars="vertical"
-+            android:textColor="@color/message_text_color_outgoing"
-+            android:textSize="16sp"
-+            android:visibility="gone" />
+-    <!-- a tool waits for the user's yes: what it does, what is sent where, and the answers -->
++    <!-- a tool waits for the user's yes: what it does, what is sent where, and the answers. The words scroll when there is
++         no room for all of them (AiChatLayout); the answers stay below. -->
+     <LinearLayout
+         android:id="@+id/ai_confirm"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:orientation="vertical"
+         android:background="#FFFFFFFF"
+-        android:paddingStart="16dp"
+         android:paddingEnd="8dp"
+-        android:paddingTop="10dp"
+         android:visibility="gone">
+ 
+-        <TextView
+-            android:id="@+id/ai_confirm_text"
+-            style="@style/ConversationMessage"
++        <ScrollView
++            android:id="@+id/ai_confirm_words"
+             android:layout_width="match_parent"
+-            android:layout_height="wrap_content"
+-            android:maxLines="6"
+-            android:ellipsize="end"
+-            android:textColor="@color/message_text_color_outgoing" />
++            android:layout_height="0dp"
++            android:layout_weight="1"
++            android:fadeScrollbars="false">
+ 
+-        <TextView
+-            android:id="@+id/ai_confirm_detail"
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content"
+-            android:paddingTop="4dp"
+-            android:maxLines="10"
+-            android:scrollbars="vertical"
+-            android:textColor="@color/settings_list_text_secondary"
+-            android:textSize="14sp" />
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="vertical"
++                android:paddingStart="16dp"
++                android:paddingTop="10dp">
 +
++                <TextView
++                    android:id="@+id/ai_confirm_text"
++                    style="@style/ConversationMessage"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:maxLines="6"
++                    android:ellipsize="end"
++                    android:textColor="@color/message_text_color_outgoing" />
++
++                <TextView
++                    android:id="@+id/ai_confirm_detail"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:paddingTop="4dp"
++                    android:textColor="@color/settings_list_text_secondary"
++                    android:textSize="14sp" />
++
++                <TextView
++                    android:id="@+id/ai_confirm_message"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:layout_marginTop="8dp"
++                    android:layout_marginEnd="8dp"
++                    android:padding="10dp"
++                    android:background="#FFEEEEEE"
++                    android:textColor="@color/message_text_color_outgoing"
++                    android:textSize="16sp"
++                    android:visibility="gone" />
++            </LinearLayout>
++        </ScrollView>
+ 
          <Button
              android:id="@+id/ai_always"
-             style="?android:attr/borderlessButtonStyle"
+@@ -176,4 +201,4 @@
+             android:background="@drawable/send_arrow_background"
+             android:contentDescription="@string/sendButtonContentDescription" />
+     </LinearLayout>
+-</LinearLayout>
++</com.android.messaging.etesian.AiChatLayout>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
 index 64f51d1..16a80c5 100644
 --- a/res/values/strings.xml
@@ -336,26 +410,25 @@ index 95c60a1..925bbb0 100644
          // Do this late though so that it doesn't get in the way of other actions
          BugleNotifications.markMessagesAsRead(mConversationId);
 diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
-index 06a98c3..abb7f45 100644
+index 06a98c3..03f7adb 100644
 --- a/src/com/android/messaging/etesian/AiChatActivity.kt
 +++ b/src/com/android/messaging/etesian/AiChatActivity.kt
-@@ -209,15 +209,27 @@ class AiChatActivity : BugleActionBarActivity() {
+@@ -209,15 +209,26 @@ class AiChatActivity : BugleActionBarActivity() {
          confirm.visibility = if (ask == null) View.GONE else View.VISIBLE
          // no other app's window lies over a question
          window.setHideOverlayWindows(ask != null)
-+        // the keyboard would leave no room for the question on a screen turned on its side
-+        if (ask != null && ask !== asked && ask.message.isNotEmpty()) window.insetsController?.hide(android.view.WindowInsets.Type.ime())
++        // on a screen turned on its side the keyboard would leave no room for the question, and the text field little
++        val low = resources.configuration.screenHeightDp < 480
++        (text.parent as View).visibility = if (ask != null && low) View.GONE else View.VISIBLE
++        if (ask != null && ask !== asked) {
++            if (ask.message.isNotEmpty() || low) window.insetsController?.hide(android.view.WindowInsets.Type.ime())
++            findViewById<View>(R.id.ai_confirm_words).scrollTo(0, 0)
++        }
 +        asked = ask
          if (ask != null) {
              findViewById<TextView>(R.id.ai_confirm_text).text = ask.title
              findViewById<TextView>(R.id.ai_confirm_detail).apply { text = ask.detail; visibility = if (ask.detail.isEmpty()) View.GONE else View.VISIBLE }
-+            // the whole of it: what is not on the screen can be scrolled to
-+            findViewById<TextView>(R.id.ai_confirm_message).apply {
-+                if (text.toString() != ask.message) { text = ask.message; scrollTo(0, 0) }
-+                maxLines = if (resources.configuration.screenHeightDp < 480) 3 else 8
-+                movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
-+                visibility = if (ask.message.isEmpty()) View.GONE else View.VISIBLE
-+            }
++            findViewById<TextView>(R.id.ai_confirm_message).apply { text = ask.message; visibility = if (ask.message.isEmpty()) View.GONE else View.VISIBLE }
              findViewById<View>(R.id.ai_always).visibility = if (ask.always) View.VISIBLE else View.GONE
          }
          updateSend()
@@ -367,6 +440,46 @@ index 06a98c3..abb7f45 100644
      private fun updateSend() {
          val label = getString(if (state.busy) R.string.etesian_ai_stop else R.string.n9_send)
          send.setImageDrawable(ComposeMessageView.N9SendLabel(label, resources.displayMetrics.scaledDensity))
+diff --git a/src/com/android/messaging/etesian/AiChatLayout.kt b/src/com/android/messaging/etesian/AiChatLayout.kt
+new file mode 100644
+index 0000000..b4d52af
+--- /dev/null
++++ b/src/com/android/messaging/etesian/AiChatLayout.kt
+@@ -0,0 +1,34 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++import android.content.Context
++import android.util.AttributeSet
++import android.view.View
++import android.view.ViewGroup
++import android.widget.LinearLayout
++import android.widget.ListView
++import com.android.messaging.R
++
++/**
++ * Etesian: an AI chat's screen. The question in it takes what the title bar and the text field leave and no more, so that
++ * on a small screen, or one turned on its side, nothing of it lies behind them.
++ */
++class AiChatLayout(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs) {
++    override fun onMeasure(width: Int, height: Int) {
++        val ask: View? = findViewById(R.id.ai_confirm)
++        if (ask != null && ask.visibility != View.GONE) {
++            var room = MeasureSpec.getSize(height) - resources.getDimensionPixelSize(R.dimen.action_bar_height)
++            for (i in 0 until childCount) getChildAt(i).let { v ->
++                if (v === ask || v is ListView || v.visibility == View.GONE) return@let
++                measureChildWithMargins(v, width, 0, height, 0)
++                room -= v.measuredHeight
++            }
++            ask.measure(ViewGroup.getChildMeasureSpec(width, 0, LayoutParams.MATCH_PARENT), MeasureSpec.makeMeasureSpec(room.coerceAtLeast(0), MeasureSpec.AT_MOST))
++            ask.layoutParams.height = ask.measuredHeight
++        }
++        super.onMeasure(width, height)
++    }
++}
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
 index 798d204..fdda757 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
