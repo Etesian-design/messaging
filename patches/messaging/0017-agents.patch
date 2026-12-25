@@ -617,6 +617,32 @@ index a61776c..fc5e864 100644
      <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
      <string name="etesian_by_assistant">By the assistant</string>
      <string name="etesian_by_app">By <xliff:g id="app">%1$s</xliff:g></string>
+diff --git a/src/com/android/messaging/etesian/AgentNames.kt b/src/com/android/messaging/etesian/AgentNames.kt
+new file mode 100644
+index 0000000..3c6d438
+--- /dev/null
++++ b/src/com/android/messaging/etesian/AgentNames.kt
+@@ -0,0 +1,20 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++import java.text.Collator
++
++/** Etesian: finding agents by name among the contacts. Needs no Android. */
++object AgentNames {
++    /** As with contacts: each word that was typed begins a word of the name. */
++    fun matches(name: String, typed: String): Boolean {
++        fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
++        val name = words(name); val typed = words(typed)
++        return typed.isNotEmpty() && typed.all { t -> name.any { it.startsWith(t) } }
++    }
++
++    /** Where [name] goes in among [contacts], which are sorted: by the alphabet, and after everybody of the same name. */
++    fun place(contacts: List<String>, name: String, order: Collator): Int = contacts.indexOfFirst { order.compare(it, name) > 0 }.let { if (it < 0) contacts.size else it }
++}
 diff --git a/src/com/android/messaging/etesian/AgentNotifier.kt b/src/com/android/messaging/etesian/AgentNotifier.kt
 new file mode 100644
 index 0000000..969c2ca
@@ -744,6 +770,152 @@ index 0000000..969c2ca
 +        return true
 +    }
 +    override fun onStopJob(params: JobParameters): Boolean { over = true; return false }
++}
+diff --git a/src/com/android/messaging/etesian/AgentPicks.kt b/src/com/android/messaging/etesian/AgentPicks.kt
+new file mode 100644
+index 0000000..43fe180
+--- /dev/null
++++ b/src/com/android/messaging/etesian/AgentPicks.kt
+@@ -0,0 +1,140 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++import android.app.Activity
++import android.content.Context
++import android.provider.ContactsContract.CommonDataKinds.Phone
++import android.provider.ContactsContract.DisplayNameSources
++import android.text.Spanned
++import android.view.LayoutInflater
++import android.view.View
++import android.view.ViewGroup
++import android.widget.BaseAdapter
++import android.widget.ListView
++import android.widget.TextView
++import com.android.ex.chips.RecipientEntry
++import com.android.ex.chips.recipientchip.DrawableRecipientChip
++import com.android.messaging.R
++import com.android.messaging.datamodel.BugleRecipientEntry
++import com.android.messaging.datamodel.data.ContactListItemData
++import com.android.messaging.datamodel.data.MessageData
++import com.android.messaging.etesian.send.Drafts
++import com.android.messaging.ui.BasePagerViewHolder
++import com.android.messaging.ui.CustomHeaderPagerViewHolder
++import com.android.messaging.ui.UIIntents
++import com.android.messaging.ui.contact.ContactListItemView
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.ai.Agent
++import com.bompotis.etesian.messaging.ai.AgentStore
++import com.bompotis.etesian.messaging.ai.Ai
++import com.bompotis.etesian.messaging.ai.AiSettingsFragment
++import com.bompotis.etesian.messaging.ai.ChatStore
++import java.text.Collator
++
++/**
++ * Etesian: agents where the user says whom a new message is for ("To:"), beside the contacts: found by their names as
++ * one types, and in a tab of their own. Choosing one opens the conversation with it. They are in no group with people,
++ * so they are offered only for the first recipient.
++ */
++object AgentPicks {
++    /** No contact has it, nor any other entry of Messaging's own (ContactRecipientEntryUtils). */
++    private const val CONTACT = -1010L
++
++    @JvmStatic fun isAgent(e: RecipientEntry) = e.contactId == CONTACT
++
++    /** Whether an agent can get what the new message begins with: words can go on, attachments not. */
++    @JvmStatic fun offered(a: Activity): Boolean = draft(a)?.parts?.none { it.isAttachment } ?: true
++    private fun draft(a: Activity) = a.intent?.getParcelableExtra(UIIntents.UI_INTENT_EXTRA_DRAFT_DATA, MessageData::class.java)
++
++    private fun entry(ctx: Context, a: Agent): RecipientEntry = BugleRecipientEntry.constructTopLevelEntry(a.name, DisplayNameSources.STRUCTURED_NAME,
++        a.id, Phone.TYPE_CUSTOM, ctx.getString(R.string.etesian_agent), CONTACT, null, CONTACT, AiChats.photo(ctx, a).ifEmpty { null }, true, null)
++
++    /** What stands below the name: what it is for, or else what it runs on. */
++    private fun about(ctx: Context, a: Agent) = a.purpose.trim().substringBefore('\n').ifEmpty { Access.words(ctx).model(Ai.config(ctx).backend(a.service), AgentStore.on(ctx, a)?.model.orEmpty()) }
++    @Volatile private var abouts = emptyMap<String, String>()
++    @JvmStatic fun about(e: RecipientEntry): String = abouts[e.destination].orEmpty()
++
++    /** Puts the agents that [typed] finds among the [n] contacts from [from] on in [entries]; how many there were. Never on the main thread. */
++    @JvmStatic fun merge(ctx: Context, typed: String, entries: MutableList<RecipientEntry>, from: Int, n: Int): Int {
++        val found = AgentStore.all(ctx).filter { AgentNames.matches(it.name, typed) }.sortedBy { it.name }
++        if (found.isEmpty()) return 0
++        abouts = abouts + found.associate { it.id to about(ctx, it) }
++        val order = Collator.getInstance().apply { strength = Collator.PRIMARY }
++        found.forEachIndexed { i, a -> entries.add(from + AgentNames.place(entries.subList(from, from + n + i).map { it.displayName.orEmpty() }, a.name, order), entry(ctx, a)) }
++        return found.size
++    }
++
++    internal fun <T> row(ctx: Context, a: Agent, make: (RecipientEntry, String) -> T): T = make(entry(ctx, a), about(ctx, a))
++
++    /** The agent among what was chosen; null when there is none. */
++    @JvmStatic fun chosen(to: Spanned): String? = to.getSpans(0, to.length, DrawableRecipientChip::class.java).firstOrNull { it.entry?.let(::isAgent) == true }?.entry?.destination
++
++    /** The conversation with an agent, in the place of the screen it was chosen on; words that were to be sent wait in its text field. */
++    @JvmStatic fun open(a: Activity, agent: String) {
++        val app = a.applicationContext
++        val words = draft(a)?.messageText.orEmpty()
++        AiChats.init(app)
++        Thread {
++            val chat = ChatStore.of(app).conversation(agent)
++            if (words.isNotEmpty()) Drafts.begin(AiChats.id(chat), words)
++            a.runOnUiThread { if (!a.isFinishing) { a.startActivity(ChatActivity.agent(a, chat)); a.finish() } }
++        }.start()
++    }
++}
++
++/** The tab of the agents, with the way to a new one. */
++class AgentsPage(private val a: Activity) : BasePagerViewHolder(), CustomHeaderPagerViewHolder {
++    private class Row(val entry: RecipientEntry, val agent: Agent, val about: String)
++    private var rows: List<Row> = emptyList()
++    private val host = object : ContactListItemView.HostInterface {
++        override fun onContactListItemClicked(i: ContactListItemData, v: ContactListItemView) = AgentPicks.open(a, i.recipientEntry.destination)
++        override fun isContactSelected(i: ContactListItemData) = false
++    }
++
++    private val adapter = object : BaseAdapter() {
++        override fun getCount() = rows.size + 1
++        override fun getItem(p: Int): Any? = rows.getOrNull(p)
++        override fun getItemId(p: Int) = p.toLong()
++        override fun getViewTypeCount() = 2
++        override fun getItemViewType(p: Int) = if (p < rows.size) 0 else 1
++        override fun getView(p: Int, old: View?, parent: ViewGroup): View {
++            val v = (old ?: LayoutInflater.from(a).inflate(R.layout.contact_list_item_view, parent, false)) as ContactListItemView
++            v.setImageClickHandlerDisabled(true)
++            val r = rows.getOrNull(p)
++            if (r != null) {
++                v.bind(r.entry, r.agent.name, r.about, host, false, false)
++                v.setOnClickListener(v)
++            } else {
++                v.findViewById<TextView>(R.id.contact_name).setText(R.string.etesian_agent_new)
++                v.findViewById<TextView>(R.id.contact_details).setText(R.string.etesian_agent_new_summary)
++                v.findViewById<View>(R.id.contact_icon).visibility = View.INVISIBLE
++                v.findViewById<View>(R.id.contact_detail_type).visibility = View.GONE
++                v.setOnClickListener { a.startActivity(AiSettingsActivity.page(a, AiSettingsFragment.NEW)) }
++            }
++            return v
++        }
++    }
++
++    /** Reads the agents again: one may be new. */
++    fun refresh() {
++        val app = a.applicationContext
++        AiChats.init(app)
++        Thread {
++            val all = runCatching { AgentStore.all(app).map { AgentPicks.row(app, it) { e, about -> Row(e, it, about) } } }.getOrDefault(emptyList())
++            a.runOnUiThread { rows = all; adapter.notifyDataSetChanged() }
++        }.start()
++    }
++
++    fun invalidate() = adapter.notifyDataSetChanged()
++
++    override fun createView(container: ViewGroup): View {
++        val v = LayoutInflater.from(a).inflate(R.layout.all_contacts_list_view, container, false)
++        v.findViewById<ListView>(R.id.all_contacts_list).adapter = adapter
++        return v
++    }
++
++    override fun getPageTitle(ctx: Context): CharSequence = ctx.getString(R.string.etesian_agents)
 +}
 diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
 new file mode 100644
@@ -2525,6 +2697,166 @@ index 46aa04a..8551617 100644
              r.kind, draft.ifEmpty { r.last }, c)
      }
  
+diff --git a/src/com/android/messaging/ui/contact/ContactDropdownLayouter.java b/src/com/android/messaging/ui/contact/ContactDropdownLayouter.java
+index 0caf6b7..a236b1f 100644
+--- a/src/com/android/messaging/ui/contact/ContactDropdownLayouter.java
++++ b/src/com/android/messaging/ui/contact/ContactDropdownLayouter.java
+@@ -89,7 +89,10 @@ public class ContactDropdownLayouter extends DropdownChipLayouter {
+                 ContactRecipientEntryUtils.getDisplayNameForContactList(entry),
+                 TextDirectionHeuristicsCompat.LTR);
+         final String destination = bidiFormatter.unicodeWrap(
+-                ContactRecipientEntryUtils.formatDestination(entry),
++                // Etesian: an agent has no number
++                com.android.messaging.etesian.AgentPicks.isAgent(entry)
++                        ? com.android.messaging.etesian.AgentPicks.about(entry)
++                        : ContactRecipientEntryUtils.formatDestination(entry),
+                 TextDirectionHeuristicsCompat.LTR);
+         final View itemView = reuseOrInflateView(convertView, parent, type);
+ 
+diff --git a/src/com/android/messaging/ui/contact/ContactPickerFragment.java b/src/com/android/messaging/ui/contact/ContactPickerFragment.java
+index b7a28f0..b00d3e8 100644
+--- a/src/com/android/messaging/ui/contact/ContactPickerFragment.java
++++ b/src/com/android/messaging/ui/contact/ContactPickerFragment.java
+@@ -111,6 +111,9 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+     private CustomHeaderViewPager mCustomHeaderViewPager;
+     private AllContactsListViewHolder mAllContactsListViewHolder;
+     private FrequentContactsListViewHolder mFrequentContactsListViewHolder;
++    // Etesian: the agents' tab, and the adapter that finds them, while a message can go to one
++    private com.android.messaging.etesian.AgentsPage mAgentsPage;
++    private ContactRecipientAdapter mRecipientAdapter;
+     private View mRootView;
+     private View mPendingExplodeView;
+     private View mComposeDivider;
+@@ -150,7 +153,8 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+         mRecipientTextView.setContactChipsListener(this);
+         mRecipientTextView.setDropdownChipLayouter(new ContactDropdownLayouter(inflater,
+                 getActivity(), this));
+-        mRecipientTextView.setAdapter(new ContactRecipientAdapter(getActivity()));
++        mRecipientAdapter = new ContactRecipientAdapter(getActivity());
++        mRecipientTextView.setAdapter(mRecipientAdapter);
+         mRecipientTextView.addTextChangedListener(new TextWatcher() {
+             @Override
+             public void onTextChanged(final CharSequence s, final int start, final int before,
+@@ -168,12 +172,8 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+             }
+         });
+ 
+-        final CustomHeaderPagerViewHolder[] viewHolders = {
+-                mFrequentContactsListViewHolder,
+-                mAllContactsListViewHolder };
+-
+         mCustomHeaderViewPager = view.findViewById(R.id.contact_pager);
+-        mCustomHeaderViewPager.setViewHolders(viewHolders);
++        updateAgents();
+         mCustomHeaderViewPager.setViewPagerTabHeight(CustomHeaderViewPager.DEFAULT_TAB_STRIP_SIZE);
+         mCustomHeaderViewPager.setBackgroundColor(getResources()
+                 .getColor(R.color.contact_picker_background, requireActivity().getTheme()));
+@@ -206,6 +206,30 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+         mHost.invalidateActionBar();
+     }
+ 
++    /** Etesian: agents are offered for the first recipient, not to be added to a group of people. */
++    private void updateAgents() {
++        final boolean agents = mContactPickingMode == MODE_PICK_INITIAL_CONTACT
++                && com.android.messaging.etesian.AgentPicks.offered(requireActivity());
++        mRecipientAdapter.setAgents(agents);
++        if (agents) {
++            mAgentsPage = new com.android.messaging.etesian.AgentsPage(requireActivity());
++            mCustomHeaderViewPager.setViewHolders(new CustomHeaderPagerViewHolder[] {
++                    mFrequentContactsListViewHolder, mAllContactsListViewHolder, mAgentsPage });
++        } else {
++            mAgentsPage = null;
++            mCustomHeaderViewPager.setViewHolders(new CustomHeaderPagerViewHolder[] {
++                    mFrequentContactsListViewHolder, mAllContactsListViewHolder });
++        }
++    }
++
++    @Override
++    public void onResume() {
++        super.onResume();
++        if (mAgentsPage != null) {
++            mAgentsPage.refresh();
++        }
++    }
++
+     @Override
+     public void onDestroy() {
+         super.onDestroy();
+@@ -368,6 +392,9 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+                     break;
+ 
+                 case MODE_PICK_MORE_CONTACTS:
++                    if (mAgentsPage != null) {
++                        updateAgents();
++                    }
+                     if (animate) {
+                         // Correctly set the start visibility state for the view pager and
+                         // individual list items (hidden initially), so that the transition
+@@ -420,6 +447,13 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+     }
+ 
+     private void maybeGetOrCreateConversation() {
++        // Etesian: an agent was chosen: the conversation with it, not a text
++        final String agent =
++                com.android.messaging.etesian.AgentPicks.chosen(mRecipientTextView.getText());
++        if (agent != null) {
++            com.android.messaging.etesian.AgentPicks.open(requireActivity(), agent);
++            return;
++        }
+         final ArrayList<ParticipantData> participants =
+                 mRecipientTextView.getRecipientParticipantDataForConversationCreation();
+         if (ContactPickerData.isTooManyParticipants(participants.size())) {
+diff --git a/src/com/android/messaging/ui/contact/ContactRecipientAdapter.java b/src/com/android/messaging/ui/contact/ContactRecipientAdapter.java
+index db2a3e6..bd2b831 100644
+--- a/src/com/android/messaging/ui/contact/ContactRecipientAdapter.java
++++ b/src/com/android/messaging/ui/contact/ContactRecipientAdapter.java
+@@ -61,6 +61,8 @@ public final class ContactRecipientAdapter extends BaseRecipientAdapter {
+      */
+     private int mWorkDirectoryHeaderPos = WORD_DIRECTORY_HEADER_POS_NONE;
+     private final LayoutInflater mInflater;
++    /** Etesian: whether agents are found as well (etesian/AgentPicks). */
++    private volatile boolean mAgents;
+ 
+     /**
+      * Type of directory entry.
+@@ -78,6 +80,10 @@ public final class ContactRecipientAdapter extends BaseRecipientAdapter {
+         mInflater = (LayoutInflater) context.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
+     }
+ 
++    public void setAgents(final boolean on) {
++        mAgents = on;
++    }
++
+     @Override
+     public boolean forceShowAddress() {
+         // We should always use the SingleRecipientAddressAdapter
+@@ -160,8 +166,11 @@ public final class ContactRecipientAdapter extends BaseRecipientAdapter {
+                 }
+             }
+ 
++            final int first = entries.size();
+             final Cursor[] cursors = new Cursor[]{cursorResult.personalCursor,
+                     cursorResult.enterpriseCursor};
++            final int personal = cursorResult.personalCursor == null
++                    ? 0 : cursorResult.personalCursor.getCount();
+             for (Cursor cursor : cursors) {
+                 if (cursor != null) {
+                     try (cursor) {
+@@ -186,6 +195,14 @@ public final class ContactRecipientAdapter extends BaseRecipientAdapter {
+                     }
+                 }
+             }
++            if (mAgents) {
++                // Etesian: agents stand among the contacts, by their names
++                final int agents = com.android.messaging.etesian.AgentPicks.merge(
++                        getContext(), searchText, entries, first, personal);
++                if (workDirectoryHeaderPos != WORD_DIRECTORY_HEADER_POS_NONE) {
++                    workDirectoryHeaderPos += agents;
++                }
++            }
+             results.values = new ContactReceipientFilterResult(entries, workDirectoryHeaderPos);
+             results.count = 1;
+             return results;
 diff --git a/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
 index 809a364..0727d01 100644
 --- a/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
@@ -2631,7 +2963,7 @@ index 5c5e7c4..3483675 100644
          final ConversationListData listData = mListBinding.getData();
          mHost.onConversationClick(listData, conversationListItemData, isLongClick,
 diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
-index 7923b47..5de1250 100644
+index 7923b47..c55b225 100644
 --- a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
 +++ b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
 @@ -44,7 +44,6 @@ import androidx.core.text.TextDirectionHeuristicsCompat;
@@ -2642,7 +2974,18 @@ index 7923b47..5de1250 100644
  import com.android.messaging.datamodel.data.ConversationListItemData;
  import com.android.messaging.datamodel.data.MessageData;
  import com.android.messaging.datamodel.media.UriImageRequestDescriptor;
-@@ -526,9 +525,11 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+@@ -339,6 +338,10 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+ 
+         final String conversationName = data.getName();
+         String senderOrConvName = outgoingSnippet ? conversationName : data.getSnippetSenderName();
++        if (senderOrConvName == null) {
++            // Etesian: a chat has no participant of Messaging's
++            senderOrConvName = conversationName;
++        }
+ 
+         String primaryContentDescription = resources.getString(resId, senderOrConvName,
+                 snippetText == null ? "" : snippetText,
+@@ -526,9 +529,11 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
      }
  
      public boolean isSwipeAnimatable() {
@@ -2656,7 +2999,7 @@ index 7923b47..5de1250 100644
      }
  
      public float getSwipeTranslationX() {
-@@ -560,14 +561,16 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+@@ -560,14 +565,16 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
          final String conversationId = mData.getConversationId();
          if (PrefsUtils.isSwipeRightToDeleteEnabled()
                  && swipeDirection == ConversationListSwipeHelper.SWIPE_DIRECTION_RIGHT) {
