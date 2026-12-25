@@ -179,8 +179,22 @@ index dcd0dbb..b43c6fd 100644
          // Etesian: accounts the phone signs in to itself; nothing starts where there is none
          com.android.messaging.etesian.OwnChats.INSTANCE.start(this);
  
+diff --git a/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java b/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java
+index 2e34b5f..63bab7a 100644
+--- a/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java
++++ b/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java
+@@ -96,7 +96,8 @@ public class NoConfirmationSmsSendService extends IntentService {
+             // but we're not testing for that here and we're sending the message as an sms.
+ 
+             if (TextUtils.isEmpty(conversationId)) {
+-                InsertNewMessageAction.insertNewMessage(subId, recipients, message, subject);
++                // Etesian: another app's, such as the dialer's answer to a call
++                InsertNewMessageAction.insertBesideDraft(subId, recipients, message, subject);
+             } else {
+                 MessageData messageData;
+                 if (requiresMms) {
 diff --git a/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java b/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
-index 754b58c..e69e76f 100644
+index 754b58c..5a26f5f 100644
 --- a/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
 +++ b/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
 @@ -36,6 +36,7 @@ import com.android.messaging.datamodel.data.ConversationListItemData;
@@ -191,10 +205,22 @@ index 754b58c..e69e76f 100644
  import com.android.messaging.sms.MmsUtils;
  import com.android.messaging.util.Assert;
  import com.android.messaging.util.LogUtil;
-@@ -82,6 +83,18 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+@@ -82,6 +83,31 @@ public class InsertNewMessageAction extends Action implements Parcelable {
          action.start();
      }
  
++    /**
++     * Etesian: a text that was not written in the conversation here: it comes from an app, or from another device of the
++     * user's. What the user has begun to write in the conversation stays.
++     */
++    public static void insertBesideDraft(final int subId, final String recipients,
++            final String messageText, final String subject) {
++        final InsertNewMessageAction action = new InsertNewMessageAction(
++                subId, recipients, messageText, subject);
++        action.actionParameters.putBoolean(KEY_KEEP_DRAFT, true);
++        action.start();
++    }
++
 +    /**
 +     * Etesian: a text that somebody else wrote for the user: the assistant (by is empty) or an app. It is marked as such
 +     * in the conversation, and what the user has begun to write there stays.
@@ -204,34 +230,57 @@ index 754b58c..e69e76f 100644
 +        final InsertNewMessageAction action = new InsertNewMessageAction(
 +                subId, recipient, messageText, null);
 +        action.actionParameters.putString(KEY_WRITTEN_BY, by);
++        action.actionParameters.putBoolean(KEY_KEEP_DRAFT, true);
 +        action.start();
 +    }
 +
      public static long getLastSentMessageTimestamp() {
          return sLastSentMessageTimestamp;
      }
-@@ -91,6 +104,7 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+@@ -91,6 +117,8 @@ public class InsertNewMessageAction extends Action implements Parcelable {
      private static final String KEY_RECIPIENTS = "recipients";
      private static final String KEY_MESSAGE_TEXT = "message_text";
      private static final String KEY_SUBJECT_TEXT = "subject_text";
 +    private static final String KEY_WRITTEN_BY = "etesian_written_by";
++    private static final String KEY_KEEP_DRAFT = "etesian_keep_draft";
  
      private InsertNewMessageAction(final MessageData message) {
          this(message, ParticipantData.DEFAULT_SELF_SUB_ID);
-@@ -176,8 +190,10 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+@@ -152,6 +180,7 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+             return null;
+         }
+         final int subId = self.getSubId();
++        final boolean keepDraft = actionParameters.getBoolean(KEY_KEEP_DRAFT);
+         LogUtil.i(TAG, "InsertNewMessageAction: inserting new message for subId " + subId);
+         actionParameters.putInt(KEY_SUB_ID, subId);
+ 
+@@ -176,8 +205,10 @@ public class InsertNewMessageAction extends Action implements Parcelable {
              }
  
              // Can now clear draft from conversation (deleting attachments if necessary)
 -            BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
 -                    null /* message */, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
-+            if (actionParameters.getString(KEY_WRITTEN_BY) == null) {
++            if (!keepDraft) {
 +                BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
 +                        null /* message */, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
 +            }
          } else {
              final long timestampRoundedToSecond = 1000 * ((timestamp + 500) / 1000);
              // Write place holder message directly referencing parts from the draft
-@@ -405,6 +421,12 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+@@ -186,8 +217,10 @@ public class InsertNewMessageAction extends Action implements Parcelable {
+ 
+             // Can now clear draft from conversation (preserving attachments which are now
+             // referenced by messageToSend)
+-            BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
+-                    messageToSend, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
++            if (!keepDraft) {
++                BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
++                        messageToSend, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
++            }
+         }
+         MessagingContentProvider.notifyConversationListChanged();
+         ProcessPendingMessagesAction.scheduleProcessPendingMessagesAction(false, this);
+@@ -405,6 +438,12 @@ public class InsertNewMessageAction extends Action implements Parcelable {
                  db.endTransaction();
              }
  
@@ -576,6 +625,21 @@ index 1f3db47..a33e66a 100644
      /** Sends what waits: conversations read while offline, then messages, oldest first. */
      private fun flush() {
          val c = cc ?: return
+diff --git a/src/com/android/messaging/etesian/CompanionSms.kt b/src/com/android/messaging/etesian/CompanionSms.kt
+index 12538cc..891dc11 100644
+--- a/src/com/android/messaging/etesian/CompanionSms.kt
++++ b/src/com/android/messaging/etesian/CompanionSms.kt
+@@ -177,8 +177,9 @@ object CompanionSms {
+         send(num, body)
+     }
+ 
++    /** Written on another device: what the user has begun to write here stays. */
+     private fun send(num: String, body: String) =
+-        InsertNewMessageAction.insertNewMessage(ParticipantData.DEFAULT_SELF_SUB_ID, num, body, null)
++        InsertNewMessageAction.insertBesideDraft(ParticipantData.DEFAULT_SELF_SUB_ID, num, body, null)
+ 
+     /** The hub id a provider message was sent for, if it was. */
+     private fun outFor(id: Long): Long? = prefs().all.entries.firstOrNull { (k, v) ->
 diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
 index c790c04..dc39483 100644
 --- a/src/com/android/messaging/etesian/OwnChats.kt
