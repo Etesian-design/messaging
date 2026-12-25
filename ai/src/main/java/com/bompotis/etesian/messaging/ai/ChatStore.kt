@@ -255,7 +255,7 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             "(SELECT m.content FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
             "(SELECT m.role FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
             "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.role = 'assistant' AND m.content <> '' AND m.id > c.seen) " +
-            "FROM chats c WHERE ${if (one > 0) "c.id = $one" else "c.kind <> 'earlier' AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
+            "FROM chats c WHERE ${if (one > 0) "c.id = $one" else "(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
             "ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
         buildList { while (c.moveToNext()) add(Summary(chat(c), c.getString(COLS).orEmpty(), c.getString(COLS + 1).orEmpty(), c.getInt(COLS + 2) != 0)) }
     }
