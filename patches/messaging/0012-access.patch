@@ -742,7 +742,7 @@ index 2e4a223..31b8afd 100644
              android:key="@string/advanced_pref_key"
              android:title="@string/advanced_settings" />
 diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
-index ca3ae16..df9652e 100644
+index ca3ae16..06a98c3 100644
 --- a/src/com/android/messaging/etesian/AiChatActivity.kt
 +++ b/src/com/android/messaging/etesian/AiChatActivity.kt
 @@ -2,9 +2,9 @@
@@ -801,11 +801,13 @@ index ca3ae16..df9652e 100644
              main.post { if (id > 0) { chat = id; load() } else toast(getString(R.string.etesian_ai_no_backend)) }
          }
          load()
-@@ -202,7 +207,11 @@ class AiChatActivity : BugleActionBarActivity() {
+@@ -202,7 +207,13 @@ class AiChatActivity : BugleActionBarActivity() {
          statusView.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
          val ask = state.pending
          confirm.visibility = if (ask == null) View.GONE else View.VISIBLE
 -        if (ask != null) findViewById<TextView>(R.id.ai_confirm_text).text = getString(R.string.etesian_ai_allow_q, ask)
++        // no other app's window lies over a question
++        window.setHideOverlayWindows(ask != null)
 +        if (ask != null) {
 +            findViewById<TextView>(R.id.ai_confirm_text).text = ask.title
 +            findViewById<TextView>(R.id.ai_confirm_detail).apply { text = ask.detail; visibility = if (ask.detail.isEmpty()) View.GONE else View.VISIBLE }
@@ -814,7 +816,7 @@ index ca3ae16..df9652e 100644
          updateSend()
          invalidateActionBar()
      }
-@@ -255,7 +264,7 @@ class AiChatActivity : BugleActionBarActivity() {
+@@ -255,7 +266,7 @@ class AiChatActivity : BugleActionBarActivity() {
  
      private fun stopNow() { val id = chat; if (id > 0) io.execute { AiChats.stop(id) } }
  

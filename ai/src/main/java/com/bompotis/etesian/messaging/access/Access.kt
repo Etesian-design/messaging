@@ -87,6 +87,9 @@ object Access {
             override fun onReceive(c: Context, i: Intent) = gate.lock()
         }, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) },
             Context.RECEIVER_NOT_EXPORTED)
+        // Android writes down what is switched on or off only after a while: a phone that lost its power has the old state
+        val ctx = app!!
+        Thread({ runCatching { doors(ctx) } }, "access-doors").start()
     }
 
     fun words(ctx: Context) = AccessWords(ctx)
@@ -188,21 +191,25 @@ object Access {
      */
     fun setOthers(ctx: Context, on: Boolean): Boolean {
         val ok = gate.setOthers(on)
-        doors(ctx, on && ok)
+        doors(ctx, ok)
         return ok
     }
 
-    /** The components as the rules say: called wherever the two could have come apart (rules that were started over). */
-    fun doors(ctx: Context, on: Boolean = gate.others()) {
+    /**
+     * The components as the rules say: called wherever the two could have come apart (rules that were started over, the
+     * app's start). Switched off in any case when the rules could not be [saved].
+     */
+    @Synchronized fun doors(ctx: Context, saved: Boolean = true) {
+        val on = saved && gate.others()
         val pm = ctx.packageManager
         val q = Intent(FOR_OTHERS).setPackage(ctx.packageName)
         val flags = PackageManager.MATCH_DISABLED_COMPONENTS
         val all = pm.queryIntentActivities(q, flags).map { it.activityInfo.name } +
             pm.queryIntentContentProviders(q, flags).map { it.providerInfo.name }
         all.distinct().forEach { name ->
-            pm.setComponentEnabledSetting(ComponentName(ctx.packageName, name),
-                if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-                PackageManager.DONT_KILL_APP)
+            val c = ComponentName(ctx.packageName, name)
+            val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            if (pm.getComponentEnabledSetting(c) != state) pm.setComponentEnabledSetting(c, state, PackageManager.DONT_KILL_APP)
         }
     }
 

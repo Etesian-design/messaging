@@ -44,7 +44,9 @@ class AccessFragment : PreferenceFragmentCompat() {
     private val gate get() = Access.gate
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) { Ai.init(requireContext()); build() }
-    override fun onResume() { super.onResume(); build() }
+    /** While it shows, no other app's window lies over it: a tap here gives access. */
+    override fun onResume() { super.onResume(); activity?.window?.setHideOverlayWindows(true); build() }
+    override fun onPause() { activity?.window?.setHideOverlayWindows(false); super.onPause() }
 
     private fun s(id: Int, vararg a: Any): String = getString(id, *a)
     private fun open(id: String) {
