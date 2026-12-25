@@ -75,7 +75,7 @@ class AccessFragment : PreferenceFragmentCompat() {
     private fun PreferenceGroup.header(text: String) = PreferenceCategory(context).apply { title = text }.also { addPreference(it) }
     private fun PreferenceGroup.row(title: String, summary: String? = null, key: String? = null, icon: android.graphics.drawable.Drawable? = null, tap: () -> Unit) =
         addPreference(Preference(context).apply {
-            this.title = title; this.summary = summary; isPersistent = false; key?.let { this.key = it }
+            this.title = title; this.summary = summary; isPersistent = false; isSingleLineTitle = false; key?.let { this.key = it }
             icon?.let { this.icon = it }
             setOnPreferenceClickListener { tap(); true }
         })
@@ -97,7 +97,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         val own = Rule.entries.map { words.rule(it) to it.id }
         val all = listOfNotNull(inherited?.let { it.first to "" }) + own
         addPreference(ListPreference(context).apply {
-            key = "may_${c.id}"; isPersistent = false
+            key = "may_${c.id}"; isPersistent = false; isSingleLineTitle = false
             title = words.capability(c); dialogTitle = title
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
             value = if (inherited != null && given == null) "" else now.id
@@ -122,7 +122,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         val now = gate.people(who, c)
         val all = listOfNotNull(inherited?.let { it.first to "" }) + People.Kind.entries.map { words.people(it) to it.id }
         addPreference(ListPreference(context).apply {
-            key = "whose_${c.id}"; isPersistent = false
+            key = "whose_${c.id}"; isPersistent = false; isSingleLineTitle = false
             title = s(when (c) { Capability.TEXTS -> R.string.access_whose_texts; Capability.CHATS -> R.string.access_whose_chats; else -> R.string.access_whose_encrypted })
             dialogTitle = title
             entries = all.map { it.first }.toTypedArray(); entryValues = all.map { it.second }.toTypedArray()
@@ -230,7 +230,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         val on = gate.others()
         val others = screen.header(s(R.string.access_others))
         others.addPreference(SwitchPreferenceCompat(others.context).apply {
-            key = "others"; isPersistent = false; isChecked = on
+            key = "others"; isPersistent = false; isSingleLineTitle = false; isChecked = on
             title = s(R.string.access_others_switch)
             summary = s(if (on) R.string.access_others_on else if (foreign.isEmpty()) R.string.access_others_off else R.string.access_others_kept)
             setOnPreferenceChangeListener { _, v ->

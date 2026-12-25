@@ -39,7 +39,8 @@ class AccessWords(private val ctx: Context) {
         else -> null
     }
 
-    fun list(caps: Set<Capability>, between: String = "\n") = Capability.entries.filter { it in caps }.joinToString(between) { capability(it) }
+    fun list(caps: Set<Capability>, between: String = "\n") = Capability.entries.filter { it in caps }.map { capability(it) }
+        .mapIndexed { n, w -> if (n == 0 || between == "\n") w else w.replaceFirstChar { it.lowercase() } }.joinToString(between)
 
     /** The same for a question, with whose messages: "Search your texts (saved contacts)". */
     fun listWhose(caps: Set<Capability>, whose: (Capability) -> List<People>) = Capability.entries.filter { it in caps }.joinToString("\n") { c ->

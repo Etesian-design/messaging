@@ -1085,10 +1085,10 @@ index 0000000..d9d7985
 +}
 diff --git a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
 new file mode 100644
-index 0000000..f8ed472
+index 0000000..a622877
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,216 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1209,6 +1209,7 @@ index 0000000..f8ed472
 +        findViewById<View>(R.id.access_groups).visibility = if (whose.keys.any { chosen[it] != Rule.DENY }) View.VISIBLE else View.GONE
 +        row.findViewById<Button>(R.id.access_whose).apply {
 +            text = getString(AiR.string.access_of, getString(AiR.string.access_whose), words.who(p))
++            contentDescription = getString(AiR.string.access_of, words.capability(c), text)
 +            setOnClickListener { which(c) }
 +        }
 +        row.findViewById<Button>(R.id.access_add).apply {
@@ -1265,6 +1266,8 @@ index 0000000..f8ed472
 +        // the choice is kept here: views with one id on one screen would restore each other's
 +        g.isSaveFromParentEnabled = false
 +        val ids = mapOf(Rule.DENY to R.id.access_choice_deny, Rule.ASK to R.id.access_choice_ask, Rule.ALLOW to R.id.access_choice_allow)
++        // read out loud, "Allow" says of what
++        ids.values.forEach { id -> v.findViewById<TextView>(id).apply { contentDescription = getString(AiR.string.access_of, name, text) } }
 +        g.check(ids.getValue(chosen.getValue(c)))
 +        g.setOnCheckedChangeListener { _, id -> ids.entries.firstOrNull { it.value == id }?.let { chosen[c] = it.key; if (c in whose) people(c) } }
 +        return v
