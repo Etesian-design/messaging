@@ -338,30 +338,31 @@ index 0000000..431b555
 +    android:textColor="@color/n9_blue" />
 diff --git a/res/layout/etesian_hint_reply.xml b/res/layout/etesian_hint_reply.xml
 new file mode 100644
-index 0000000..58b96a0
+index 0000000..d76cc5f
 --- /dev/null
 +++ b/res/layout/etesian_hint_reply.xml
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,21 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!--
 +    SPDX-FileCopyrightText: 2026 Etesian
 +    SPDX-License-Identifier: Apache-2.0
 +-->
-+<!-- Etesian: a reply to choose (etesian/send/HintView): a tap puts it into the text field. -->
-+<Button xmlns:android="http://schemas.android.com/apk/res/android"
-+    style="?android:attr/borderlessButtonStyle"
++<!-- Etesian: a reply to choose (etesian/send/HintView): a tap puts it into the text field. A button's own tint takes the
++     grey away on a dark background, so it is one by name alone. -->
++<TextView xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:layout_width="match_parent"
 +    android:layout_height="wrap_content"
 +    android:layout_marginTop="4dp"
 +    android:background="#FFEEEEEE"
-+    android:backgroundTint="#FFEEEEEE"
 +    android:foreground="?android:attr/selectableItemBackground"
 +    android:gravity="start|center_vertical"
 +    android:minHeight="48dp"
 +    android:paddingStart="12dp"
 +    android:paddingEnd="12dp"
-+    android:textAllCaps="false"
-+    android:textColor="@color/message_text_color_outgoing" />
++    android:paddingTop="8dp"
++    android:paddingBottom="8dp"
++    android:textColor="@color/message_text_color_outgoing"
++    android:textSize="16sp" />
 diff --git a/res/menu/conversation_menu.xml b/res/menu/conversation_menu.xml
 index 57e561b..3787c8f 100644
 --- a/res/menu/conversation_menu.xml
@@ -1050,21 +1051,22 @@ index 98e77f3..905da05 100644
          return Sorted(MergeCursor(arrayOf(base, rows)))
      }
 diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
-index 1f3db47..40bcbbc 100644
+index 1f3db47..9ba359c 100644
 --- a/src/com/android/messaging/etesian/CompanionChat.kt
 +++ b/src/com/android/messaging/etesian/CompanionChat.kt
-@@ -25,6 +25,10 @@ import androidx.core.app.NotificationCompat
+@@ -25,6 +25,11 @@ import androidx.core.app.NotificationCompat
  import com.android.messaging.R
  import com.android.messaging.datamodel.MessagingContentProvider
  import com.android.messaging.etesian.search.SearchApi
 +import com.android.messaging.etesian.send.Drafts
++import com.android.messaging.etesian.send.Hints
 +import com.android.messaging.etesian.send.News
 +import com.android.messaging.etesian.send.Summaries
 +import com.android.messaging.etesian.send.Written
  import com.android.messaging.util.NotificationsUtil
  import com.bompotis.etesian.companion.client.Companion
  import com.bompotis.etesian.companion.client.Frame
-@@ -55,6 +59,8 @@ object CompanionChat : ChatSource {
+@@ -55,6 +60,8 @@ object CompanionChat : ChatSource {
      private val main = Handler(Looper.getMainLooper())
      private val listeners = CopyOnWriteArraySet<Runnable>()
      private val sending = HashSet<Long>()
@@ -1073,7 +1075,7 @@ index 1f3db47..40bcbbc 100644
      /** The conversation list's rows, read in the background ([readAgain]) and never when the list asks. */
      private val io = Executors.newSingleThreadExecutor()
      @Volatile private var shownRows: List<ChatRow> = emptyList()
-@@ -103,6 +109,7 @@ object CompanionChat : ChatSource {
+@@ -103,6 +110,7 @@ object CompanionChat : ChatSource {
          val dev = c.device
          if (dev != null && p.getString("dev", null) != dev) { // paired anew: this is another account's history
              db().writableDatabase.run { delete("conv", null, null); delete("msg", null, null) }
@@ -1081,20 +1083,21 @@ index 1f3db47..40bcbbc 100644
              p.edit().clear().putString("dev", dev).apply()
          }
          val on = c.allowed.contains("chat")
-@@ -155,7 +162,11 @@ object CompanionChat : ChatSource {
+@@ -155,7 +163,12 @@ object CompanionChat : ChatSource {
                      if (cv.unread > 0 && prefs()?.contains("read.${cv.id}") == true) w.update("conv", ContentValues().apply { put("unread", 0) },
                          "conn=? AND peer=?", arrayOf(cv.conn, cv.peer))                       // read here offline: not unread again
                      else if (cv.id == open && cv.unread > 0) read(cv.conn, cv.peer)
 -                    else if (cv.lastDir == "in" && cv.unread > 0 && (was == null || was.seq < cv.seq)) notify(cv)
 +                    else if (cv.lastDir == "in" && cv.unread > 0 && (was == null || was.seq < cv.seq)) {
 +                        notify(cv)
++                        Hints.drop(cv.id)
 +                        // the list has the last message only, and shortened: the assistant is told once the others are here
 +                        if (News.wanted()) { news.getOrPut(cv.id) { was?.seq ?: (cv.seq - 1) }; fetch(cv.conn, cv.peer) }
 +                    }
                      else if (cv.unread == 0) cancelNotification(cv.conn, cv.peer)
                  }
                  changed()
-@@ -183,27 +194,37 @@ object CompanionChat : ChatSource {
+@@ -183,27 +196,37 @@ object CompanionChat : ChatSource {
                              put("ts", m.long("ts")); put("name", m.str("name")); put("state", "")
                          }, SQLiteDatabase.CONFLICT_REPLACE)
                          // what was written here comes back from Cloud Companion as its own message: the waiting copy goes
@@ -1134,7 +1137,7 @@ index 1f3db47..40bcbbc 100644
      /** Sends what waits: conversations read while offline, then messages, oldest first. */
      private fun flush() {
          val c = cc ?: return
-@@ -242,6 +263,12 @@ object CompanionChat : ChatSource {
+@@ -242,6 +265,12 @@ object CompanionChat : ChatSource {
  
      /** The conversation is read here: read on Cloud Companion (later, if offline). Any thread. */
      fun read(conn: String, peer: String) = post {
@@ -1715,10 +1718,10 @@ index 0000000..ff41cab
 +}
 diff --git a/src/com/android/messaging/etesian/send/HintView.kt b/src/com/android/messaging/etesian/send/HintView.kt
 new file mode 100644
-index 0000000..617a18c
+index 0000000..b692310
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/send/HintView.kt
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,110 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1731,6 +1734,7 @@ index 0000000..617a18c
 +import android.util.AttributeSet
 +import android.view.LayoutInflater
 +import android.view.View
++import android.view.accessibility.AccessibilityNodeInfo
 +import android.widget.Button
 +import android.widget.EditText
 +import android.widget.LinearLayout
@@ -1794,7 +1798,11 @@ index 0000000..617a18c
 +    }
 +
 +    private fun LinearLayout.row(layout: Int, words: String, tap: () -> Unit) =
-+        addView((LayoutInflater.from(context).inflate(layout, this, false) as Button).apply { text = words; setOnClickListener { tap() } })
++        addView((LayoutInflater.from(context).inflate(layout, this, false) as TextView).apply {
++            text = words
++            accessibilityDelegate = asButton
++            setOnClickListener { tap() }
++        })
 +
 +    /** Replies to choose from while the field is empty, or holds one of them. */
 +    private fun choices() {
@@ -1813,6 +1821,10 @@ index 0000000..617a18c
 +        // so little is left while the user writes on a small screen turned on its side: it comes back with the keyboard gone
 +        if (room < LEAST * d) return setMeasuredDimension(MeasureSpec.getSize(width), 0)
 +        super.onMeasure(width, if (room == Int.MAX_VALUE) height else MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST))
++    }
++
++    private val asButton = object : View.AccessibilityDelegate() {
++        override fun onInitializeAccessibilityNodeInfo(v: View, i: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(v, i); i.className = Button::class.java.name }
 +    }
 +
 +    private companion object {
@@ -1920,7 +1932,7 @@ index 0000000..741c65a
 +}
 diff --git a/src/com/android/messaging/etesian/send/News.kt b/src/com/android/messaging/etesian/send/News.kt
 new file mode 100644
-index 0000000..3b3aebf
+index 0000000..b1f8982
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/send/News.kt
 @@ -0,0 +1,232 @@
@@ -1996,10 +2008,11 @@ index 0000000..3b3aebf
 +    /** Whether anybody is there for what arrives. */
 +    fun wanted() = app != null && (Access.gate.news() != null || AppCalls.wanted())
 +
-+    // ---- what arrives ----
++    // ---- what arrives; what the assistant said was about the messages before, whether it is asked again or not ----
 +
 +    /** A text, or a picture message's words. Never on the main thread. */
 +    @JvmStatic fun text(conversation: String, m: MessageData) {
++        Hints.drop(conversation)
 +        if (!wanted() || m.messageText.isNullOrBlank()) return
 +        DataModel.get().database.rawQuery("SELECT p.blocked, c.name, p.normalized_destination FROM participants p JOIN conversations c ON c._id=?1 WHERE p._id=?2",
 +            arrayOf(conversation, m.participantId)).use { c ->
@@ -2011,9 +2024,10 @@ index 0000000..3b3aebf
 +
 +    /** In a chat of the phone's own accounts; on [Chat.io]. */
 +    fun own(account: Long, message: Long) {
-+        if (!wanted()) return
 +        val db = Chat.engine().db
-+        val m = db.message(message)?.takeIf { it.text.isNotBlank() } ?: return
++        val m = db.message(message) ?: return
++        Hints.drop(OwnChats.id(account, m.peer))
++        if (!wanted() || m.text.isBlank()) return
 +        if (db.accounts().any { it.address == m.peer }) return
 +        val c = db.conv(account, m.peer) ?: return
 +        arrived(OwnChats.id(account, m.peer), listOf(Waiting(c.title, OwnChats.SERVICE, if (c.encrypted || m.encrypted) Capability.ENCRYPTED else Capability.CHATS,
@@ -2032,8 +2046,6 @@ index 0000000..3b3aebf
 +    private fun arrived(id: String, l: List<Waiting>) {
 +        val ctx = app ?: return
 +        if (l.isEmpty()) return
-+        // what was said was about the messages before
-+        Hints.drop(id)
 +        if (AppCalls.wanted()) l.forEach { AppCalls.tell(id, it.message, it.kind, it.time, it.name, it.address, it.text) }
 +        val (b, m) = model(ctx) ?: return
 +        // whose it is: looked at again before it is sent anywhere, but nothing waits that is not to be
