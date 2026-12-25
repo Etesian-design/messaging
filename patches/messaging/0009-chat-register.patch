@@ -1,0 +1,849 @@
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index 1c5653d..fecdf18 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -9,17 +9,12 @@
+ package com.android.messaging.etesian
+ 
+ import android.content.Context
+-import android.database.Cursor
+-import android.database.CursorWrapper
+-import android.database.MatrixCursor
+-import android.database.MergeCursor
++import android.content.Intent
+ import android.os.Handler
+ import android.os.Looper
+ import android.util.Log
++import com.android.messaging.R
+ import com.android.messaging.datamodel.MessagingContentProvider
+-import com.android.messaging.datamodel.data.ConversationListItemData
+-import com.android.messaging.datamodel.data.MessageData
+-import com.android.messaging.util.AvatarUriUtil
+ import com.bompotis.etesian.messaging.ai.Ai
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.ChatRows
+@@ -32,10 +27,11 @@ import com.bompotis.etesian.messaging.ai.Providers
+ import java.util.concurrent.CopyOnWriteArraySet
+ import java.util.concurrent.Executors
+ 
+-object AiChats {
++object AiChats : ChatSource {
+     private const val TAG = "EtesianAiChats"
+     /** Conversation ids in the list: this prefix and the chat's id. */
+     const val PREFIX = "etesian-ai:"
++    override val prefix get() = PREFIX
+ 
+     class Chat(val id: Long, val title: String, val backend: String, val backendLabel: String, val providerName: String,
+                val model: String, val last: String, val lastRole: String, val updated: Long, val unread: Boolean, val busy: Boolean)
+@@ -64,7 +60,7 @@ object AiChats {
+     fun isChat(id: String?) = id != null && id.startsWith(PREFIX)
+     fun chatOf(id: String) = id.removePrefix(PREFIX).toLongOrNull() ?: 0L
+ 
+-    fun init(ctx: Context) {
++    override fun init(ctx: Context) {
+         if (app != null) return
+         val a = ctx.applicationContext
+         app = a
+@@ -163,64 +159,17 @@ object AiChats {
+ 
+     // ---- the conversation list ----
+ 
+-    /** The backend shown as the chat's account: "16:03 | Open WebUI". */
+-    fun account(id: String): String = chats.firstOrNull { it.id == chatOf(id) }?.backendLabel.orEmpty()
+-
+-    /**
+-     * The conversation list with the AI chats in it, newest first as Messaging sorts it. [base] stays the cursor
+-     * underneath (its loader still watches it); the chat rows are the last ones read.
+-     */
+-    fun merge(ctx: Context, base: Cursor?): Cursor? {
+-        init(ctx)
+-        val list = chats
+-        if (base == null || !on || list.isEmpty()) return base
+-        val cols = ConversationListItemData.PROJECTION
+-        val rows = MatrixCursor(cols, list.size)
+-        list.forEach { ch ->
+-            val key = id(ch.id)
+-            rows.addRow(cols.map { col ->
+-                when (col) {
+-                    cols[0] -> key
+-                    cols[1] -> ch.title
+-                    cols[2] -> AvatarUriUtil.createAvatarUri(null, ch.backendLabel, key, null)?.toString()
+-                    cols[3] -> ch.last
+-                    cols[4] -> ch.updated
+-                    cols[5] -> if (ch.unread) 0 else 1
+-                    cols[11] -> 1
+-                    cols[14] -> if (ch.lastRole == "user") MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE
+-                    else -> null
+-                }
+-            }.toTypedArray<Any?>())
+-        }
+-        return Sorted(MergeCursor(arrayOf(base, rows)), 4)
+-    }
++    override fun resumed() { refresh() }
+ 
+-    /** A cursor read newest first by [col]; an AI chat's numeric id is a negative number of its own, never Messaging's. */
+-    private class Sorted(c: Cursor, col: Int) : CursorWrapper(c) {
+-        private val order: IntArray
+-        private var pos = -1
+-        init {
+-            val ts = LongArray(c.count) { i -> c.moveToPosition(i); c.getLong(col) }
+-            order = (0 until c.count).sortedByDescending { ts[it] }.toIntArray()
+-        }
+-        override fun getCount() = order.size
+-        override fun getPosition() = pos
+-        override fun moveToPosition(p: Int): Boolean {
+-            pos = p.coerceIn(-1, order.size)
+-            return if (p < 0 || p >= order.size) false else super.moveToPosition(order[p])
+-        }
+-        override fun getLong(c: Int): Long {
+-            if (c == 0) { val v = getString(0); if (isChat(v)) return -(1L shl 40) - chatOf(v) }
+-            return super.getLong(c)
+-        }
+-        override fun move(o: Int) = moveToPosition(pos + o)
+-        override fun moveToFirst() = moveToPosition(0)
+-        override fun moveToLast() = moveToPosition(order.size - 1)
+-        override fun moveToNext() = moveToPosition(pos + 1)
+-        override fun moveToPrevious() = moveToPosition(pos - 1)
+-        override fun isFirst() = pos == 0 && order.isNotEmpty()
+-        override fun isLast() = pos == order.size - 1 && order.isNotEmpty()
+-        override fun isBeforeFirst() = order.isEmpty() || pos == -1
+-        override fun isAfterLast() = order.isEmpty() || pos == order.size
++    override fun rows(): List<ChatRow> = if (!on) emptyList() else chats.map {
++        ChatRow(id(it.id), it.title, it.backendLabel, it.last, it.updated, it.unread, it.lastRole == "user")
+     }
++
++    /** The backend shown as the chat's account: "16:03 | Open WebUI". */
++    override fun label(id: String): String = chats.firstOrNull { it.id == chatOf(id) }?.backendLabel.orEmpty()
++    override fun numericId(id: String) = -(1L shl 40) - chatOf(id)
++    override fun intent(ctx: Context, id: String): Intent = AiChatActivity.intent(ctx, chatOf(id))
++
++    override val newItems get() = listOf(R.id.etesian_new_ai_chat, R.id.etesian_action_new_ai_chat)
++    override fun newChat(ctx: Context): Intent? = if (on) AiChatActivity.intent(ctx, 0) else null
+ }
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+index 3272eb5..2dd2c57 100644
+--- a/src/com/android/messaging/etesian/ChatActivity.kt
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -33,6 +33,7 @@ import com.android.messaging.ui.conversation.ComposeMessageView
+ import java.text.SimpleDateFormat
+ import java.util.Date
+ import java.util.Locale
++import java.util.concurrent.Executors
+ 
+ class ChatActivity : BugleActionBarActivity() {
+     companion object {
+@@ -50,6 +51,8 @@ class ChatActivity : BugleActionBarActivity() {
+     private lateinit var send: ImageButton
+     private val adapter = Messages()
+     private val reload = Runnable { load() }
++    private val io = Executors.newSingleThreadExecutor()
++    private var conv: CompanionChat.Conv? = null
+     private var stripHosted = false // the Etesian keyboard shows the strip itself, one line above its keys
+ 
+     override fun followsEtesianBackground() = true
+@@ -120,14 +123,26 @@ class ChatActivity : BugleActionBarActivity() {
+         title = name
+     }
+ 
+-    private fun name() = CompanionChat.conv(conn, peer)?.name ?: peer
++    private fun name() = conv?.name ?: CompanionChat.nameOf(conn, peer) ?: peer
+ 
++    /** The conversation and its messages, read in the background. */
+     private fun load() {
+-        adapter.set(CompanionChat.messages(conn, peer))
+-        invalidateActionBar()
+-        if (CompanionChat.open == CompanionChat.id(conn, peer) && (CompanionChat.conv(conn, peer)?.unread ?: 0) > 0) CompanionChat.read(conn, peer)
++        if (io.isShutdown) return
++        io.execute {
++            val c = CompanionChat.conv(conn, peer)
++            val m = CompanionChat.messages(conn, peer)
++            runOnUiThread {
++                if (isFinishing || io.isShutdown) return@runOnUiThread
++                conv = c
++                adapter.set(m)
++                invalidateActionBar()
++                if (CompanionChat.open == CompanionChat.id(conn, peer) && (c?.unread ?: 0) > 0) CompanionChat.read(conn, peer)
++            }
++        }
+     }
+ 
++    override fun onDestroy() { io.shutdown(); super.onDestroy() }
++
+     private fun sendNow() {
+         val body = text.text?.toString()?.trim().orEmpty()
+         if (body.isEmpty()) return
+diff --git a/src/com/android/messaging/etesian/ChatList.kt b/src/com/android/messaging/etesian/ChatList.kt
+new file mode 100644
+index 0000000..7a1c946
+--- /dev/null
++++ b/src/com/android/messaging/etesian/ChatList.kt
+@@ -0,0 +1,45 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++/** What a conversation is to whoever asks for messages: a text, a chat over a network, or an end-to-end encrypted chat. */
++enum class ChatKind { TEXT, CHAT, ENCRYPTED }
++
++/** A conversation that is not a text, as the conversation list shows it. [avatar]: the name its picture is made from. */
++class ChatRow(val id: String, val name: String, val avatar: String, val last: String, val time: Long, val unread: Boolean, val outgoing: Boolean)
++
++/**
++ * Etesian: how chats and texts become one list ([Chats] does it with Messaging's cursors). Everything here needs no
++ * Android, and is tested without it.
++ */
++object ChatList {
++    // the columns of ConversationListItemData.PROJECTION a chat has something to say in
++    const val ID = 0
++    const val NAME = 1
++    const val ICON = 2
++    const val SNIPPET = 3
++    const val TIME = 4
++    const val READ = 5
++    const val PARTICIPANTS = 11
++    const val STATUS = 14
++
++    /** Which row stands at each place when the newest is first; rows of one time stay in the order they came. */
++    fun newestFirst(times: LongArray): IntArray = times.indices.sortedByDescending { times[it] }.toIntArray()
++
++    /** The row as a cursor's columns: [icon] and [status] are Messaging's own values for the picture and the direction. */
++    fun columns(row: ChatRow, count: Int, icon: String?, status: Int): Array<Any?> = arrayOfNulls<Any?>(count).also {
++        it[ID] = row.id
++        it[NAME] = row.name
++        it[ICON] = icon
++        it[SNIPPET] = row.last
++        it[TIME] = row.time
++        it[READ] = if (row.unread) 0 else 1
++        it[PARTICIPANTS] = 1
++        it[STATUS] = status
++    }
++
++    /** Which of the [prefixes] the conversation's id has, -1 for a text's (a number). */
++    fun source(id: String?, prefixes: List<String>): Int = if (id == null) -1 else prefixes.indexOfFirst { id.startsWith(it) }
++}
+diff --git a/src/com/android/messaging/etesian/Chats.kt b/src/com/android/messaging/etesian/Chats.kt
+new file mode 100644
+index 0000000..0b73dac
+--- /dev/null
++++ b/src/com/android/messaging/etesian/Chats.kt
+@@ -0,0 +1,132 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++import android.content.Context
++import android.content.Intent
++import android.database.Cursor
++import android.database.CursorWrapper
++import android.database.MatrixCursor
++import android.database.MergeCursor
++import android.view.Menu
++import com.android.messaging.datamodel.data.ConversationListItemData
++import com.android.messaging.datamodel.data.MessageData
++import com.android.messaging.etesian.search.SearchApi
++import com.android.messaging.util.AvatarUriUtil
++
++/** Conversations that are not texts and come from one place: a kind of chat registered in [Chats]. */
++interface ChatSource {
++    /** What the ids of its conversations begin with in Messaging's list. */
++    val prefix: String
++    /** Before anything else is asked of it; again does nothing. Any thread. */
++    fun init(ctx: Context)
++    /** The conversation list is on screen again. */
++    fun resumed() {}
++    /** Its conversations as last read, none while they do not show. Main thread: never reads a database. */
++    fun rows(): List<ChatRow>
++    /** The service or account beside the time: "16:03 | Signal". */
++    fun label(id: String): String
++    /** A negative number of its own for the conversation: never one of Messaging's, nor another source's. */
++    fun numericId(id: String): Long
++    /** The screen of the conversation. */
++    fun intent(ctx: Context, id: String): Intent
++
++    /** The menu items that begin a chat here, shown while [newChat] gives a screen. */
++    val newItems: List<Int> get() = emptyList()
++    fun newChat(ctx: Context): Intent? = null
++
++    // ---- the search (SearchProvider); each hit says its kind. Never on the main thread ----
++
++    /** Whether its messages are searched, and its conversations opened from what the search found. */
++    val searched: Boolean get() = false
++    /** Whether the AI assistant's search has its messages (AiMessageSearch asks). Off unless a source says otherwise. */
++    val assistant: Boolean get() = false
++    /** Its messages that hold every one of [words], newest first. */
++    fun search(ctx: Context, words: List<String>, since: Long, limit: Int): List<SearchApi.Hit> = emptyList()
++    /** Its latest conversations, newest first. */
++    fun recent(ctx: Context, limit: Int): List<SearchApi.Hit> = emptyList()
++}
++
++/**
++ * Etesian: every kind of chat Messaging shows beside the texts. Messaging's own files ask only this; a new kind of
++ * chat is one more source here.
++ */
++object Chats {
++    val sources: List<ChatSource> = listOf(CompanionChat, AiChats)
++    private val prefixes = sources.map { it.prefix }
++
++    /** The source of a conversation; null for a text's. */
++    fun of(id: String?): ChatSource? = sources.getOrNull(ChatList.source(id, prefixes))
++
++    fun isChat(id: String?) = of(id) != null
++    fun label(id: String): String = of(id)?.label(id).orEmpty()
++    fun intent(ctx: Context, id: String): Intent? = of(id)?.intent(ctx, id)
++
++    /** The conversation list is on screen again. */
++    fun resumed(ctx: Context) = sources.forEach { it.init(ctx); it.resumed() }
++
++    // ---- new chats ----
++
++    /** Whether there is any chat to begin, so that + asks what to write. */
++    fun canStart(ctx: Context) = sources.any { it.newChat(ctx) != null }
++
++    /** Shows the items of [menu] that begin a chat which can be begun now. */
++    fun prepare(ctx: Context, menu: Menu) = sources.forEach { s ->
++        val can = s.newItems.isNotEmpty() && s.newChat(ctx) != null
++        s.newItems.forEach { menu.findItem(it)?.isVisible = can }
++    }
++
++    /** Hides them all: they are on the toolbar's +. */
++    fun hideNew(menu: Menu) = sources.forEach { s -> s.newItems.forEach { menu.findItem(it)?.isVisible = false } }
++
++    /** The screen a menu item begins a chat with; null when it is no such item. */
++    fun newChat(ctx: Context, item: Int): Intent? = sources.firstOrNull { item in it.newItems }?.newChat(ctx)
++
++    // ---- the conversation list ----
++
++    /**
++     * The conversation list with the chats in it, newest first as Messaging sorts it. [base] stays the cursor
++     * underneath (its loader still watches it); the chat rows are the last ones each source read.
++     */
++    fun merge(ctx: Context, base: Cursor?): Cursor? {
++        sources.forEach { it.init(ctx) }
++        if (base == null) return null
++        val chats = sources.flatMap { it.rows() }
++        if (chats.isEmpty()) return base
++        val rows = MatrixCursor(ConversationListItemData.PROJECTION, chats.size)
++        chats.forEach { c ->
++            rows.addRow(ChatList.columns(c, ConversationListItemData.PROJECTION.size,
++                AvatarUriUtil.createAvatarUri(null, c.avatar, c.id, null)?.toString(),
++                if (c.outgoing) MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE))
++        }
++        return Sorted(MergeCursor(arrayOf(base, rows)))
++    }
++
++    /** A cursor read newest first. */
++    private class Sorted(c: Cursor) : CursorWrapper(c) {
++        private val order = ChatList.newestFirst(LongArray(c.count) { i -> c.moveToPosition(i); c.getLong(ChatList.TIME) })
++        private var pos = -1
++        override fun getCount() = order.size
++        override fun getPosition() = pos
++        override fun moveToPosition(p: Int): Boolean {
++            pos = p.coerceIn(-1, order.size)
++            return if (p < 0 || p >= order.size) false else super.moveToPosition(order[p])
++        }
++        /** The list asks the id as a number (stable item ids). */
++        override fun getLong(c: Int): Long {
++            if (c == ChatList.ID) { val id = getString(c); of(id)?.let { return it.numericId(id) } }
++            return super.getLong(c)
++        }
++        override fun move(o: Int) = moveToPosition(pos + o)
++        override fun moveToFirst() = moveToPosition(0)
++        override fun moveToLast() = moveToPosition(order.size - 1)
++        override fun moveToNext() = moveToPosition(pos + 1)
++        override fun moveToPrevious() = moveToPosition(pos - 1)
++        override fun isFirst() = pos == 0 && order.isNotEmpty()
++        override fun isLast() = pos == order.size - 1 && order.isNotEmpty()
++        override fun isBeforeFirst() = order.isEmpty() || pos == -1
++        override fun isAfterLast() = order.isEmpty() || pos == order.size
++    }
++}
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index cc321d8..be54452 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -16,9 +16,6 @@ import android.content.ContentValues
+ import android.content.Context
+ import android.content.Intent
+ import android.database.Cursor
+-import android.database.CursorWrapper
+-import android.database.MatrixCursor
+-import android.database.MergeCursor
+ import android.database.sqlite.SQLiteDatabase
+ import android.database.sqlite.SQLiteOpenHelper
+ import android.os.Handler
+@@ -27,19 +24,21 @@ import android.util.Log
+ import androidx.core.app.NotificationCompat
+ import com.android.messaging.R
+ import com.android.messaging.datamodel.MessagingContentProvider
+-import com.android.messaging.datamodel.data.ConversationListItemData
+-import com.android.messaging.datamodel.data.MessageData
+-import com.android.messaging.util.AvatarUriUtil
++import com.android.messaging.etesian.search.SearchApi
+ import com.android.messaging.util.NotificationsUtil
+ import com.bompotis.etesian.companion.client.Companion
+ import com.bompotis.etesian.companion.client.Frame
+ import java.util.concurrent.CopyOnWriteArraySet
++import java.util.concurrent.Executors
+ 
+-object CompanionChat {
++object CompanionChat : ChatSource {
+     private const val TAG = "EtesianCompanionChat"
+     private const val PREFS = "etesian_companion_chat"
+     /** Conversation ids in the list: this prefix, the connection, a tab, the peer. */
+     const val PREFIX = "etesian-chat:"
++    override val prefix get() = PREFIX
++    override val searched get() = true
++    override val assistant get() = true
+ 
+     class Conv(val conn: String, val peer: String, val name: String, val label: String, val last: String, val lastDir: String,
+                val ts: Long, val seq: Long, val unread: Int) {
+@@ -57,6 +56,10 @@ object CompanionChat {
+     private val main = Handler(Looper.getMainLooper())
+     private val listeners = CopyOnWriteArraySet<Runnable>()
+     private val sending = HashSet<Long>()
++    /** The conversation list's rows, read in the background ([readAgain]) and never when the list asks. */
++    private val io = Executors.newSingleThreadExecutor()
++    @Volatile private var shownRows: List<ChatRow> = emptyList()
++    @Volatile private var read = false
+     @Volatile private var listing = false
+     @Volatile private var listAgain = false
+     /** The conversation on screen: its messages are read as they come and are not notified. */
+@@ -265,12 +268,27 @@ object CompanionChat {
+         out
+     }
+ 
++    /** Its name as the list last showed it: at once, without the database. */
++    fun nameOf(conn: String, peer: String) = shownRows.firstOrNull { it.id == id(conn, peer) }?.name
++
+     fun conv(conn: String, peer: String) = convs().firstOrNull { it.conn == conn && it.peer == peer }
+ 
+-    /** For the search API (search/SearchProvider): its own fixed queries on the chats kept here; null while chats do not show. */
+-    fun query(ctx: Context, sql: String, args: Array<String>): Cursor? {
++    // the search: fixed queries on the chats kept here (SearchApi); nothing while chats do not show
++
++    override fun search(ctx: Context, words: List<String>, since: Long, limit: Int) = query(ctx, SearchApi.chatSearch(words, since, limit)) { c ->
++        SearchApi.chatHit(id(c.getString(1), c.getString(2)), c.getLong(0), c.getString(1), c.getString(2), c.getString(3),
++            c.getString(4), c.getLong(5), c.getString(6), c.getInt(7))
++    }
++
++    override fun recent(ctx: Context, limit: Int) = query(ctx, SearchApi.recentChats(limit)) { c ->
++        SearchApi.chatHit(id(c.getString(0), c.getString(1)), null, c.getString(0), c.getString(1), c.getString(2),
++            c.getString(3), c.getLong(4), c.getString(5), c.getInt(6))
++    }
++
++    private fun query(ctx: Context, q: SearchApi.Sql, row: (Cursor) -> SearchApi.Hit): List<SearchApi.Hit> {
+         init(ctx)
+-        return if (shown(ctx)) db().readableDatabase.rawQuery(sql, args) else null
++        if (!shown(ctx)) return emptyList()
++        return db().readableDatabase.rawQuery(q.sql, q.args).use { c -> buildList { while (c.moveToNext()) add(row(c)) } }
+     }
+ 
+     /** The messages of a conversation, oldest first; those written here and not yet taken last. */
+@@ -287,68 +305,28 @@ object CompanionChat {
+     fun listen(r: Runnable) { listeners += r }
+     fun unlisten(r: Runnable) { listeners -= r }
+ 
+-    private fun changed() {
+-        runCatching { MessagingContentProvider.notifyConversationListChanged() }
+-        main.post { listeners.forEach { it.run() } }
+-    }
++    private fun changed() = readAgain(true)
+ 
+-    /**
+-     * The conversation list with the chats in it, newest first as Messaging sorts it. [base] stays the cursor underneath
+-     * (its loader still watches it); the chat rows are read now.
+-     */
+-    fun merge(ctx: Context, base: Cursor?): Cursor? {
+-        if (base == null || !shown(ctx)) return base
+-        init(ctx)
+-        val list = convs()
+-        if (list.isEmpty()) return base
+-        val cols = ConversationListItemData.PROJECTION
+-        val rows = MatrixCursor(cols, list.size)
+-        list.forEach { cv ->
+-            rows.addRow(cols.map { col ->
+-                when (col) {
+-                    cols[0] -> cv.id
+-                    cols[1] -> cv.name
+-                    cols[2] -> AvatarUriUtil.createAvatarUri(null, cv.name, cv.id, null)?.toString()
+-                    cols[3] -> cv.last
+-                    cols[4] -> cv.ts * 1000
+-                    cols[5] -> if (cv.unread > 0) 0 else 1
+-                    cols[11] -> 1
+-                    cols[14] -> if (cv.lastDir == "out") MessageData.BUGLE_STATUS_OUTGOING_COMPLETE else MessageData.BUGLE_STATUS_INCOMING_COMPLETE
+-                    else -> null
+-                }
+-            }.toTypedArray<Any?>())
+-        }
+-        return Sorted(MergeCursor(arrayOf(base, rows)), cols.indexOf(cols[4]))
+-    }
++    // ---- the conversation list ----
+ 
+-    /** A cursor read in another order: newest first by [col]. */
+-    private class Sorted(c: Cursor, col: Int) : CursorWrapper(c) {
+-        private val order: IntArray
+-        private var pos = -1
+-        init {
+-            val ts = LongArray(c.count) { i -> c.moveToPosition(i); c.getLong(col) }
+-            order = (0 until c.count).sortedByDescending { ts[it] }.toIntArray()
+-        }
+-        override fun getCount() = order.size
+-        override fun getPosition() = pos
+-        override fun moveToPosition(p: Int): Boolean {
+-            pos = p.coerceIn(-1, order.size)
+-            return if (p < 0 || p >= order.size) false else super.moveToPosition(order[p])
+-        }
+-        /** The list asks the id as a number (stable item ids): a chat's is a negative hash of its text id, never Messaging's. */
+-        override fun getLong(c: Int): Long {
+-            if (c == 0) { val v = getString(0); if (isChat(v)) return -1L - (v.hashCode().toLong() and 0x7fffffffL) }
+-            return super.getLong(c)
+-        }
+-        override fun move(o: Int) = moveToPosition(pos + o)
+-        override fun moveToFirst() = moveToPosition(0)
+-        override fun moveToLast() = moveToPosition(order.size - 1)
+-        override fun moveToNext() = moveToPosition(pos + 1)
+-        override fun moveToPrevious() = moveToPosition(pos - 1)
+-        override fun isFirst() = pos == 0 && order.isNotEmpty()
+-        override fun isLast() = pos == order.size - 1 && order.isNotEmpty()
+-        override fun isBeforeFirst() = order.isEmpty() || pos == -1
+-        override fun isAfterLast() = order.isEmpty() || pos == order.size
++    override fun resumed() = readAgain(false)
++
++    override fun rows(): List<ChatRow> = shownRows.takeIf { app?.let(::shown) == true }.orEmpty()
++
++    override fun label(id: String) = service(connOf(id))
++    override fun numericId(id: String) = -1L - (id.hashCode().toLong() and 0x7fffffffL)
++    override fun intent(ctx: Context, id: String): Intent = ChatActivity.intent(ctx, connOf(id), peerOf(id))
++
++    /** The conversations as the list shows them are read again in the background; [tell]: the screens hear of it after. */
++    private fun readAgain(tell: Boolean) = io.execute {
++        val now = runCatching { if (app?.let(::shown) == true) convs() else emptyList() }
++            .onFailure { Log.w(TAG, "conversations: $it") }.getOrDefault(emptyList())
++        val first = !read
++        read = true
++        shownRows = now.map { ChatRow(it.id, it.name, it.name, it.last, it.ts * 1000, it.unread > 0, it.lastDir == "out") }
++        if (!tell && !(first && now.isNotEmpty())) return@execute
++        runCatching { MessagingContentProvider.notifyConversationListChanged() }
++        main.post { listeners.forEach { it.run() } }
+     }
+ 
+     // ---- notifications ----
+@@ -382,7 +360,10 @@ object CompanionChat {
+ 
+     private fun prefs() = app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+     /** For the screens, which may run before (or without) the bridge. */
+-    fun init(ctx: Context) { if (app == null) app = ctx.applicationContext }
++    override fun init(ctx: Context) {
++        if (app == null) app = ctx.applicationContext
++        if (!read) readAgain(false)
++    }
+ 
+     @Volatile private var helper: SQLiteOpenHelper? = null
+     private fun db(): SQLiteOpenHelper = helper ?: synchronized(this) {
+diff --git a/src/com/android/messaging/etesian/search/AiMessageSearch.kt b/src/com/android/messaging/etesian/search/AiMessageSearch.kt
+index 767a6f4..b05e9a4 100644
+--- a/src/com/android/messaging/etesian/search/AiMessageSearch.kt
++++ b/src/com/android/messaging/etesian/search/AiMessageSearch.kt
+@@ -7,6 +7,8 @@ package com.android.messaging.etesian.search
+ 
+ import android.content.Context
+ import android.content.Intent
++import com.android.messaging.etesian.ChatKind
++import com.android.messaging.etesian.Chats
+ import com.bompotis.etesian.messaging.ai.FoundMessage
+ import com.bompotis.etesian.messaging.ai.MessageSearch
+ 
+@@ -16,11 +18,14 @@ class AiMessageSearch(ctx: Context) : MessageSearch {
+ 
+     override fun search(query: String, limit: Int): List<FoundMessage> {
+         val words = SearchApi.words(query)
+-        return provider.find(app, words, 0L, SearchApi.limit(limit.toString())).map { h ->
++        return provider.find(app, words, 0L, SearchApi.limit(limit.toString()), ::may).map { h ->
+             FoundMessage(h.conversation, h.message, h.name, h.address, SearchApi.snippet(h.text, words), h.timestamp, h.incoming, h.protocol)
+         }
+     }
+ 
++    /** The one place that says which messages the assistant gets: the texts, and the chats whose source lets it. */
++    private fun may(h: SearchApi.Hit) = h.kind == ChatKind.TEXT || (h.kind == ChatKind.CHAT && Chats.of(h.conversation)?.assistant == true)
++
+     override fun open(m: FoundMessage): Intent = Intent(SearchApi.ACTION_OPEN).setPackage(app.packageName)
+         .putExtra(SearchApi.EXTRA_CONVERSATION, m.conversation).putExtra(SearchApi.EXTRA_MESSAGE, m.message)
+ }
+diff --git a/src/com/android/messaging/etesian/search/SearchApi.kt b/src/com/android/messaging/etesian/search/SearchApi.kt
+index 82dc45c..49a1958 100644
+--- a/src/com/android/messaging/etesian/search/SearchApi.kt
++++ b/src/com/android/messaging/etesian/search/SearchApi.kt
+@@ -4,6 +4,8 @@
+  */
+ package com.android.messaging.etesian.search
+ 
++import com.android.messaging.etesian.ChatKind
++
+ /**
+  * Etesian: the search API other Etesian apps (Glance) read messages through, in place of the phone's SMS permissions
+  * (docs/search-api.md in the Etesian Messaging repository). This file is the contract's names and everything about it
+@@ -39,9 +41,12 @@ object SearchApi {
+ 
+     class Sql(val sql: String, val args: Array<String>)
+ 
+-    /** A message found, or a conversation's latest; [unread] is 0/1 for a message and a count for a conversation. */
++    /**
++     * A message found, or a conversation's latest; [unread] is 0/1 for a message and a count for a conversation.
++     * [kind] says what it was written in, for whoever decides who gets it; it is no column of the contract.
++     */
+     data class Hit(val conversation: String, val message: String, val name: String, val address: String,
+-                   val text: String, val timestamp: Long, val incoming: Boolean, val protocol: String, val unread: Int)
++                   val text: String, val timestamp: Long, val incoming: Boolean, val protocol: String, val unread: Int, val kind: ChatKind = ChatKind.TEXT)
+ 
+     // ---- what the caller asked ----
+ 
+@@ -119,7 +124,8 @@ object SearchApi {
+                 dir: String?, unread: Int): Hit {
+         val incoming = dir != "out"
+         return Hit(conversation, seq?.toString().orEmpty(), name.orEmpty().ifEmpty { peer }, peer, text.orEmpty(),
+-            seconds * 1000, incoming, conn.substringBefore(':'), if (seq == null) unread else if (incoming && unread > 0) 1 else 0)
++            seconds * 1000, incoming, conn.substringBefore(':'), if (seq == null) unread else if (incoming && unread > 0) 1 else 0,
++            ChatKind.CHAT)
+     }
+ 
+     // ---- rows ----
+diff --git a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+index e4cdc51..3911eaa 100644
+--- a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
++++ b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+@@ -9,8 +9,7 @@ import android.content.Intent
+ import android.os.Bundle
+ import android.util.Log
+ import com.android.messaging.datamodel.DataModel
+-import com.android.messaging.etesian.ChatActivity
+-import com.android.messaging.etesian.CompanionChat
++import com.android.messaging.etesian.Chats
+ import com.android.messaging.ui.UIIntents
+ 
+ /**
+@@ -24,10 +23,7 @@ class SearchOpenActivity : Activity() {
+         val conversation = intent?.getStringExtra(SearchApi.EXTRA_CONVERSATION)
+         val message = intent?.getStringExtra(SearchApi.EXTRA_MESSAGE)?.toLongOrNull()
+         if (conversation.isNullOrEmpty()) { open(null); return }
+-        if (CompanionChat.isChat(conversation)) {
+-            open(ChatActivity.intent(this, CompanionChat.connOf(conversation), CompanionChat.peerOf(conversation)))
+-            return
+-        }
++        Chats.of(conversation)?.takeIf { it.searched }?.let { open(it.intent(this, conversation)); return }
+         val id = conversation.toLongOrNull()
+         if (id == null) { open(null); return }
+         // The database is never read on the main thread.
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+index 949e613..c016a48 100644
+--- a/src/com/android/messaging/etesian/search/SearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -12,7 +12,8 @@ import android.database.MatrixCursor
+ import android.net.Uri
+ import android.util.Log
+ import com.android.messaging.datamodel.DataModel
+-import com.android.messaging.etesian.CompanionChat
++import com.android.messaging.etesian.ChatSource
++import com.android.messaging.etesian.Chats
+ 
+ /**
+  * Etesian: messages for other Etesian apps' search (Glance), read-only: content://<app id>.search/search?q=… and
+@@ -37,7 +38,7 @@ class SearchProvider : ContentProvider() {
+             }
+             SearchApi.PATH_CONVERSATIONS -> {
+                 val out = MatrixCursor(SearchApi.CONVERSATION_COLUMNS)
+-                SearchApi.merge(recentTexts(SearchApi.recentTexts(limit)), chats(ctx, SearchApi.recentChats(limit), false), limit)
++                SearchApi.merge(recentTexts(SearchApi.recentTexts(limit)), chats { it.recent(ctx, limit) }, limit)
+                     .forEachIndexed { n, h -> out.addRow(SearchApi.conversationRow(n, h, ctx.packageName)) }
+                 out
+             }
+@@ -47,11 +48,13 @@ class SearchProvider : ContentProvider() {
+ 
+     /**
+      * The messages that hold every one of [words], texts and chats together, newest first: what the search query
+-     * answers with, and what the assistant's search_messages tool reads in this process (AiMessageSearch).
++     * answers with, and what the assistant's search_messages tool reads in this process (AiMessageSearch). [may]: which
++     * of them the one who asks gets, each by its own [SearchApi.Hit.kind] and conversation.
+      */
+-    fun find(ctx: Context, words: List<String>, since: Long, limit: Int): List<SearchApi.Hit> =
++    fun find(ctx: Context, words: List<String>, since: Long, limit: Int, may: (SearchApi.Hit) -> Boolean = { true }): List<SearchApi.Hit> =
+         if (words.isEmpty()) emptyList()
+-        else SearchApi.merge(texts(SearchApi.textSearch(words, since, limit)), chats(ctx, SearchApi.chatSearch(words, since, limit), true), limit)
++        else SearchApi.merge(texts(SearchApi.textSearch(words, since, limit)).filter(may),
++            chats { it.search(ctx, words, since, limit) }.filter(may), limit)
+ 
+     private fun texts(q: SearchApi.Sql): List<SearchApi.Hit> = read("texts") {
+         DataModel.get().database.rawQuery(q.sql, q.args)?.use { c ->
+@@ -72,18 +75,9 @@ class SearchProvider : ContentProvider() {
+         }
+     }
+ 
+-    /** Chats from other networks, while Cloud Companion's chats show in Messaging; [messages]: rows of chatSearch. */
+-    private fun chats(ctx: Context, q: SearchApi.Sql, messages: Boolean): List<SearchApi.Hit> = read("chats") {
+-        CompanionChat.query(ctx, q.sql, q.args)?.use { c ->
+-            buildList {
+-                while (c.moveToNext()) add(
+-                    if (messages) SearchApi.chatHit(CompanionChat.id(c.getString(1), c.getString(2)), c.getLong(0), c.getString(1),
+-                        c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getString(6), c.getInt(7))
+-                    else SearchApi.chatHit(CompanionChat.id(c.getString(0), c.getString(1)), null, c.getString(0), c.getString(1),
+-                        c.getString(2), c.getString(3), c.getLong(4), c.getString(5), c.getInt(6)))
+-            }
+-        }
+-    }
++    /** Every kind of chat that is searched, while it shows. */
++    private fun chats(block: (ChatSource) -> List<SearchApi.Hit>): List<SearchApi.Hit> =
++        Chats.sources.filter { it.searched }.flatMap { s -> read(s.prefix) { block(s) } }
+ 
+     /** One store failing (a database not made yet) leaves the other's results. */
+     private fun read(what: String, block: () -> List<SearchApi.Hit>?): List<SearchApi.Hit> =
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+index e53b565..1df711f 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+@@ -69,9 +69,8 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+     @Override
+     public void onResume() {
+         super.onResume();
+-        // Etesian: whether AI chats are on (a backend is set up), and their rows, read again
+-        com.android.messaging.etesian.AiChats.INSTANCE.init(this);
+-        com.android.messaging.etesian.AiChats.INSTANCE.refresh();
++        // Etesian: which chats show, and their rows, read again
++        com.android.messaging.etesian.Chats.INSTANCE.resumed(this);
+         // Invalidate the menu as items that are based on settings may have changed
+         // while not in the app (e.g. Talkback enabled/disable affects new conversation
+         // button)
+@@ -86,12 +85,14 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+         }
+         EtesianToolbar.of(this).setBack(false).setItems(id -> {
+             if (EtesianUi.ITEM_NEW.equals(id)
+-                    && com.android.messaging.etesian.AiChats.INSTANCE.shown()) {
+-                // Etesian: with AI chats on, + offers a text or a chat with an AI model
+-                EtesianUi.showMenu(this, R.menu.etesian_new_menu, null, item -> {
+-                    if (item.getItemId() == R.id.etesian_new_ai_chat) {
+-                        startActivity(com.android.messaging.etesian.AiChatActivity.Companion
+-                                .intent(this, 0));
++                    && com.android.messaging.etesian.Chats.INSTANCE.canStart(this)) {
++                // Etesian: where a chat can be begun, + offers a text or that chat
++                EtesianUi.showMenu(this, R.menu.etesian_new_menu, menu ->
++                        com.android.messaging.etesian.Chats.INSTANCE.prepare(this, menu), item -> {
++                    final android.content.Intent chat = com.android.messaging.etesian.Chats
++                            .INSTANCE.newChat(this, item.getItemId());
++                    if (chat != null) {
++                        startActivity(chat);
+                     } else {
+                         onActionBarStartNewConversation();
+                     }
+@@ -110,7 +111,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+     private void showEtesianMenu() {
+         EtesianUi.showMenu(this, R.menu.conversation_list_fragment_menu, menu -> {
+             menu.findItem(R.id.action_start_new_conversation).setVisible(false);
+-            menu.findItem(R.id.etesian_action_new_ai_chat).setVisible(false); // on the toolbar's +
++            com.android.messaging.etesian.Chats.INSTANCE.hideNew(menu); // on the toolbar's +
+             menu.findItem(R.id.action_show_blocked_contacts).setVisible(
+                     mConversationListFragment != null
+                             && mConversationListFragment.isBlockedAvailable());
+@@ -136,20 +137,21 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+             return true;
+         }
+         getMenuInflater().inflate(R.menu.conversation_list_fragment_menu, menu);
+-        // Etesian: a chat with an AI model, when a backend is set up
+-        menu.findItem(R.id.etesian_action_new_ai_chat).setVisible(
+-                com.android.messaging.etesian.AiChats.INSTANCE.shown());
++        // Etesian: the chats that can be begun (with an AI model, when a backend is set up)
++        com.android.messaging.etesian.Chats.INSTANCE.prepare(this, menu);
+         return true;
+     }
+ 
+     @Override
+     public boolean onOptionsItemSelected(@NonNull final MenuItem menuItem) {
+         int itemId = menuItem.getItemId();
++        final android.content.Intent chat =
++                com.android.messaging.etesian.Chats.INSTANCE.newChat(this, itemId);
+         if (itemId == R.id.action_start_new_conversation) {
+             onActionBarStartNewConversation();
+             return true;
+-        } else if (itemId == R.id.etesian_action_new_ai_chat) {
+-            startActivity(com.android.messaging.etesian.AiChatActivity.Companion.intent(this, 0));
++        } else if (chat != null) {
++            startActivity(chat); // Etesian: a new chat
+             return true;
+         } else if (itemId == R.id.action_settings) {
+             onActionBarSettings();
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+index bad8ae6..022e4bb 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -294,10 +294,9 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+             final Cursor cursor) {
+         mListBinding.ensureBound(data);
+         final boolean firstLoad = mUnfilteredCursor == null;
+-        // Etesian: conversations from Cloud Companion's other networks, among the texts (not archived, nor to forward to)
++        // Etesian: the chats (etesian/Chats), among the texts (not archived, nor to forward to)
+         mUnfilteredCursor = mArchiveMode || mForwardMessageMode ? cursor
+-                : com.android.messaging.etesian.AiChats.INSTANCE.merge(getActivity(),
+-                        com.android.messaging.etesian.CompanionChat.INSTANCE.merge(getActivity(), cursor));
++                : com.android.messaging.etesian.Chats.INSTANCE.merge(getActivity(), cursor);
+         applySearchFilter();
+         updateEmptyListUi(cursor == null || cursor.getCount() == 0);
+         if (mListState != null && cursor != null && firstLoad) {
+@@ -382,20 +381,10 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+     public void onConversationClicked(final ConversationListItemData conversationListItemData,
+             final boolean isLongClick, final ConversationListItemView conversationView) {
+         final String id = conversationListItemData.getConversationId();
+-        if (com.android.messaging.etesian.AiChats.INSTANCE.isChat(id)) {
+-            // Etesian: a chat with an AI model opens its own screen; deleted from its menu
+-            if (!isLongClick && !mHost.isSelectionMode()) {
+-                startActivity(com.android.messaging.etesian.AiChatActivity.Companion.intent(getActivity(),
+-                        com.android.messaging.etesian.AiChats.INSTANCE.chatOf(id)));
+-            }
+-            return;
+-        }
+-        if (com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(id)) {
++        if (com.android.messaging.etesian.Chats.INSTANCE.isChat(id)) {
+             // Etesian: a chat opens its own screen; it is not selected, archived or deleted from here
+             if (!isLongClick && !mHost.isSelectionMode()) {
+-                startActivity(com.android.messaging.etesian.ChatActivity.Companion.intent(getActivity(),
+-                        com.android.messaging.etesian.CompanionChat.INSTANCE.connOf(id),
+-                        com.android.messaging.etesian.CompanionChat.INSTANCE.peerOf(id)));
++                startActivity(com.android.messaging.etesian.Chats.INSTANCE.intent(getActivity(), id));
+             }
+             return;
+         }
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+index ed7f96d..f53dbed 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+@@ -436,14 +436,10 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+             final String formattedTimestamp = mData.getFormattedTimestamp();
+             if (mData.getIsSendRequested()) {
+                 mTimestampTextView.setText(R.string.message_status_sending);
+-            } else if (com.android.messaging.etesian.AiChats.INSTANCE.isChat(mData.getConversationId())) {
+-                // Etesian: "16:03 | Open WebUI" for a chat with an AI model, its backend as the account
++            } else if (com.android.messaging.etesian.Chats.INSTANCE.isChat(mData.getConversationId())) {
++                // N9: "16:03 | Signal" for a chat, with its service or account (a text has the time alone)
+                 mTimestampTextView.setText(formattedTimestamp + " | "
+-                        + com.android.messaging.etesian.AiChats.INSTANCE.account(mData.getConversationId()));
+-            } else if (com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId())) {
+-                // N9: "16:03 | Signal" for a message from another network (a text has the time alone)
+-                mTimestampTextView.setText(formattedTimestamp + " | " + com.android.messaging.etesian.CompanionChat.INSTANCE
+-                        .service(com.android.messaging.etesian.CompanionChat.INSTANCE.connOf(mData.getConversationId())));
++                        + com.android.messaging.etesian.Chats.INSTANCE.label(mData.getConversationId()));
+             } else {
+                 mTimestampTextView.setText(formattedTimestamp);
+             }
+@@ -529,10 +525,9 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+     }
+ 
+     public boolean isSwipeAnimatable() {
+-        // Etesian: a chat is not archived by a swipe (it lives on Cloud Companion)
++        // Etesian: a chat is not archived by a swipe
+         return mHostInterface.isSwipeAnimatable()
+-                && !com.android.messaging.etesian.CompanionChat.INSTANCE.isChat(mData.getConversationId())
+-                && !com.android.messaging.etesian.AiChats.INSTANCE.isChat(mData.getConversationId());
++                && !com.android.messaging.etesian.Chats.INSTANCE.isChat(mData.getConversationId());
+     }
+ 
+     public float getSwipeTranslationX() {

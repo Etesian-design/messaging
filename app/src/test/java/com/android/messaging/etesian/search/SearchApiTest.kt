@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.android.messaging.etesian.search
 
+import com.android.messaging.etesian.ChatKind
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,7 +75,7 @@ class SearchApiTest {
 
     @Test fun aChatIsNamedByItsNetwork() {
         val m = SearchApi.chatHit("etesian-chat:signal:acc\t+3069", 12, "signal:acc", "+3069", "", "see you", 50, "out", 3)
-        assertEquals(SearchApi.Hit("etesian-chat:signal:acc\t+3069", "12", "+3069", "+3069", "see you", 50000, false, "signal", 0), m)
+        assertEquals(SearchApi.Hit("etesian-chat:signal:acc\t+3069", "12", "+3069", "+3069", "see you", 50000, false, "signal", 0, ChatKind.CHAT), m)
         // a conversation (no message): the count of unread messages as it is
         assertEquals(3, SearchApi.chatHit("c", null, "irc:1", "#r", "Room", "last", 50, "in", 3).unread)
         assertEquals(1, SearchApi.chatHit("c", 5, "irc:1", "#r", "Room", "last", 50, "in", 3).unread)
