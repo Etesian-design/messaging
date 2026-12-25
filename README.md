@@ -19,6 +19,12 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   A backend can be a server (OpenAI, Claude, Ollama, your own…) or "On this phone": a model downloaded to the
   phone and run there (LiteRT-LM; arm64 phones and x86_64 PCs), with nothing sent anywhere.
   Nothing is sent anywhere before you add one.
+- XMPP (Jabber) chats are in the app: add an account in Settings → Chat accounts, then "New chat" in the menu. The app
+  keeps its own connection to your server, with a notification that stays; each account can be set to connect only
+  while the app is open. One-to-one text chats for now: no rooms, pictures or new accounts.
+- Those chats are encrypted with OMEMO where the contact's app can, so that only your devices and your contact's can
+  read them; the servers still see who writes to whom and when, and the encryption code (libsignal-protocol-java) is an
+  older version that its makers no longer update.
 - Chats from other networks come from another Etesian app (Cloud Companion). They are not available on other phones
   yet.
 - With [Etesian Glance](https://github.com/Etesian-design/glance) installed too, Glance's search finds your
@@ -51,6 +57,8 @@ Etesian's shared UI libraries come from GitHub Packages, which wants a token eve
 | `docs/ai-settings-contract.md` | How Etesian Settings can provide the assistant's settings |
 | `docs/search-phone-contract.md` | How the assistant searches the rest of the phone through Etesian Glance |
 | `ai/` | The AI assistant: ordinary source, with its unit tests (`./gradlew :ai:testDebugUnitTest`) |
+| `chat/` | The phone's own chat accounts (XMPP), with their unit tests (`./gradlew :chat:testDebugUnitTest`). `src/xmpp` holds what needs the XMPP and OMEMO libraries; the ROM builds `src/none` in its place |
+| `tools/prosody.sh` | Tests the chat accounts against a real XMPP server in Docker, on this computer only |
 | `app/`, `chips/`, `photoviewer/`, `vcard/`, `companion-client/` | The build of each part. The sources are in `work/` |
 
 ## Changing the app

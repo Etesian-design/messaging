@@ -80,6 +80,7 @@ dependencies {
     implementation(project(":vcard"))
     implementation(project(":companion-client"))
     implementation(project(":ai"))
+    implementation(project(":chat"))
     implementation(libs.androidx.activity)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.appcompat)
