@@ -148,10 +148,10 @@ index aaf1fdf..c23f6cc 100644
          android:id="@+id/chat_bubble"
          android:layout_width="wrap_content"
 diff --git a/res/layout/etesian_chat_title.xml b/res/layout/etesian_chat_title.xml
-index 6adf8bf..4faff11 100644
+index 6adf8bf..ded4319 100644
 --- a/res/layout/etesian_chat_title.xml
 +++ b/res/layout/etesian_chat_title.xml
-@@ -22,11 +22,31 @@
+@@ -22,11 +22,33 @@
          android:src="@drawable/n9_cloud_companion"
          android:contentDescription="@string/etesian_via_cloud_companion" />
  
@@ -182,6 +182,8 @@ index 6adf8bf..4faff11 100644
          android:layout_centerVertical="true"
 -        android:layout_toStartOf="@id/chat_via_cloud_companion" />
 +        android:layout_toStartOf="@id/chat_title_badge"
++        android:ellipsize="end"
++        android:singleLine="true"
 +        android:layout_alignWithParentIfMissing="true" />
  </RelativeLayout>
 diff --git a/res/menu/conversation_list_fragment_menu.xml b/res/menu/conversation_list_fragment_menu.xml
