@@ -30,6 +30,9 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - Two widgets for the home screen: "Messages" with the latest conversations of every kind, and "Conversation" with one
   that you choose and a line to write in. The home screen app can read what a widget shows, so each has "Hide the text",
   and the text of encrypted chats is left out until you turn it on for that widget.
+- On a new phone, where Android copies your apps over from the old one, add your XMPP accounts again: it becomes a new
+  device of yours, and your contacts' apps may ask them to accept it. The accounts, their chats and keys stay on the old
+  phone, and so do your choices in App and AI access. AI chats and backends move, but not the backends' keys.
 - Chats from other networks come from another Etesian app (Cloud Companion). They are not available on other phones
   yet.
 - With [Etesian Glance](https://github.com/Etesian-design/glance) installed too, Glance's search finds your

@@ -1,0 +1,62 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 676ac01..66d317a 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -121,6 +121,7 @@
+     <application
+         android:name="com.android.messaging.BugleApplication"
+         android:allowBackup="false"
++        android:dataExtractionRules="@xml/etesian_data_extraction_rules"
+         android:appCategory="social"
+         android:icon="@mipmap/ic_launcher"
+         android:label="@string/app_name"
+diff --git a/res/xml/etesian_data_extraction_rules.xml b/res/xml/etesian_data_extraction_rules.xml
+new file mode 100644
+index 0000000..e6dac0a
+--- /dev/null
++++ b/res/xml/etesian_data_extraction_rules.xml
+@@ -0,0 +1,44 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: what never leaves this phone, neither for a new phone nor into a backup (allowBackup is off, but Android
++     moves apps to a new phone all the same). The keys of encrypted chats belong to one device: two phones with the same
++     keys break each other's chats. The chat accounts and their chats stay with the keys: they carry this phone's own
++     name at the server, a password only this phone can open, and messages still waiting, which both phones would send.
++     And the user's rules for apps and AI models, with their history: they are given anew on a new phone. -->
++<data-extraction-rules>
++    <cloud-backup>
++        <exclude domain="file" path="access.json" />
++        <exclude domain="file" path="access.json.new" />
++        <exclude domain="file" path="access_history.json" />
++        <exclude domain="file" path="access_history.json.new" />
++        <exclude domain="file" path="access_ids" />
++        <exclude domain="file" path="access_ids.new" />
++        <exclude domain="database" path="etesian_chat_keys.db" />
++        <exclude domain="database" path="etesian_chat_keys.db-journal" />
++        <exclude domain="database" path="etesian_chat_keys.db-wal" />
++        <exclude domain="database" path="etesian_chat_keys.db-shm" />
++        <exclude domain="database" path="etesian_chats.db" />
++        <exclude domain="database" path="etesian_chats.db-journal" />
++        <exclude domain="database" path="etesian_chats.db-wal" />
++        <exclude domain="database" path="etesian_chats.db-shm" />
++    </cloud-backup>
++    <device-transfer>
++        <exclude domain="file" path="access.json" />
++        <exclude domain="file" path="access.json.new" />
++        <exclude domain="file" path="access_history.json" />
++        <exclude domain="file" path="access_history.json.new" />
++        <exclude domain="file" path="access_ids" />
++        <exclude domain="file" path="access_ids.new" />
++        <exclude domain="database" path="etesian_chat_keys.db" />
++        <exclude domain="database" path="etesian_chat_keys.db-journal" />
++        <exclude domain="database" path="etesian_chat_keys.db-wal" />
++        <exclude domain="database" path="etesian_chat_keys.db-shm" />
++        <exclude domain="database" path="etesian_chats.db" />
++        <exclude domain="database" path="etesian_chats.db-journal" />
++        <exclude domain="database" path="etesian_chats.db-wal" />
++        <exclude domain="database" path="etesian_chats.db-shm" />
++    </device-transfer>
++</data-extraction-rules>
