@@ -70,7 +70,10 @@ class Gate(
 
     fun rule(who: Subject?, capability: String): Rule = Capability.of(capability)?.let { rule(who, it) } ?: Rule.DENY
 
-    @Synchronized fun rule(who: Subject?, c: Capability): Rule = when (who) {
+    /** The rule now. Where there is nobody to ask ([Capability.NEWS]), asking is a no. */
+    fun rule(who: Subject?, c: Capability): Rule = kept(who, c).let { if (c == Capability.NEWS && it == Rule.ASK) Rule.DENY else it }
+
+    @Synchronized private fun kept(who: Subject?, c: Capability): Rule = when (who) {
         null -> Rule.DENY
         Self -> Rule.ALLOW
         is AppSubject -> rules()?.let { r ->
@@ -130,7 +133,7 @@ class Gate(
         (changes.keys + people.keys).forEach { c -> slot(who, c).let { granted.remove(it); refused.remove(it) } }
         val pkg = (who as? AppSubject)?.pkg ?: e?.pkg.orEmpty()
         return write(r.copy(who = r.who + (who.key to Entry(who.stamp, pkg, name.ifEmpty { e?.name.orEmpty() }, left,
-            (who as? AppSubject)?.foreign == true, whose))))
+            (who as? AppSubject)?.foreign == true, whose, e?.task.orEmpty()))))
     }
 
     /** "Remove all access": a no to everything [who] could be allowed; a backend's models lose rules of their own. */
@@ -139,6 +142,26 @@ class Gate(
         if (who is ModelSubject && who.model.isEmpty()) rules = r.copy(who = r.who.filterKeys { !it.startsWith(ModelSubject.MODEL + who.backend + "/") })
         return set(who, Capability.entries.filter { if (who is ModelSubject) it.models else it.apps }.associateWith { Rule.DENY }, name)
     }
+
+    // ---- new messages ----
+
+    /** What [who] does with new messages, in the user's words. */
+    @Synchronized fun task(who: ModelSubject): String = rules()?.who?.get(who.key)?.task.orEmpty()
+    @Synchronized fun setTask(who: ModelSubject, task: String, name: String = ""): Boolean {
+        val r = rules() ?: return false
+        val e = r.who[who.key] ?: Entry(who.stamp, name = name)
+        return write(r.copy(who = r.who + (who.key to e.copy(task = task))))
+    }
+
+    /** Lets [who] act on new messages, and no other model any longer: two would answer the same person. */
+    @Synchronized fun setNews(who: ModelSubject, on: Boolean, name: String = ""): Boolean {
+        val r = rules() ?: return false
+        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k.startsWith(ModelSubject.MODEL)) e.copy(rules = e.rules - Capability.NEWS) else e })
+        return set(who, mapOf(Capability.NEWS to if (on) Rule.ALLOW else null), name)
+    }
+
+    /** The one model that acts on new messages, as its subject's key; null when none does. */
+    @Synchronized fun news(): String? = rules()?.who?.entries?.firstOrNull { it.key.startsWith(ModelSubject.MODEL) && it.value.rules[Capability.NEWS] == Rule.ALLOW }?.key
 
     /** Forgets what is kept about those [gone] names (an app that was removed, a backend that was deleted). */
     @Synchronized fun forget(gone: (String, Entry) -> Boolean) {

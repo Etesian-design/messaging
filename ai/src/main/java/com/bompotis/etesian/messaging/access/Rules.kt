@@ -26,6 +26,8 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
     ENCRYPTED("encrypted_chats", true, true),
     /** Write to somebody over SMS or a chat, in the user's name ([Sending]). */
     SEND("send", false, true),
+    /** Act by itself when a message arrives, from the people chosen for it: allowed or not, there is nobody to ask. */
+    NEWS("new_messages", false, true),
     /** The list of conversations: names and times; the latest words only with the search of that kind of message. */
     CONVERSATIONS("conversations", true, false),
     /** Show a conversation, an AI chat or the assistant's settings on the screen. */
@@ -48,7 +50,7 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
         /** The kinds of messages: what reading one of them needs. */
         val MESSAGES: Set<Capability> = setOf(TEXTS, CHATS, ENCRYPTED)
         /** Those the user also chooses the people for: whose messages, or who is written to. */
-        val PEOPLE: Set<Capability> = MESSAGES + SEND
+        val PEOPLE: Set<Capability> = MESSAGES + SEND + NEWS
     }
 }
 
@@ -118,11 +120,14 @@ data class ModelSubject(val backend: String, val model: String, val address: Str
     val destination get() = "$key@$address"
 
     override fun default(c: Capability) = when {
-        c == Capability.ENCRYPTED -> Rule.DENY
+        c == Capability.ENCRYPTED || c == Capability.NEWS -> Rule.DENY
         // nothing leaves the phone
         onPhone && (c == Capability.TEXTS || c == Capability.CHATS || c == Capability.PHONE) -> Rule.ALLOW
         else -> Rule.ASK
     }
+
+    /** Only the contacts the user names, one by one. */
+    override fun people(c: Capability) = if (c == Capability.NEWS) People.NOBODY else People.EVERYONE
 
     companion object {
         const val SERVICE = "service:"
@@ -131,10 +136,10 @@ data class ModelSubject(val backend: String, val model: String, val address: Str
 }
 
 /** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules,
- * [people] whose messages.
+ * [people] whose messages, [task] what a model does with new ones, in the user's words.
  * [foreign]: another developer's app. */
 data class Entry(val stamp: String, val pkg: String = "", val name: String = "", val rules: Map<Capability, Rule> = emptyMap(),
-                 val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap())
+                 val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap(), val task: String = "")
 
 /** Every decision of the user's, as kept on disk. [others]: other developers' apps may ask for access. */
 data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean = false) {
@@ -142,7 +147,8 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
         who.forEach { (k, e) ->
             put(k, JSONObject().put("stamp", e.stamp).put("package", e.pkg).put("name", e.name).put("foreign", e.foreign).put("rules", JSONObject().apply {
                 e.rules.forEach { (c, r) -> put(c.id, r.id) }
-            }).put("people", JSONObject().apply { e.people.forEach { (c, p) -> put(c.id, p.toJson()) } }))
+            }).put("people", JSONObject().apply { e.people.forEach { (c, p) -> put(c.id, p.toJson()) } })
+                .apply { if (e.task.isNotEmpty()) put("task", e.task) })
         }
     }).toString()
 
@@ -159,7 +165,7 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
                 val r = e.getJSONObject("rules")
                 Entry(e.getString("stamp"), e.optString("package"), e.optString("name"),
                     r.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to Rule.of(r.getString(id)) } }.toMap(), e.getBoolean("foreign"),
-                    e.getJSONObject("people").let { p -> p.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to People.fromJson(p.getJSONObject(id)) } }.toMap() })
+                    e.getJSONObject("people").let { p -> p.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to People.fromJson(p.getJSONObject(id)) } }.toMap() }, e.optString("task"))
             }, o.getBoolean("others"))
         }
     }

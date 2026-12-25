@@ -19,6 +19,7 @@ class AccessWords(private val ctx: Context) {
         Capability.CHATS -> R.string.access_chats
         Capability.ENCRYPTED -> R.string.access_encrypted
         Capability.SEND -> R.string.access_send
+        Capability.NEWS -> R.string.access_news
         Capability.CONVERSATIONS -> R.string.access_conversations
         Capability.OPEN -> R.string.access_open
         Capability.ASSISTANT -> R.string.access_assistant
@@ -116,6 +117,14 @@ class AccessWords(private val ctx: Context) {
         p.where == Where.OWN -> s(R.string.access_sent_own, p.name)
         p.through.isNotEmpty() -> s(R.string.access_sent_through, p.name, p.through)
         else -> s(R.string.access_sent_to, p.name)
+    }
+
+    /** What acting on new messages means for [p]: where each goes, and that it may cost. */
+    fun arrives(p: Place): String = when {
+        p.where == Where.PHONE -> s(R.string.access_news_phone)
+        p.where == Where.OWN -> s(R.string.access_news_own, p.name)
+        p.through.isNotEmpty() -> s(R.string.access_news_through, p.name, p.through)
+        else -> s(R.string.access_news_to, p.name)
     }
 
     // ---- questions ----

@@ -30,6 +30,8 @@ object Chat {
         fun accounts(ctx: Context): Intent
         /** The app's own channel for messages: one sound and setting for all of them. */
         fun channel(ctx: Context): String
+        /** A message came in, in a conversation that is not on the screen. Never on the main thread. */
+        fun arrived(account: Long, peer: String) {}
         val icon: Int
     }
 
@@ -122,7 +124,10 @@ object Chat {
                 ChatService.follow(app)
             }
         }
-        override fun news(account: Account, peer: String) { io.execute { if (open == account.id to peer) engine().seen(account.id, peer) else ChatNotifier.show(app, account, peer) } }
+        override fun news(account: Account, peer: String) { io.execute { if (open == account.id to peer) engine().seen(account.id, peer) else {
+            ChatNotifier.show(app, account, peer)
+            runCatching { host.arrived(account.id, peer) }.onFailure { Log.w(TAG, "arrived: ${it.javaClass.simpleName}") }
+        } } }
         override fun readElsewhere(account: Account, peer: String) = ChatNotifier.cancel(app, account.id, peer)
     }
 

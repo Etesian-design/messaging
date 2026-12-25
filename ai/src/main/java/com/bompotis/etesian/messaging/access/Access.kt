@@ -71,6 +71,8 @@ object Access {
     })
     /** The messages sent for models and apps in the last while, whoever asked for them. */
     val sends = Sends(file("access_sends.json"), later = { w -> writer.execute(w) })
+    /** And the times a model was asked about a message that arrived. */
+    val runs = Sends(file("access_runs.json"), later = { w -> writer.execute(w) })
     val history = History(file("access_history.json"), later = { w -> writer.execute(w) })
 
     /** The numbers other developers' apps are given for messages and chats; their key is made once and stays here. */

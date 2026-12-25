@@ -24,6 +24,10 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - The assistant can send a message for you, as a text or in a chat. It shows you the whole message and whom it goes to,
   and sends it after your yes; a model you allow to may send without asking, but not to numbers that may cost extra, not
   many at a time, and not in a chat where it has read messages. In the conversation, for you alone, it says "By the assistant".
+- One model can act when a message arrives, off until you turn it on on the model's page: you choose the people and
+  say what it does, such as "Prepare a reply". The reply lies ready in the conversation as a draft, and goes by itself
+  only to those the model may write to without asking. A model elsewhere is sent each of those messages as it arrives,
+  which may cost money.
 - XMPP (Jabber) chats are in the app: add an account in Settings → Chat accounts, then "New chat" in the menu. The app
   keeps its own connection to your server, with a notification that stays; each account can be set to connect only
   while the app is open. One-to-one text chats for now: no rooms, pictures or new accounts.

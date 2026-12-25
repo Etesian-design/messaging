@@ -27,7 +27,9 @@ class MovingTest {
         .flatMap { Regex(pattern).findAll(it.readText()).map { m -> m.groupValues[1] } }.toSet()
 
     @Test fun theKeysTheAccountsAndTheRulesStay() {
-        val databases = names("chat/src/main", "\"(\\w+\\.db)\"") + names("chat/src/xmpp", "\"(\\w+\\.db)\"")
+        val databases = names("chat/src/main", "\"(\\w+\\.db)\"") + names("chat/src/xmpp", "\"(\\w+\\.db)\"") +
+            // what stands written in those chats goes with them
+            "etesian_drafts.db"
         val files = names("ai/src/main/java/com/bompotis/etesian/messaging/access", "file\\(\"([^\"]+)\"\\)")
         assertTrue(databases.toString(), databases.size >= 2); assertTrue(files.toString(), files.size >= 3)
         val stay = databases.flatMap { d -> listOf("", "-journal", "-wal", "-shm").map { "database:$d$it" } } +

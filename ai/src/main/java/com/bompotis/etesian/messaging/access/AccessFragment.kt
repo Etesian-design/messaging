@@ -53,7 +53,14 @@ class AccessFragment : PreferenceFragmentCompat() {
         parentFragmentManager.beginTransaction().replace(this.id, page(id)).addToBackStack(id).commit()
     }
 
+    /** Where the page was scrolled to when another one was opened over it. */
+    private var left: android.os.Parcelable? = null
+    override fun onDestroyView() { left = listView.layoutManager?.onSaveInstanceState(); super.onDestroyView() }
+
     private fun build() {
+        // the page stays where it was scrolled to
+        val at = if (view == null) null else left ?: listView.layoutManager?.onSaveInstanceState()
+        left = null
         val screen = preferenceManager.createPreferenceScreen(preferenceManager.context)
         preferenceScreen = screen
         val p = page
@@ -67,6 +74,7 @@ class AccessFragment : PreferenceFragmentCompat() {
             p == "recent" -> recent(screen)
             else -> main(screen)
         }
+        if (at != null) listView.post { if (view != null) listView.layoutManager?.onRestoreInstanceState(at) }
     }
 
     // ---- rows ----
@@ -148,7 +156,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         c ?: return
         activity?.title = s(R.string.access_chosen)
         val now = gate.peopleGiven(who, c)?.takeIf { it.kind == People.Kind.CHOSEN } ?: People.NOBODY
-        screen.note(name + "\n" + words.capability(c) + "\n" + s(if (c == Capability.SEND) R.string.access_send_people else R.string.access_groups))
+        screen.note(name + "\n" + words.capability(c) + "\n" + s(when (c) { Capability.SEND -> R.string.access_send_people; Capability.NEWS -> R.string.access_news_people; else -> R.string.access_groups }))
         if (!ContactCards.readable(ctx)) screen.note(s(R.string.access_no_contacts))
         screen.row(s(R.string.access_add_contact), key = "add") {
             runCatching { pick.launch(ContactCards.picker()) }.onFailure { Toast.makeText(ctx, R.string.access_no_picker, Toast.LENGTH_SHORT).show() }
@@ -291,7 +299,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         activity?.title = b.label
         screen.note(words.runs(Place.of(b)) + "\n" + s(R.string.access_model_note, b.label))
         val may = screen.header(s(R.string.access_may))
-        Capability.entries.filter { it.models }.forEach { may.choice(who, b.label, it); if (it in Capability.PEOPLE) may.whose(who, b.label, it) }
+        Capability.entries.filter { it.models && it != Capability.NEWS }.forEach { may.choice(who, b.label, it); if (it in Capability.PEOPLE) may.whose(who, b.label, it) }
         may.note(s(R.string.access_groups))
         // the model in use, those chats were held with, and those with choices of their own
         val prefix = ModelSubject.MODEL + id + "/"
@@ -316,12 +324,50 @@ class AccessFragment : PreferenceFragmentCompat() {
         activity?.title = name
         screen.note(words.runs(Place.of(b, model)))
         val may = screen.header(s(R.string.access_may))
-        Capability.entries.filter { it.models }.forEach { c ->
+        Capability.entries.filter { it.models && it != Capability.NEWS }.forEach { c ->
             val r = gate.rule(all, c)
             may.choice(who, model, c, inherited = s(R.string.access_as_service, b.label, words.rule(r)) to r)
             if (c in Capability.PEOPLE) gate.people(all, c).let { p -> may.whose(who, model, c, inherited = s(R.string.access_as_service, b.label, words.who(p)) to p) }
         }
+        news(screen, b, model, who, name)
         screen.removeAll(who, name)
+    }
+
+    /** "When a message arrives": off until the user turns it on, names the people and says what is to be done. */
+    private fun news(screen: PreferenceGroup, b: com.bompotis.etesian.messaging.ai.Backend, model: String, who: ModelSubject, name: String) {
+        val on = gate.rule(who, Capability.NEWS) == Rule.ALLOW
+        val g = screen.header(s(R.string.access_news_title))
+        g.addPreference(SwitchPreferenceCompat(g.context).apply {
+            key = "news"; isPersistent = false; isSingleLineTitle = false; isChecked = on
+            title = s(R.string.access_news); summary = words.arrives(Place.of(b, model))
+            setOnPreferenceChangeListener { _, v ->
+                fun set(yes: Boolean) {
+                    if (yes && gate.task(who).isBlank()) gate.setTask(who, s(R.string.access_news_task_first), name)
+                    saved(gate.setNews(who, yes, name)); view?.post { if (isAdded) build() }
+                }
+                if (v == true) confirm(words.arrives(Place.of(b, model)) + "\n\n" + s(R.string.access_news_q_text), s(R.string.access_others_turn_on), s(R.string.access_news_q, name)) { set(true) }
+                else set(false)
+                false
+            }
+        })
+        if (!on) return
+        val people = gate.people(who, Capability.NEWS)
+        g.row(s(R.string.access_news_whom), words.who(people), key = "chosen_${Capability.NEWS.id}") { open(CHOSEN + Capability.NEWS.id + ":" + page) }
+        g.addPreference(androidx.preference.EditTextPreference(g.context).apply {
+            key = "task"; isPersistent = false; title = s(R.string.access_news_task); dialogTitle = title
+            text = gate.task(who); summary = gate.task(who).ifEmpty { s(R.string.access_news_task_none) }
+            setOnBindEditTextListener { e ->
+                e.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                e.setSelection(e.text.length)
+            }
+            setOnPreferenceChangeListener { _, v -> saved(gate.setTask(who, (v as String).trim(), name)); view?.post { if (isAdded) build() }; false }
+        })
+        val sends = gate.rule(who, Capability.SEND) == Rule.ALLOW
+        g.note(listOfNotNull(s(if (sends) R.string.access_news_sends else R.string.access_news_drafts),
+            s(R.string.access_news_no_texts).takeIf { gate.rule(who, Capability.TEXTS) == Rule.DENY },
+            s(R.string.access_news_no_chats).takeIf { gate.rule(who, Capability.CHATS) == Rule.DENY },
+            s(R.string.access_news_no_encrypted).takeIf { gate.rule(who, Capability.ENCRYPTED) != Rule.ALLOW },
+            s(R.string.access_news_limits)).joinToString("\n"))
     }
 
     private fun recent(screen: PreferenceGroup) {

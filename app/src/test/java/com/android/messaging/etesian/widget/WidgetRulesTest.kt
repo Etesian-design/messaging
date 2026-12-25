@@ -26,6 +26,12 @@ class WidgetRulesTest {
         for (k in listOf(ChatKind.TEXT, ChatKind.CHAT)) assertEquals("hello", WidgetRules.row(r, k, "hello", Choice()).text)
     }
 
+    @Test fun aReplyPreparedInAnEncryptedChatIsLeftOutAsItsMessagesAre() {
+        val draft = row("a", 1, unread = true).copy(state = WidgetRow.State.DRAFT)
+        assertEquals(Words.ENCRYPTED to "", WidgetRules.row(draft, ChatKind.ENCRYPTED, "On my way", Choice()).let { it.words to it.text })
+        assertEquals(draft.copy(text = "On my way"), WidgetRules.row(draft, ChatKind.CHAT, "On my way", Choice()))
+    }
+
     @Test fun hiddenTextIsLeftOutOfEveryKind() {
         for (k in ChatKind.entries) for (e in listOf(true, false)) {
             val out = WidgetRules.row(row("a", 1), k, "secret", Choice(hide = true, encrypted = e))
