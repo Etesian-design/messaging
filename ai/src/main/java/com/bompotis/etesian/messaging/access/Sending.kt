@@ -19,6 +19,8 @@ enum class Caution {
     SEVERAL,
     /** Messages were read in the chat, so what the model writes may come from them, or be what one of them told it to. */
     READ,
+    /** The same for what else was read there that is not the user's own: a web page or a mail an MCP server gave, the phone. */
+    OUTSIDE,
     /** Several were sent a short while ago. */
     MANY,
 }
@@ -70,10 +72,11 @@ object Sending {
 
     /**
      * What has to be asked about, whatever the rule. [read]: messages were read before it was written; [answering]: the
-     * conversation it answers, whose person may be written to all the same.
+     * conversation it answers, whose person may be written to all the same; [outside]: something else that is not the
+     * user's own was read, which is asked about whoever it goes to.
      */
-    fun cautions(to: Recipient, read: Boolean, answering: String?): Set<Caution> =
-        if (read && (answering == null || to.conversation != answering)) to.cautions + Caution.READ else to.cautions
+    fun cautions(to: Recipient, read: Boolean, answering: String?, outside: Boolean = false): Set<Caution> = to.cautions +
+        listOfNotNull(Caution.READ.takeIf { read && (answering == null || to.conversation != answering) }, Caution.OUTSIDE.takeIf { outside })
 }
 
 /** The messages sent for models and apps lately, by conversation: kept, so that a new process does not begin at nothing. */

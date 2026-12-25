@@ -63,8 +63,14 @@ class ToolGuard(
     /** The conversation this answers, when a message there began it. */
     private val answering: String? = null,
 ) : Guard {
-    /** Messages were read in this chat, so what a model writes may hold some of them. */
+    /** Messages or the phone were searched in this chat, so what a model gives an MCP tool may hold some of it. */
     private var read = false
+    /**
+     * What a model writes to somebody may come from these, or be what they told it to: messages were read in this chat,
+     * or something else that is not the user's own ([ToolJson.outside]). They are found again in the kept chat at each turn.
+     */
+    private var messages = false
+    private var outside = false
     /** Something found earlier was left out of what this model was sent. */
     @Volatile var withheld = false
         private set
@@ -93,6 +99,8 @@ class ToolGuard(
             val open = n.ask - yes
             if (open.isEmpty()) {
                 if (n.scope.any { it in Capability.MESSAGES || it == Capability.PHONE }) read = true
+                if (n.scope.any { it in Capability.MESSAGES }) messages = true
+                if (n.scope.any { it !in Capability.MESSAGES && it != Capability.LEAVE }) outside = true
                 used(n.scope, true)
                 return Decision.Go(scope(n.scope))
             }
@@ -110,17 +118,17 @@ class ToolGuard(
      * ([Sending.cautions], [Sends.free]); a yes is for this message alone. Whom it goes to is found once: who was shown is written to.
      */
     private fun send(call: ToolCall, spec: ToolSpec): Decision {
-        val to = when (val w = person(call)) { is Whom.One -> w.to; is Whom.None -> return Decision.No(ToolResult(w.why, true)); null -> return refuse(spec, "Nothing can be sent here") }
+        val to = when (val w = person(call)) { is Whom.One -> w.to; is Whom.None -> return Decision.No(ToolResult(w.why, true, own = true)); null -> return refuse(spec, "Nothing can be sent here") }
         val text = Sending.text(call.args().optString("text"))
-        if (text.isEmpty()) return Decision.No(ToolResult("The message is empty", true))
-        if (text.length > Sending.MAX_TEXT) return Decision.No(ToolResult("The message is too long: ${Sending.MAX_TEXT} characters at most", true))
+        if (text.isEmpty()) return Decision.No(ToolResult("The message is empty", true, own = true))
+        if (text.length > Sending.MAX_TEXT) return Decision.No(ToolResult("The message is too long: ${Sending.MAX_TEXT} characters at most", true, own = true))
         var yes = false
         while (true) {
             val rule = rule(Capability.SEND)
             if (rule == Rule.DENY || !among(to, whose(Capability.SEND)))
                 return refuse(spec, "Not allowed: the user's settings in Messaging do not let this model write to them")
             // nobody chose what an app's chat may send
-            val why = Sending.cautions(to, read, answering)
+            val why = Sending.cautions(to, messages, answering, outside)
             val free = !yes && rule == Rule.ALLOW && app == null && why.isEmpty()
             val go = if (yes) { sends?.add(to.conversation); true } else free && sends?.free(to.conversation) == true
             if (go) { used(setOf(Capability.SEND), true); return Decision.Go(Scope(setOf(Capability.SEND), to = to)) }
@@ -132,7 +140,7 @@ class ToolGuard(
 
     private fun refuse(spec: ToolSpec, why: String): Decision {
         spec.capability?.let { used(setOf(it), false) }
-        return Decision.No(ToolResult(why, true))
+        return Decision.No(ToolResult(why, true, own = true))
     }
 
     private class Need(val scope: Set<Capability>, val ask: Set<Capability>)
@@ -172,6 +180,8 @@ class ToolGuard(
         var left = false
         return messages.map { m ->
             val found = ToolJson.reads(m)
+            if (found.any { it in Capability.MESSAGES }) this.messages = true
+            if (ToolJson.outside(m)) outside = true
             when {
                 m.role == Message.TOOL -> {
                     if (found.isNotEmpty()) read = true

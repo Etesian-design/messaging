@@ -175,8 +175,10 @@ class PhoneToolsTest {
         // without a person it was allowed for nothing goes, whatever the call says
         assertTrue(t.run(call("r1"), all).isError); assertTrue(o.sent.isEmpty())
         val bob = Recipient("8", "Bob", "+30212", "SMS", Capability.TEXTS)
-        assertFalse(t.run(call("r1"), Scope(setOf(Capability.SEND), to = bob)).isError)
+        // neither a name nor what a server said about it counts as Messaging's own words
+        t.run(call("r1"), Scope(setOf(Capability.SEND), to = bob)).let { assertFalse(it.isError); assertTrue(it.own); assertFalse(bob.name in it.content) }
+        assertTrue(t.run(ToolCall("1", PhoneTools.DATETIME, "")).own); assertFalse(t.run(ToolCall("1", PhoneTools.OPEN_RESULT, """{"ref":"r1"}"""), Scope(setOf(Capability.LEAVE))).own)
         assertEquals(bob to "On my way", o.sent.single())
-        assertEquals("There is no SIM", t.run(call("r1"), Scope(setOf(Capability.SEND), to = bob.copy(name = "broken"))).content)
+        t.run(call("r1"), Scope(setOf(Capability.SEND), to = bob.copy(name = "broken"))).let { assertEquals("There is no SIM", it.content); assertFalse(it.own) }
     }
 }

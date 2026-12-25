@@ -110,6 +110,17 @@ Also where the rule is **Allow**, the user is asked
 - after 3 messages in 10 minutes, or 5 to one conversation in a day, that were sent without asking;
 - when the app may read messages, by any way: except for an answer to a conversation it was told of in the last hour.
 
+The same holds for an AI model in Messaging's own chats that may send without asking, and there the user is asked also
+once the chat has read anything that somebody else may have written, whoever the message goes to:
+
+- the user's messages;
+- whatever an MCP server's tool gave back, an error included;
+- what a search of the phone found;
+- what any other tool gave back, unless it is Messaging's own fixed words: the date and time, that a page, the dialer or
+  a draft was opened, that a message is on its way, and that something was not allowed.
+
+This stays so for the rest of that chat, with another model too. In a chat that an app started the user is always asked.
+
 A message to an emergency number or a group always fails. A chat that is encrypted gets it encrypted. The user sees in the
 conversation that the message is by the app; the person who gets it does not.
 

@@ -24,7 +24,7 @@ class Agent(
 ) {
     companion object {
         const val MAX_ROUNDS = 8
-        private val STOPPED = Decision.No(ToolResult("Stopped by the user", true))
+        private val STOPPED = Decision.No(ToolResult("Stopped by the user", true, own = true))
 
         /** A 400 about tools: the server or model cannot take them. */
         fun refusesTools(e: AiException) = e.code == 400 && Regex("tool|function", RegexOption.IGNORE_CASE).containsMatchIn(e.detail + " " + e.message)
@@ -73,7 +73,7 @@ class Agent(
                 val line = toolbox.describe(c)
                 val decision = when {
                     call.cancelled -> STOPPED
-                    spec == null -> Decision.No(ToolResult("No such tool: ${c.name}", true))
+                    spec == null -> Decision.No(ToolResult("No such tool: ${c.name}", true, own = true))
                     else -> guard.check(c, spec)
                 }
                 val result = when {

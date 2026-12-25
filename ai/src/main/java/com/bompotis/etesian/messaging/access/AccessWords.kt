@@ -163,6 +163,7 @@ class AccessWords(private val ctx: Context) {
         Caution.GUESSED -> R.string.access_send_guessed
         Caution.SEVERAL -> R.string.access_send_several
         Caution.READ -> if (app) R.string.access_send_read_app else R.string.access_send_read
+        Caution.OUTSIDE -> R.string.access_send_outside
         Caution.MANY -> R.string.access_send_many
     }) }
 

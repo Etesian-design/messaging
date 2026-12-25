@@ -82,6 +82,9 @@ class PhoneTools(
         /** The section that can hold messages' words. */
         const val NOTIFICATIONS = "notifications"
 
+        /** The tools whose results are Messaging's own words, or the model's own back to it ([ToolResult.own]). */
+        private val OWN = setOf(DATETIME, OPEN_URL, DIAL, MESSAGE, EMAIL)
+
         private fun asked(a: JSONObject) = a.optString("kinds").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
 
         /** The sections a [SEARCH] call wants: all of them when it names none; empty when it names only unknown ones. */
@@ -149,7 +152,9 @@ class PhoneTools(
         }
     }
 
-    override fun run(call: ToolCall, scope: Scope): ToolResult {
+    override fun run(call: ToolCall, scope: Scope): ToolResult = answer(call, scope).let { if (call.name in OWN) it.copy(own = true) else it }
+
+    private fun answer(call: ToolCall, scope: Scope): ToolResult {
         val a = call.args()
         // a tool that is not offered in this chat is not run either
         if (specs.none { it.name == call.name }) return ToolResult("No such tool: ${call.name}", true)
@@ -179,9 +184,10 @@ class PhoneTools(
                 start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", a.optString("text")))
                 ToolResult("The message to $to is written; the user sends it")
             } ?: ToolResult("No number", true)
-            // whom the user was shown, not whom the call would mean by now
+            // whom the user was shown, not whom the call would mean by now. A name in the answer, and why something
+            // failed, can be words of the other side's
             SEND -> scope.to?.let { to ->
-                outbox!!.send(to, Sending.text(a.optString("text")))?.let { ToolResult(it, true) } ?: ToolResult("The message to ${to.name} is on its way (${to.network})")
+                outbox!!.send(to, Sending.text(a.optString("text")))?.let { ToolResult(it, true) } ?: ToolResult("The message is on its way", own = true)
             } ?: ToolResult("Not allowed", true)
             EMAIL -> a.optString("to").trim().takeIf { it.isNotEmpty() }?.let { to ->
                 start(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
@@ -228,9 +234,9 @@ class PhoneTools(
 
     private fun searchMessages(a: JSONObject, scope: Scope): ToolResult {
         val kinds = scope.caps.filter { it in Capability.MESSAGES }.toSet()
-        if (kinds.isEmpty()) return ToolResult("Not allowed", true)
+        if (kinds.isEmpty()) return ToolResult("Not allowed", true, own = true)
         val q = a.optString("query").trim()
-        if (q.length < 2) return ToolResult("Give words to search for (two letters or more)", true)
+        if (q.length < 2) return ToolResult("Give words to search for (two letters or more)", true, own = true)
         val found = messages!!.search(q, 20, scope)
         if (found.isEmpty()) return ToolResult("No message the user lets you search holds “$q”", reads = kinds, from = kinds.associateWith { emptySet() })
         val out = JSONArray()

@@ -30,10 +30,11 @@ data class ToolCall(val id: String, val name: String, val arguments: String) {
 /**
  * What a call gave back, as text for the model; [isError] when it failed or was not allowed. [reads]: what it was read
  * from, when that is the user's messages or phone; [from]: the conversations of each kind of message in it, null when
- * that is not known.
+ * that is not known. [own]: Messaging's own fixed words, or the model's back to it. All else was written by somebody
+ * else, and a message a model sends after it is shown to the user first: so a tool that says nothing here counts as that.
  */
 data class ToolResult(val content: String, val isError: Boolean = false, val reads: Set<Capability> = emptySet(),
-                      val from: Map<Capability, Set<String>>? = null)
+                      val from: Map<Capability, Set<String>>? = null, val own: Boolean = false)
 
 /** The tools offered in one chat: their specs, and running a call (off the main thread). */
 interface Toolbox {
@@ -71,8 +72,9 @@ class Toolboxes(private val all: List<Toolbox>) : Toolbox {
 /**
  * How tool calls and results live in a [Message]'s extra JSON, so a resumed chat replays them to the API:
  * - an assistant message that called tools: `{"tool_calls": [{"id", "name", "arguments"}]}`;
- * - a tool message (role "tool"): `{"tool_call_id", "name", "arguments", "is_error", "line", "reads", "from"}`, its content
- *   the result; "reads" is what it was read from ([Capability] ids), "from" the conversations by kind, when known.
+ * - a tool message (role "tool"): `{"tool_call_id", "name", "arguments", "is_error", "line", "reads", "from", "own"}`, its
+ *   content the result; "reads" is what it was read from ([Capability] ids), "from" the conversations by kind, when known,
+ *   "own" is there when it is [ToolResult.own].
  * Both also hold "by", the model that wrote it or was given it ([ModelSubject.destination]).
  */
 object ToolJson {
@@ -92,6 +94,7 @@ object ToolJson {
     fun result(call: ToolCall, r: ToolResult, line: String = "", by: String = ""): Message = Message(Message.TOOL, r.content,
         JSONObject().put("tool_call_id", call.id).put("name", call.name).put("arguments", call.arguments).put("is_error", r.isError)
             .put("line", line).put("reads", JSONArray(r.reads.map { it.id })).put("by", by)
+            .apply { if (r.own) put("own", true) }
             .apply { r.from?.let { f -> put("from", JSONObject().apply { f.forEach { (c, ids) -> put(c.id, JSONArray(ids)) } }) } }.toString())
 
     /** [extra] with the model that wrote the message. */
@@ -111,6 +114,10 @@ object ToolJson {
             else -> emptySet()
         }
     }
+
+    /** Whether a tool message holds what somebody else wrote, other than the user's messages ([reads]); in doubt it does. */
+    fun outside(m: Message): Boolean = m.role == Message.TOOL &&
+        !runCatching { JSONObject(m.extra).optBoolean("own") }.getOrDefault(false) && reads(m).let { r -> r.isEmpty() || r.any { it !in Capability.MESSAGES } }
 
     /** The conversations of the kind [c] a tool message's result was read from; null when that is not known. */
     fun from(m: Message, c: Capability): Set<String>? {
