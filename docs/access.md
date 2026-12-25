@@ -124,6 +124,35 @@ This stays so for the rest of that chat, with another model too. In a chat that 
 A message to an emergency number or a group always fails. A chat that is encrypted gets it encrypted. The user sees in the
 conversation that the message is by the app; the person who gets it does not.
 
+## AI models and new messages
+
+This part is for the user's own models, not for apps. On a model's page, "When a message arrives" is off to begin with. Once
+it is on, the model gets the new messages of the contacts the user named, each time they write to the user alone, and
+nothing else: no older message, no other conversation. It also needs the right to search messages of that kind, and for
+encrypted chats that has to be **Allow**.
+
+| What the model can do | |
+|---|---|
+| Say something | A sentence or two and up to 3 replies. Shown to the user alone, in the conversation and in a notification. A reply that is tapped goes into an empty text field; the user sends it |
+| Offer something | An event, a place, a number or a link, 3 at most. A number and a link must stand in the message or in what was found. A tap opens the calendar, the map, the dialer or the browser, filled in |
+| Look something up | Only what the user switched on for this: Wikipedia, the calendar (7 days at most), and single tools of their MCP servers that the server marks as reading only (`readOnlyHint`) |
+| Reply by itself | Only to contacts the user named one by one for that, and only when it has read nothing but the message |
+
+What one place gave is never handed to another:
+
+- once the calendar was read, nothing is looked up any more until the next message;
+- once a tool of an MCP server was used, only that server is asked again;
+- nothing is looked up for a message from an encrypted chat;
+- a web address goes to a tool only when a search gave exactly that address, never one out of the message or of the
+  model's own making.
+
+The user sees what was looked up, also when nothing else came of it. A model is asked at most 5 times an hour for one
+person, 20 times an hour and 60 times a day for all, and not while the user is in the conversation. It replies by itself
+at most 5 times a day to one person, and every rule for sending above holds as well.
+
+"Summarise unread messages" in a conversation's menu follows the same rights: **Allow** reads at once, **Ask each time** asks
+first and says where the messages go. The model that does it gets no tools.
+
 ## Being told of new messages
 
 Name a receiver of your own once, after the user has allowed `new_messages`:

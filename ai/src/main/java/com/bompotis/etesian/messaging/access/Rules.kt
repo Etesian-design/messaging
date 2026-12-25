@@ -138,12 +138,36 @@ data class ModelSubject(val backend: String, val model: String, val address: Str
     }
 }
 
+/** A read-only tool of one of the user's MCP servers, as it was when the user ticked it: the server's id and address, and the tool's name there. */
+data class Tick(val server: String, val address: String, val tool: String)
+
+/**
+ * What a model may use when a message arrives ([Capability.NEWS]), each only once the user switched it on for that:
+ * [lookUp] on Wikipedia, the [calendar], some [tools]. All of it only reads. [alone]: the contacts, each named by the
+ * user, whom it may answer by itself.
+ */
+data class Aids(val lookUp: Boolean = false, val calendar: Boolean = false, val tools: Set<Tick> = emptySet(), val alone: List<Chosen> = emptyList()) {
+    fun toJson(): JSONObject = JSONObject().put("look_up", lookUp).put("calendar", calendar)
+        .put("tools", JSONArray(tools.map { JSONObject().put("server", it.server).put("address", it.address).put("tool", it.tool) }))
+        .put("alone", People(People.Kind.CHOSEN, alone).toJson())
+
+    companion object {
+        val NONE = Aids()
+        fun fromJson(o: JSONObject): Aids = o.getJSONArray("tools").let { a ->
+            Aids(o.getBoolean("look_up"), o.getBoolean("calendar"),
+                (0 until a.length()).map { i -> a.getJSONObject(i).let { Tick(it.getString("server"), it.getString("address"), it.getString("tool")) } }.toSet(),
+                People.fromJson(o.getJSONObject("alone")).chosen)
+        }
+    }
+}
+
 /** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules,
  * [people] whose messages, [task] what a model does with new ones, in the
- * user's words, or the component of an app that is told of them.
+ * user's words, or the component of an app that is told of them, [aids] what it may use for them.
  * [foreign]: another developer's app. */
 data class Entry(val stamp: String, val pkg: String = "", val name: String = "", val rules: Map<Capability, Rule> = emptyMap(),
-                 val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap(), val task: String = "")
+                 val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap(), val task: String = "",
+                 val aids: Aids = Aids.NONE)
 
 /** Every decision of the user's, as kept on disk. [others]: other developers' apps may ask for access. */
 data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean = false) {
@@ -152,7 +176,7 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
             put(k, JSONObject().put("stamp", e.stamp).put("package", e.pkg).put("name", e.name).put("foreign", e.foreign).put("rules", JSONObject().apply {
                 e.rules.forEach { (c, r) -> put(c.id, r.id) }
             }).put("people", JSONObject().apply { e.people.forEach { (c, p) -> put(c.id, p.toJson()) } })
-                .apply { if (e.task.isNotEmpty()) put("task", e.task) })
+                .apply { if (e.task.isNotEmpty()) put("task", e.task); if (e.aids != Aids.NONE) put("aids", e.aids.toJson()) })
         }
     }).toString()
 
@@ -169,7 +193,8 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
                 val r = e.getJSONObject("rules")
                 Entry(e.getString("stamp"), e.optString("package"), e.optString("name"),
                     r.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to Rule.of(r.getString(id)) } }.toMap(), e.getBoolean("foreign"),
-                    e.getJSONObject("people").let { p -> p.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to People.fromJson(p.getJSONObject(id)) } }.toMap() }, e.optString("task"))
+                    e.getJSONObject("people").let { p -> p.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to People.fromJson(p.getJSONObject(id)) } }.toMap() }, e.optString("task"),
+                    e.optJSONObject("aids")?.let { Aids.fromJson(it) } ?: Aids.NONE)
             }, o.getBoolean("others"))
         }
     }

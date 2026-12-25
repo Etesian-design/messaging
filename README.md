@@ -26,10 +26,18 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   and sends it after your yes; a model you allow to may send without asking, but not to numbers that may cost extra, not
   many at a time, and not in a chat where it has read messages or something from outside, such as a web page. In the
   conversation, for you alone, it says "By the assistant".
-- One model can act when a message arrives, off until you turn it on on the model's page: you choose the people and
-  say what it does, such as "Prepare a reply". The reply lies ready in the conversation as a draft, and goes by itself
-  only to those the model may write to without asking. A model elsewhere is sent each of those messages as it arrives,
-  which may cost money.
+- One model can tell you more about a message when it arrives, off until you turn it on on the model's page. You choose
+  the people and say what you want, such as "Say what it is about, and suggest replies". What it says shows above the text
+  field and in a notification, for you alone, with up to three replies: a tap puts one into the text field, and you send
+  it. It can also offer an event for your calendar, a place on the map, a number to dial or a link; nothing opens before
+  you tap it. A model elsewhere is sent each of those messages as it arrives, which may cost money.
+- For that it may look things up on Wikipedia, read the days in question in your calendar, and use tools of your MCP
+  servers that only read, each only after you switch it on. You see each time what was looked up. Once it has read your
+  calendar it can look nothing up any more, and for encrypted chats nothing is looked up at all.
+- That model can also reply by itself to a contact you name for it, such as a bot or another assistant. This is a choice
+  of its own for each contact, with a limit of 5 replies a day, and you are told of every one.
+- "Summarise unread messages" in a conversation's menu has the assistant say in short what came in while you were away, as
+  far as it may read those messages.
 - XMPP (Jabber) chats are in the app: add an account in Settings → Chat accounts, then "New chat" in the menu. The app
   keeps its own connection to your server, with a notification that stays; each account can be set to connect only
   while the app is open. One-to-one text chats for now: no rooms, pictures or new accounts.

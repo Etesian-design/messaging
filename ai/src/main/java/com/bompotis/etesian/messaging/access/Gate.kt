@@ -135,13 +135,17 @@ class Gate(
         return write(r.copy(who = r.who + (who.key to Entry(who.stamp, pkg, name.ifEmpty { e?.name.orEmpty() }, left,
             (who as? AppSubject)?.foreign == true, whose,
             // an app that was installed anew says again where it is told
-            e?.task?.takeIf { who is ModelSubject || e.stamp == who.stamp }.orEmpty()))))
+            e?.task?.takeIf { who is ModelSubject || e.stamp == who.stamp }.orEmpty(),
+            // what was given to it at another address, and to answer people it no longer hears of, is gone
+            e?.aids?.takeIf { e.stamp == who.stamp }?.let { a -> a.copy(alone = if (left[Capability.NEWS] != Rule.ALLOW) emptyList()
+                else a.alone.filter { it in whose[Capability.NEWS]?.chosen.orEmpty() }) } ?: Aids.NONE))))
     }
 
     /** "Remove all access": a no to everything [who] could be allowed; a backend's models lose rules of their own. */
     @Synchronized fun denyAll(who: Subject, name: String = ""): Boolean {
         val r = rules() ?: return false
         if (who is ModelSubject && who.model.isEmpty()) rules = r.copy(who = r.who.filterKeys { !it.startsWith(ModelSubject.MODEL + who.backend + "/") })
+        rules = rules!!.let { x -> x.copy(who = x.who.mapValues { (k, e) -> if (k == who.key) e.copy(aids = Aids.NONE) else e }) }
         return set(who, Capability.entries.filter { if (who is ModelSubject) it.models else it.apps }.associateWith { Rule.DENY }, name)
     }
 
@@ -156,10 +160,20 @@ class Gate(
         return write(r.copy(who = r.who + (who.key to e.copy(task = task))))
     }
 
+    /** What [who] may use when a message arrives; nothing for a model at another address than the one it was given to. */
+    @Synchronized fun aids(who: ModelSubject): Aids = rules()?.who?.get(who.key)?.takeIf { it.stamp == who.stamp }?.aids ?: Aids.NONE
+
+    /** False when it could not be written, or while [who] does not act on new messages. */
+    @Synchronized fun setAids(who: ModelSubject, change: (Aids) -> Aids): Boolean {
+        val r = rules() ?: return false
+        val e = r.who[who.key]?.takeIf { rule(who, Capability.NEWS) == Rule.ALLOW && it.stamp == who.stamp } ?: return false
+        return write(r.copy(who = r.who + (who.key to e.copy(aids = change(e.aids)))))
+    }
+
     /** Lets [who] act on new messages, and no other model any longer: two would answer the same person. */
     @Synchronized fun setNews(who: ModelSubject, on: Boolean, name: String = ""): Boolean {
         val r = rules() ?: return false
-        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k.startsWith(ModelSubject.MODEL)) e.copy(rules = e.rules - Capability.NEWS) else e })
+        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k.startsWith(ModelSubject.MODEL)) e.copy(rules = e.rules - Capability.NEWS, aids = e.aids.copy(alone = emptyList())) else e })
         return set(who, mapOf(Capability.NEWS to if (on) Rule.ALLOW else null), name)
     }
 

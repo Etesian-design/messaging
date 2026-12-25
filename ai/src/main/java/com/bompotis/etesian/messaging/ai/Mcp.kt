@@ -3,6 +3,7 @@ package com.bompotis.etesian.messaging.ai
 import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Scope
 import com.bompotis.etesian.messaging.access.Place
+import com.bompotis.etesian.messaging.access.Tick
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -180,19 +181,20 @@ class Mcp(private val server: McpServer) {
 
 /**
  * The enabled MCP servers' tools for one chat, named `<server>__<tool>`. Each server is connected once per chat and
- * left out (with a note in [failures]) when it cannot be reached.
+ * left out (with a note in [failures]) when it cannot be reached. [only]: just these tools, and each only while its
+ * server still says that it reads and changes nothing.
  */
-class McpToolbox(private val servers: List<McpServer>) : Toolbox {
+class McpToolbox(private val servers: List<McpServer>, private val only: Set<Tick>? = null) : Toolbox {
     private class Entry(val server: McpServer, val client: Mcp, val tool: McpTool, val spec: ToolSpec)
 
     val failures = java.util.concurrent.CopyOnWriteArrayList<String>()
     /** The clients made so far: [cancel] must not wait for [entries] to connect. */
     private val clients = java.util.concurrent.CopyOnWriteArrayList<Mcp>()
     private val entries: List<Entry> by lazy {
-        servers.filter { it.enabled && it.url.isNotBlank() }.flatMap { s ->
+        servers.filter { s -> s.enabled && s.url.isNotBlank() && (only == null || only.any { it.server == s.id && it.address == s.url }) }.flatMap { s ->
             val client = Mcp(s).also { clients += it }
             runCatching { client.initialize(); client.tools() }.fold({ tools ->
-                tools.map { t ->
+                tools.filter { only == null || (it.readOnly && Tick(s.id, s.url, it.name) in only) }.map { t ->
                     val name = (s.prefix + "__" + t.name.replace(Regex("[^A-Za-z0-9_-]"), "_")).take(64)
                     Entry(s, client, t, ToolSpec(name, "${s.label}: ${t.description}".take(1024), t.schema, Capability.MCP, confirm = !t.readOnly))
                 }

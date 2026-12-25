@@ -19,6 +19,8 @@ import com.bompotis.etesian.messaging.ai.Backend
 import com.bompotis.etesian.messaging.ai.ChatStore
 import com.bompotis.etesian.messaging.ai.CloudCompanion
 import com.bompotis.etesian.messaging.ai.LocalCatalogue
+import com.bompotis.etesian.messaging.ai.Mcp
+import com.bompotis.etesian.messaging.ai.PhoneAgenda
 import com.bompotis.etesian.messaging.ai.R
 import java.util.concurrent.Executors
 
@@ -26,7 +28,8 @@ import java.util.concurrent.Executors
  * What other apps and AI models may do with Messaging, as pages of its settings (as the assistant's are:
  * [com.bompotis.etesian.messaging.ai.AiSettingsFragment]): Etesian's apps, other developers' (with the switch that lets them in),
  * the AI models by backend, and the recent uses. One fragment per page ([page]: "access", "app:<package>",
- * "service:<backend>", "model:<backend>/<model>", "chosen:<capability>:<one of these>" for its chosen contacts, "recent");
+ * "service:<backend>", "model:<backend>/<model>", "chosen:<capability>:<one of these>" for its chosen contacts,
+ * "tools:<a model>" for the tools it may use when a message arrives, "recent");
  * the host activity only shows it.
  */
 class AccessFragment : PreferenceFragmentCompat() {
@@ -34,6 +37,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         private const val PAGE = "page"
         const val MAIN = "access"
         private const val CHOSEN = "chosen:"
+        private const val TOOLS = "tools:"
         fun page(id: String) = AccessFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
         private val io = Executors.newSingleThreadExecutor()
         fun service(backend: String) = page(ModelSubject.SERVICE + backend)
@@ -71,6 +75,7 @@ class AccessFragment : PreferenceFragmentCompat() {
             p.startsWith(ModelSubject.SERVICE) -> service(screen, p.removePrefix(ModelSubject.SERVICE))
             p.startsWith(ModelSubject.MODEL) -> p.removePrefix(ModelSubject.MODEL).let { model(screen, it.substringBefore('/'), it.substringAfter('/')) }
             p.startsWith(CHOSEN) -> p.removePrefix(CHOSEN).let { chosen(screen, Capability.of(it.substringBefore(':')), it.substringAfter(':')) }
+            p.startsWith(TOOLS) -> tools(screen, p.removePrefix(TOOLS))
             p == "recent" -> recent(screen)
             else -> main(screen)
         }
@@ -333,23 +338,30 @@ class AccessFragment : PreferenceFragmentCompat() {
         screen.removeAll(who, name)
     }
 
-    /** "When a message arrives": off until the user turns it on, names the people and says what is to be done. */
+    private fun PreferenceGroup.switch(key: String, title: String, summary: String?, on: Boolean, change: (Boolean) -> Unit) =
+        addPreference(SwitchPreferenceCompat(context).apply {
+            this.key = key; isPersistent = false; isSingleLineTitle = false; isChecked = on; this.title = title; this.summary = summary
+            setOnPreferenceChangeListener { _, v -> change(v as Boolean); false }
+        })
+
+    private fun again() { view?.post { if (isAdded) build() } }
+
+    /**
+     * "When a message arrives": off until the user turns it on, names the people and says what is to be done. What it does
+     * with a message comes first, then what it may use for that, and answering by itself last.
+     */
     private fun news(screen: PreferenceGroup, b: com.bompotis.etesian.messaging.ai.Backend, model: String, who: ModelSubject, name: String) {
+        val c = requireContext()
         val on = gate.rule(who, Capability.NEWS) == Rule.ALLOW
         val g = screen.header(s(R.string.access_news_title))
-        g.addPreference(SwitchPreferenceCompat(g.context).apply {
-            key = "news"; isPersistent = false; isSingleLineTitle = false; isChecked = on
-            title = s(R.string.access_news); summary = words.arrives(Place.of(b, model))
-            setOnPreferenceChangeListener { _, v ->
-                fun set(yes: Boolean) {
-                    if (yes && gate.task(who).isBlank()) gate.setTask(who, s(R.string.access_news_task_first), name)
-                    saved(gate.setNews(who, yes, name)); view?.post { if (isAdded) build() }
-                }
-                if (v == true) confirm(words.arrives(Place.of(b, model)) + "\n\n" + s(R.string.access_news_q_text), s(R.string.access_others_turn_on), s(R.string.access_news_q, name)) { set(true) }
-                else set(false)
-                false
+        val goes = words.arrives(Place.of(b, model))
+        g.switch("news", s(R.string.access_news), s(R.string.access_news_note) + "\n" + goes, on) { yes ->
+            fun set() {
+                if (yes && gate.task(who).isBlank()) gate.setTask(who, s(R.string.access_news_task_first), name)
+                saved(gate.setNews(who, yes, name)); again()
             }
-        })
+            if (yes) confirm(goes + "\n\n" + s(R.string.access_news_q_text), s(R.string.access_others_turn_on), s(R.string.access_news_q, name)) { set() } else set()
+        }
         if (!on) return
         val people = gate.people(who, Capability.NEWS)
         g.row(s(R.string.access_news_whom), words.who(people), key = "chosen_${Capability.NEWS.id}") { open(CHOSEN + Capability.NEWS.id + ":" + page) }
@@ -360,14 +372,78 @@ class AccessFragment : PreferenceFragmentCompat() {
                 e.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 e.setSelection(e.text.length)
             }
-            setOnPreferenceChangeListener { _, v -> saved(gate.setTask(who, (v as String).trim(), name)); view?.post { if (isAdded) build() }; false }
+            setOnPreferenceChangeListener { _, v -> saved(gate.setTask(who, (v as String).trim(), name)); again(); false }
         })
-        val sends = gate.rule(who, Capability.SEND) == Rule.ALLOW
-        g.note(listOfNotNull(s(if (sends) R.string.access_news_sends else R.string.access_news_drafts),
-            s(R.string.access_news_no_texts).takeIf { gate.rule(who, Capability.TEXTS) == Rule.DENY },
+        g.note(listOfNotNull(s(R.string.access_news_no_texts).takeIf { gate.rule(who, Capability.TEXTS) == Rule.DENY },
             s(R.string.access_news_no_chats).takeIf { gate.rule(who, Capability.CHATS) == Rule.DENY },
             s(R.string.access_news_no_encrypted).takeIf { gate.rule(who, Capability.ENCRYPTED) != Rule.ALLOW },
             s(R.string.access_news_limits)).joinToString("\n"))
+
+        val aids = gate.aids(who)
+        fun set(change: (Aids) -> Aids) { saved(gate.setAids(who, change)); again() }
+        val use = screen.header(s(R.string.access_aids))
+        use.switch("aid_look_up", s(R.string.access_aid_look_up), s(R.string.access_aid_look_up_note), aids.lookUp) { yes -> set { it.copy(lookUp = yes) } }
+        val mcp = Ai.config(c).mcpServers().any { it.enabled }
+        if (mcp) use.row(s(R.string.access_aid_tools), when {
+            gate.rule(who, Capability.MCP) == Rule.DENY -> s(R.string.access_aid_tools_denied)
+            aids.tools.isEmpty() -> s(R.string.access_aid_tools_none)
+            else -> aids.tools.joinToString(", ") { it.tool }
+        }, key = "aid_tools") { open(TOOLS + page) }
+        val readable = PhoneAgenda.readable(c)
+        use.switch("aid_calendar", s(R.string.access_aid_calendar), s(if (aids.calendar && !readable) R.string.access_aid_calendar_denied else R.string.access_aid_calendar_note), aids.calendar && readable) { yes ->
+            if (yes && !readable) { asking = who; calendar.launch(android.Manifest.permission.READ_CALENDAR) } else set { it.copy(calendar = yes) }
+        }
+        use.note(s(R.string.access_aids_note))
+
+        val alone = screen.header(s(R.string.access_alone))
+        alone.note(s(if (gate.rule(who, Capability.SEND) == Rule.DENY) R.string.access_alone_denied else if (people.chosen.isEmpty()) R.string.access_alone_nobody else R.string.access_alone_note))
+        if (gate.rule(who, Capability.SEND) != Rule.DENY) people.chosen.forEach { p ->
+            alone.switch("alone_${p.key}", s(R.string.access_alone_to, p.name), null, p in aids.alone) { yes ->
+                if (yes) confirm(s(R.string.access_alone_q_text, p.name), s(R.string.access_others_turn_on), s(R.string.access_alone_q, p.name)) { set { it.copy(alone = it.alone - p + p) } }
+                else set { it.copy(alone = it.alone - p) }
+            }
+        }
+    }
+
+    /** The model whose calendar switch waits for Android's question. */
+    private var asking: ModelSubject? = null
+    private val calendar = registerForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        val who = asking ?: (subject(page)?.first as? ModelSubject)
+        asking = null
+        if (who != null && yes) saved(gate.setAids(who) { it.copy(calendar = true) })
+        else if (!yes) Toast.makeText(requireContext(), R.string.access_aid_calendar_no, Toast.LENGTH_LONG).show()
+        again()
+    }
+
+    /** The tools of the user's MCP servers that only read, for the model on the page [of] to use when a message arrives. */
+    private fun tools(screen: PreferenceGroup, of: String) {
+        val (who, _) = subject(of) ?: run { parentFragmentManager.popBackStack(); return }
+        who as? ModelSubject ?: return
+        activity?.title = s(R.string.access_aid_tools)
+        screen.note(s(R.string.access_aid_tools_note))
+        val wait = Preference(screen.context).apply { summary = s(R.string.access_aid_tools_loading); isSelectable = false; isPersistent = false }
+        screen.addPreference(wait)
+        val servers = Ai.config(requireContext()).mcpReady()
+        away {
+            val all = servers.map { m -> m to runCatching { Mcp(m).run { initialize(); tools().also { close() } } } }
+            say {
+                if (preferenceScreen !== screen) return@say
+                screen.removePreference(wait)
+                all.forEach { (m, r) ->
+                    val g = screen.header(m.label)
+                    val l = r.getOrDefault(emptyList()).filter { it.readOnly }
+                    if (l.isEmpty()) g.note(r.exceptionOrNull()?.message ?: s(R.string.access_aid_tools_empty))
+                    l.forEach { t ->
+                        val tick = Tick(m.id, m.url, t.name)
+                        g.addPreference(SwitchPreferenceCompat(g.context).apply {
+                            key = "tool_${m.id}_${t.name}"; isPersistent = false; isSingleLineTitle = false; title = t.name; summary = t.description.take(200)
+                            isChecked = tick in gate.aids(who).tools
+                            setOnPreferenceChangeListener { _, v -> gate.setAids(who) { it.copy(tools = if (v == true) it.tools + tick else it.tools - tick) }.also(::saved) }
+                        })
+                    }
+                }
+            }
+        }
     }
 
     private fun recent(screen: PreferenceGroup) {

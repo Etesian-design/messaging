@@ -120,6 +120,14 @@ class AccessWords(private val ctx: Context) {
         else -> s(R.string.access_sent_to, p.name)
     }
 
+    /** Where messages go that the user gives a model once. */
+    fun given(p: Place): String = when {
+        p.where == Where.PHONE -> s(R.string.access_given_phone)
+        p.where == Where.OWN -> s(R.string.access_given_own, p.name)
+        p.through.isNotEmpty() -> s(R.string.access_given_through, p.name, p.through)
+        else -> s(R.string.access_given_to, p.name)
+    }
+
     /** What acting on new messages means for [p]: where each goes, and that it may cost. */
     fun arrives(p: Place): String = when {
         p.where == Where.PHONE -> s(R.string.access_news_phone)

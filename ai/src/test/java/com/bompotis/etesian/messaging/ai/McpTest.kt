@@ -1,5 +1,6 @@
 package com.bompotis.etesian.messaging.ai
 
+import com.bompotis.etesian.messaging.access.Tick
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
@@ -102,5 +103,13 @@ class McpTest {
         val box = McpToolbox(listOf(McpServer("1", "Gone", "http://127.0.0.1:1/mcp")))
         assertTrue(box.specs().isEmpty())
         assertEquals(1, box.failures.size)
+    }
+
+    /** For messages that arrive: the ticked tools alone, and only while the server says they read and change nothing. */
+    @Test fun onlyTheTickedToolsThatRead() {
+        val s = McpServer("1", "Home Lab", url)
+        fun names(vararg t: Tick) = McpToolbox(listOf(s), t.toSet()).specs().map { it.name }
+        assertEquals(listOf("home_lab__status"), names(Tick("1", url, "status"), Tick("1", url, "lights.on")))
+        got.clear(); assertEquals(emptyList<String>(), names(Tick("1", "http://elsewhere", "status"))); assertTrue(got.isEmpty())
     }
 }
