@@ -19,6 +19,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   A backend can be a server (OpenAI, Claude, Ollama, your own…) or "On this phone": a model downloaded to the
   phone and run there (LiteRT-LM; arm64 phones and x86_64 PCs), with nothing sent anywhere.
   Nothing is sent anywhere before you add one.
+- What each app and each AI model may do with your messages is up to you, in Settings → App and AI access: allow, ask
+  each time or don't allow, and whose messages. Apps that are not Etesian's can ask only after you turn that on there.
 - XMPP (Jabber) chats are in the app: add an account in Settings → Chat accounts, then "New chat" in the menu. The app
   keeps its own connection to your server, with a notification that stays; each account can be set to connect only
   while the app is open. One-to-one text chats for now: no rooms, pictures or new accounts.
@@ -54,6 +56,7 @@ Etesian's shared UI libraries come from GitHub Packages, which wants a token eve
 | `tools/regen.sh` | Writes one patch again from the files in `work/` |
 | `docs/search-api.md` | How other Etesian apps search the messages (Etesian Glance does) |
 | `docs/agents-api.md` | How other Etesian apps use the AI assistant |
+| `docs/access.md` | How the user decides what apps and AI models may do, and how an app by another developer asks for access |
 | `docs/ai-settings-contract.md` | How Etesian Settings can provide the assistant's settings |
 | `docs/search-phone-contract.md` | How the assistant searches the rest of the phone through Etesian Glance |
 | `ai/` | The AI assistant: ordinary source, with its unit tests (`./gradlew :ai:testDebugUnitTest`) |

@@ -10,7 +10,13 @@ get an answer streamed to them, start or keep a chat, search the chats, and open
 Apps holding `com.bompotis.etesian.permission.AGENTS`. Messaging defines it with protection level `signature`, so
 Android grants it only to apps signed with the key Messaging is signed with: the Etesian app key for the standalone
 apps, the ROM's key in the Etesian ROM. Every other app gets a `SecurityException`, from the provider and from the
-chat screen alike.
+chat screen alike. Apps by other developers have an entry of their own, when the user turns it on: see
+[access.md](access.md).
+
+Holding the permission lets an app ask. Whether it may ask the assistant, start chats, search them and open them is the
+user's choice, for each app. A caller must expect the extras `access`, `access_question` and `access_text` in the `Bundle`
+of a call and in `Cursor.getExtras()`; [access.md](access.md) says how to show them. With them `enabled` is false,
+`chat` is 0, and `answer` has an `error`.
 
 A caller declares:
 
@@ -56,7 +62,8 @@ gets the one question, no earlier messages and no tools, and nothing is kept in 
   throws an `IOException` whose message says why, in words for a person. Text read before it stays valid.
 - To stop: call `cancel` with the request id, or close the stream. Either way the request to the model is dropped. An
   app that dies has closed its stream.
-- A stream is opened once, within a minute of `answer`. A second open, or one after `cancel`, throws
+- When the user takes the access away meanwhile, the stream ends the same way, with an `IOException`.
+- A stream is opened once, by the app that asked for it, within a minute of `answer`. A second open, or one after `cancel`, throws
   `FileNotFoundException`.
 
 ```kotlin
@@ -80,7 +87,8 @@ one call's result has.
 ## Searching the chats
 
 Query `content://<authority>/chats/search?q=<text>&limit=<n>` (limit 1 to 50, 8 when left out). Every word must be in
-the chat's title or in one message, as the start of a word; one row a chat, the chat changed last first.
+the chat's title or in one message, as the start of a word; one row a chat, the chat changed last first. What was
+written in a chat after a model had read messages there is found only by an app that may search those messages itself.
 
 | Column | |
 |---|---|
@@ -110,7 +118,8 @@ Or build the intent: action `com.bompotis.etesian.messaging.AI_CHAT`, the packag
 | `prompt` (string) | Send this as the next message when the screen opens |
 | `backend` (string) | The backend id for a new chat |
 
-The caller needs the `AGENTS` permission to start it.
+The caller needs the `AGENTS` permission to start it. When the user is to be asked first, Messaging does so and goes on
+after a yes. In a chat an app started, a model gets no more of the user's messages than that app does.
 
 ## Opening the settings
 

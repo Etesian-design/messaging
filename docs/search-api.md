@@ -10,7 +10,13 @@ that opens a conversation. It comes from `patches/messaging/0005-search-api.patc
 Apps holding `com.bompotis.etesian.permission.SEARCH_MESSAGES`. Messaging defines it with protection level
 `signature`, so Android grants it only to apps signed with the key Messaging is signed with: the Etesian app key for
 the standalone apps, the ROM's key in the Etesian ROM (there an app signed with the platform key holds it too).
-Every other app gets a `SecurityException`.
+Every other app gets a `SecurityException`. Apps by other developers have an entry of their own, when the user turns it
+on: see [access.md](access.md).
+
+Holding the permission lets an app ask. What it gets is the user's choice, for each app: the texts, the chats from other
+networks, the encrypted chats, the list of conversations and opening one are allowed, asked for each time or not
+allowed. A caller must expect an empty result with the extras `access`, `access_question` and `access_text`:
+[access.md](access.md) says how to show them.
 
 A caller declares:
 
@@ -71,7 +77,8 @@ A `q` under two characters gives no rows.
 | `open` | an intent URI that opens the conversation at this message (see below) |
 
 Drafts are not searched. Chats from other networks are searched only while they show in Messaging (Cloud Companion
-connected and chats allowed). Chats with AI models are not here: see [agents-api.md](agents-api.md).
+connected and chats allowed), and those of the phone's own XMPP accounts always. End-to-end encrypted messages are a kind
+of their own, which the user allows separately. Chats with AI models are not here: see [agents-api.md](agents-api.md).
 
 ### `content://<authority>/conversations?limit=<n>`
 
@@ -81,7 +88,7 @@ The conversations with the latest messages, newest first; archived ones are left
 |---|---|
 | `_id` | the row's number in this result |
 | `conversation_id`, `name`, `address`, `protocol` | as above |
-| `snippet` | the latest message's text |
+| `snippet` | the latest message's text; empty when the app may not search that kind of message |
 | `timestamp` | the latest message's time |
 | `direction` | the latest message's, `in` or `out` |
 | `unread` | how many received messages are not read |
@@ -97,4 +104,5 @@ A row's `open` column is that intent, ready for `Intent.parseUri(open, Intent.UR
 intent:#Intent;action=com.bompotis.etesian.messaging.OPEN_CONVERSATION;package=com.bompotis.etesian.messaging;S.conversation_id=7;S.message_id=42;end
 ```
 
-A conversation that is gone opens the conversation list. A chat from another network opens at its end.
+When the user is to be asked first, Messaging does so and goes on after a yes. A conversation that is gone, or of someone whose
+messages the app does not get, opens the conversation list. A chat from another network opens at its end.
