@@ -1,13 +1,16 @@
 diff --git a/res/values/styles.xml b/res/values/styles.xml
-index 0d4571a..4d5f05a 100644
+index 0d4571a..36ad988 100644
 --- a/res/values/styles.xml
 +++ b/res/values/styles.xml
-@@ -600,6 +600,8 @@
+@@ -600,6 +600,11 @@
      <style name="AlertDialogTheme" parent="@style/ThemeOverlay.AppCompat.Dialog.Alert">
          <item name="android:background">@color/window_background</item>
          <item name="dialogCornerRadius">28dp</item>
 +        <!-- Etesian: a dialog's buttons take this colour; the app's own is the bars' background, on which they are not seen -->
 +        <item name="colorPrimary">@color/lineage_accent</item>
++        <!-- and its words go with window_background, which is black on a dark Etesian background -->
++        <item name="android:textColorPrimary">@color/conversation_list_name</item>
++        <item name="textColorAlertDialogListItem">@color/conversation_list_name</item>
      </style>
  
      <style name="AppPreferenceThemeOverlay" parent="@style/PreferenceThemeOverlay">
