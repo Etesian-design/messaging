@@ -928,10 +928,10 @@ index a37afd0..40190bd 100644
      override fun search(ctx: Context, words: List<String>, since: Long, limit: Int) = Chat.engine().db.search(words, since, limit).map { f ->
 diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
 new file mode 100644
-index 0000000..bf18177
+index 0000000..79afb2c
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,71 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -987,7 +987,11 @@ index 0000000..bf18177
 +                if (prompt != null) i.putExtra(Agents.EXTRA_PROMPT, prompt).putExtra(AiChatActivity.ORIGIN, (who as? AppSubject)?.toJson())
 +            }
 +            else -> Intent(this, AiSettingsActivity::class.java)
-+        }.addFlags(intent.flags and (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
++        }
++        // Never inside another developer's app, where it could lay screens of its own over the messages. In a task of
++        // Messaging's own always with "clear top": without it Android only brings forward what was opened there last.
++        if (foreign || intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0) on.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
++        else on.addFlags(intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP)
 +        val v = Access.gate.check(who, setOf(need))
 +        when {
 +            need in v.allowed -> { Access.used(this, who, v); startActivity(on) }
@@ -1001,7 +1005,7 @@ index 0000000..bf18177
 +}
 diff --git a/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
 new file mode 100644
-index 0000000..d9d7985
+index 0000000..b60320a
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
 @@ -0,0 +1,78 @@
@@ -1074,7 +1078,7 @@ index 0000000..d9d7985
 +            val on = q.then as? Intent
 +            if (yes && there && on != null && q.caps.all { Access.gate.now(q.app, it) == Rule.ALLOW }) {
 +                Access.used(this, q.app, Verdict(q.caps, emptySet(), emptySet()))
-+                startActivity(on.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++                startActivity(on.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
 +            } else if (!yes) Access.used(this, q.app, Verdict(emptySet(), emptySet(), q.caps))
 +        }
 +        next()
