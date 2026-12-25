@@ -32,4 +32,10 @@ class MarkdownTest {
         assertEquals(listOf(Block.Paragraph(listOf(Run("so **bo")))), Markdown.parse("so **bo"))
         assertEquals(listOf(Block.Paragraph(listOf(Run("code:"))), Block.Code("py", "print(1)")), Markdown.parse("code:\n```py\nprint(1)"))
     }
+
+    @Test fun inAListOnlyTheWordsAreShown() {
+        assertEquals("Three beaches near Chania:\n• Balos\nMore on the page.", Markdown.plain("**Three beaches** near Chania:\n\n- Balos\n\nMore on [the page](https://example.org)."))
+        assertEquals("", Markdown.plain(""))
+        assertEquals("so **bo", Markdown.plain("so **bo"))
+    }
 }

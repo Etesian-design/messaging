@@ -249,16 +249,21 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
     /** A chat for a list: its newest words (an answer's or the user's; tool steps skipped) and whether an answer came unread. */
     data class Summary(val chat: Chat, val last: String, val lastRole: String, val unread: Boolean)
 
-    /** The conversations of the list ([archived]: of the archive), or only [one] of any kind. */
-    fun summaries(limit: Int = 200, archived: Boolean = false, one: Long = 0): List<Summary> = readableDatabase.rawQuery(
+    /** The conversations of the list ([archived]: of the archive; [earlier]: those on the agents' pages), or only [one] of any kind. */
+    fun summaries(limit: Int = 200, archived: Boolean = false, one: Long = 0, earlier: Boolean = false): List<Summary> = readableDatabase.rawQuery(
         "SELECT $chatCols, " +
             "(SELECT m.content FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
             "(SELECT m.role FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
             "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.role = 'assistant' AND m.content <> '' AND m.id > c.seen) " +
-            "FROM chats c WHERE ${if (one > 0) "c.id = $one" else "(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
+            "FROM chats c WHERE ${if (one > 0) "c.id = $one"
+                else "${if (earlier) "NOT " else ""}(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
             "ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
         buildList { while (c.moveToNext()) add(Summary(chat(c), c.getString(COLS).orEmpty(), c.getString(COLS + 1).orEmpty(), c.getInt(COLS + 2) != 0)) }
     }
+
+    /** The newest answer is not read: it was there, still empty, when the user looked last. */
+    fun unread(chat: Long) = writableDatabase.execSQL("UPDATE chats SET seen = MIN(seen, IFNULL((SELECT MAX(id) FROM messages m WHERE m.chat = chats.id " +
+        "AND m.role = 'assistant' AND m.content <> ''), 1) - 1) WHERE id = ?", arrayOf<Any>(chat))
 
     /** Everything in the chat so far is read. */
     fun markSeen(chat: Long) {

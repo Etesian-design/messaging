@@ -121,6 +121,19 @@ object Markdown {
     /** `_` inside a word (snake_case) is not italic. */
     private fun wordStart(s: String, i: Int) = s[i] == '*' || i == 0 || !s[i - 1].isLetterOrDigit()
 
+    /** Only the words, a line for each block, for where there is room for a few of them (a list of conversations). */
+    fun plain(text: String): String = parse(text).joinToString("\n") { b ->
+        fun words(rs: List<Run>) = rs.joinToString("") { it.text }
+        when (b) {
+            is Block.Heading -> words(b.runs)
+            is Block.Paragraph -> words(b.runs)
+            is Block.Item -> b.marker + " " + words(b.runs)
+            is Block.Quote -> words(b.runs)
+            Block.Rule -> ""
+            is Block.Code -> b.text
+        }
+    }
+
     /**
      * The markdown as simple HTML for another app to draw with android.text.Html (Messaging's AI chats): headings,
      * paragraphs, list items (their markers kept as text), quotes, rules, code in <tt>, bold, italic, strike, links.
