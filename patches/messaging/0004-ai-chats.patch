@@ -410,7 +410,7 @@ index 61c889e..d6b7cb2 100644
              android:title="@string/advanced_settings" />
 diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
 new file mode 100644
-index 0000000..512407e
+index 0000000..c7118f9
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/AiChatActivity.kt
 @@ -0,0 +1,404 @@
@@ -772,7 +772,7 @@ index 0000000..512407e
 +            val d = resources.displayMetrics.density
 +            val v = convert ?: TextView(this@AiChatActivity).apply {
 +                setPadding((24 * d).toInt(), (4 * d).toInt(), (24 * d).toInt(), (4 * d).toInt())
-+                textSize = 13f; setTextColor(getColor(R.color.timestamp_text_incoming))
++                textSize = 13f; setTextColor(getColor(R.color.message_text_color_incoming_download_failed))
 +            }
 +            val open = m.id in expanded
 +            val line = (if (open) "▾ " else "▸ ") + m.text + (if (m.error) " · " + getString(R.string.etesian_ai_tool_failed) else "")
