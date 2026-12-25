@@ -110,7 +110,7 @@
     <string name="access_mcp">Use your MCP servers</string>
     <string name="access_leave">Open links, the dialer, new texts and emails</string>
     <string name="access_of">%1$s: %2$s</string>
-    <string name="access_from">%1$s from %2$s</string>
+    <string name="access_from">%1$s (%2$s)</string>
     <string name="access_and">"; and only: "</string>
     <string name="access_whose_texts">Whose texts</string>
     <string name="access_whose_chats">Whose chats</string>

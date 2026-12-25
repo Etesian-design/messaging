@@ -41,7 +41,7 @@ class AccessWords(private val ctx: Context) {
 
     fun list(caps: Set<Capability>, between: String = "\n") = Capability.entries.filter { it in caps }.joinToString(between) { capability(it) }
 
-    /** The same for a question, with whose messages: "Search your texts from saved contacts". */
+    /** The same for a question, with whose messages: "Search your texts (saved contacts)". */
     fun listWhose(caps: Set<Capability>, whose: (Capability) -> List<People>) = Capability.entries.filter { it in caps }.joinToString("\n") { c ->
         if (c !in Capability.MESSAGES) capability(c)
         else s(R.string.access_from, capability(c), whose(c).ifEmpty { listOf(People.EVERYONE) }.joinToString(s(R.string.access_and)) { p ->

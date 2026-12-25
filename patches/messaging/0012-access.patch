@@ -601,7 +601,7 @@ index 0000000..6830795
 +    </LinearLayout>
 +</LinearLayout>
 diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
-index dd49e5f..870ad64 100644
+index dd49e5f..0d64261 100644
 --- a/res/layout/etesian_ai_chat_activity.xml
 +++ b/res/layout/etesian_ai_chat_activity.xml
 @@ -36,7 +36,7 @@
@@ -643,6 +643,14 @@ index dd49e5f..870ad64 100644
          <LinearLayout
              android:layout_width="match_parent"
              android:layout_height="wrap_content"
+@@ -66,6 +87,7 @@
+                 style="?android:attr/borderlessButtonStyle"
+                 android:layout_width="wrap_content"
+                 android:layout_height="wrap_content"
++                android:textColor="@color/n9_blue"
+                 android:text="@string/etesian_ai_deny" />
+ 
+             <Button
 diff --git a/res/values-night/colors.xml b/res/values-night/colors.xml
 index ec2aa08..6eaf4e8 100644
 --- a/res/values-night/colors.xml
@@ -1382,10 +1390,10 @@ index 0000000..891f05a
 +}
 diff --git a/src/com/android/messaging/etesian/access/MessageKinds.kt b/src/com/android/messaging/etesian/access/MessageKinds.kt
 new file mode 100644
-index 0000000..006d57d
+index 0000000..ce53fa1
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/MessageKinds.kt
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,53 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1393,7 +1401,6 @@ index 0000000..006d57d
 +package com.android.messaging.etesian.access
 +
 +import android.content.Context
-+import android.os.SystemClock
 +import com.android.messaging.etesian.ChatKind
 +import com.android.messaging.etesian.Chats
 +import com.android.messaging.etesian.search.SearchApi
@@ -1405,9 +1412,6 @@ index 0000000..006d57d
 +
 +/** Etesian: Messaging's kinds of messages as the access rules name them (etesian-messaging-ai's access package). */
 +object MessageKinds {
-+    private const val AGAIN_MS = 10_000L
-+    @Volatile private var known: Pair<Long, Set<Capability>>? = null
-+
 +    fun of(h: SearchApi.Hit): Capability = of(h.kind)
 +    fun of(k: ChatKind): Capability = when (k) {
 +        ChatKind.TEXT -> Capability.TEXTS
@@ -1420,12 +1424,10 @@ index 0000000..006d57d
 +     * search finds, or the question itself would say that something was found. Never on the main thread.
 +     */
 +    fun there(ctx: Context): Set<Capability> {
-+        val now = SystemClock.elapsedRealtime()
-+        known?.takeIf { now - it.first < AGAIN_MS }?.let { return it.second }
-+        val chats = Chats.sources.filter { it.searched }.flatMap { s ->
++        val chats = Whose.searched().flatMap { s ->
 +            runCatching { s.init(ctx); Whose.source(s)?.kinds(ctx) ?: s.recent(ctx, SearchApi.MAX_LIMIT).map { it.kind } }.getOrDefault(emptyList())
 +        }
-+        return (setOf(Capability.TEXTS) + chats.map { of(it) }).also { known = now to it }
++        return setOf(Capability.TEXTS) + chats.map { of(it) }
 +    }
 +
 +    /** The kinds [caps] with whose messages of each [who] gets. */
@@ -1447,10 +1449,10 @@ index 0000000..006d57d
 +}
 diff --git a/src/com/android/messaging/etesian/access/Whose.kt b/src/com/android/messaging/etesian/access/Whose.kt
 new file mode 100644
-index 0000000..34a8d55
+index 0000000..e690381
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/access/Whose.kt
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,197 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1458,6 +1460,8 @@ index 0000000..34a8d55
 +package com.android.messaging.etesian.access
 +
 +import android.content.Context
++import android.os.Handler
++import android.os.Looper
 +import android.os.UserManager
 +import android.provider.ContactsContract
 +import android.provider.ContactsContract.CommonDataKinds.Im
@@ -1477,6 +1481,8 @@ index 0000000..34a8d55
 +import com.bompotis.etesian.messaging.access.Crowd
 +import com.bompotis.etesian.messaging.access.People
 +import com.bompotis.etesian.messaging.chat.Chat
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
 +
 +/** Someone in a chat, by address: [protocol] as the source names its network ("xmpp"); [person]: surely one, never a room. */
 +class ChatAddress(val protocol: String, val address: String, val person: Boolean = false)
@@ -1531,6 +1537,26 @@ index 0000000..34a8d55
 + * leaves no trace in a result, a count or the time it took. Never on the main thread.
 + */
 +object Whose {
++    private const val WAIT_S = 5L
++    @Volatile private var begun = false
++
++    /**
++     * The kinds of chats there are to search. An app's question may be what started Messaging, and Android asks it before
++     * the application has begun; so that is waited for (the main thread's next work comes after it), then the phone's
++     * own accounts, read on their thread, which tells of them in the work after that one. Never on the main thread.
++     */
++    fun searched(): List<ChatSource> {
++        if (!begun && Looper.myLooper() != Looper.getMainLooper()) runCatching {
++            val main = CountDownLatch(1)
++            Handler(Looper.getMainLooper()).post { main.countDown() }
++            if (main.await(WAIT_S, TimeUnit.SECONDS)) {
++                if (Chat.available) repeat(2) { Chat.io.submit {}.get(WAIT_S, TimeUnit.SECONDS) }
++                begun = true
++            }
++        }
++        return Chats.sources.filter { it.searched }
++    }
++
 +    fun source(s: ChatSource): PeopleSource? = s as? PeopleSource ?: when { s === CompanionChat -> CompanionPeople; s === OwnChats -> OwnPeople; else -> null }
 +
 +    private fun all(people: List<People>) = people.all { it.kind == People.Kind.EVERYONE }
@@ -1803,16 +1829,16 @@ index 3911eaa..81546e8 100644
 +    }
  }
 diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
-index c016a48..b441c05 100644
+index c016a48..f3990fc 100644
 --- a/src/com/android/messaging/etesian/search/SearchProvider.kt
 +++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
-@@ -12,17 +12,31 @@ import android.database.MatrixCursor
+@@ -12,17 +12,30 @@ import android.database.MatrixCursor
  import android.net.Uri
  import android.util.Log
  import com.android.messaging.datamodel.DataModel
 +import com.android.messaging.etesian.ChatKind
  import com.android.messaging.etesian.ChatSource
- import com.android.messaging.etesian.Chats
+-import com.android.messaging.etesian.Chats
 +import com.android.messaging.etesian.access.MessageKinds
 +import com.android.messaging.etesian.access.PeopleSource
 +import com.android.messaging.etesian.access.Whose
@@ -1841,7 +1867,7 @@ index c016a48..b441c05 100644
  
      override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?,
                         sortOrder: String?): Cursor? {
-@@ -33,13 +47,25 @@ class SearchProvider : ContentProvider() {
+@@ -33,13 +46,25 @@ class SearchProvider : ContentProvider() {
                  val words = SearchApi.words(uri.getQueryParameter(SearchApi.PARAM_QUERY))
                  val since = SearchApi.since(uri.getQueryParameter(SearchApi.PARAM_SINCE))
                  val out = MatrixCursor(SearchApi.SEARCH_COLUMNS)
@@ -1870,7 +1896,7 @@ index c016a48..b441c05 100644
                  out
              }
              else -> throw IllegalArgumentException("Unknown URI $uri")
-@@ -48,13 +74,20 @@ class SearchProvider : ContentProvider() {
+@@ -48,13 +73,20 @@ class SearchProvider : ContentProvider() {
  
      /**
       * The messages that hold every one of [words], texts and chats together, newest first: what the search query
@@ -1897,7 +1923,7 @@ index c016a48..b441c05 100644
  
      private fun texts(q: SearchApi.Sql): List<SearchApi.Hit> = read("texts") {
          DataModel.get().database.rawQuery(q.sql, q.args)?.use { c ->
-@@ -75,9 +108,21 @@ class SearchProvider : ContentProvider() {
+@@ -75,9 +107,21 @@ class SearchProvider : ContentProvider() {
          }
      }
  
@@ -1911,7 +1937,7 @@ index c016a48..b441c05 100644
 +    private fun chats(ctx: Context, scope: Scope, some: (PeopleSource, ChatKind, Set<String>?) -> List<SearchApi.Hit>,
 +                      plain: (ChatSource) -> List<SearchApi.Hit>): List<SearchApi.Hit> {
 +        val kinds = listOf(ChatKind.CHAT, ChatKind.ENCRYPTED).filter { MessageKinds.of(it) in scope.caps }
-+        return if (kinds.isEmpty()) emptyList() else Chats.sources.filter { it.searched }.flatMap { s ->
++        return if (kinds.isEmpty()) emptyList() else Whose.searched().flatMap { s ->
 +            val p = Whose.source(s)
 +            read(s.prefix) {
 +                if (p == null) plain(s).filter { it.kind in kinds && scope.everyone(MessageKinds.of(it.kind)) }
