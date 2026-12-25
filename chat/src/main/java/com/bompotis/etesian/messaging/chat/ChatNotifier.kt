@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.bompotis.etesian.messaging.chat
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
@@ -14,6 +17,9 @@ import androidx.core.app.RemoteInput
 internal object ChatNotifier {
     private const val TAG = "etesian_chat"
     private const val LINES = 8
+    /** Notification.FLAG_LIFETIME_EXTENDED_BY_DIRECT_REPLY, which is no public name. */
+    private const val KEPT = 0x00010000
+    private val main = Handler(Looper.getMainLooper())
 
     private fun number(account: Long, peer: String) = "$account:$peer".hashCode()
     private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
@@ -43,7 +49,19 @@ internal object ChatNotifier {
             .addAction(reply).addAction(read).setAutoCancel(true).build())
     }
 
-    fun cancel(ctx: Context, account: Long, peer: String) = nm(ctx).cancel(TAG, number(account, peer))
+    fun cancel(ctx: Context, account: Long, peer: String) {
+        val nm = nm(ctx)
+        val n = number(account, peer)
+        // Android 15 keeps one that was answered in place, cancelled or not, until the app has posted it again
+        val kept = nm.activeNotifications.firstOrNull { it.tag == TAG && it.id == n }?.notification?.takeIf { it.flags and KEPT != 0 }
+        if (kept == null) { nm.cancel(TAG, n); return }
+        kept.flags = kept.flags and KEPT.inv() or Notification.FLAG_ONLY_ALERT_ONCE
+        nm.notify(TAG, n, kept)
+        main.postDelayed({ nm.cancel(TAG, n) }, 300)
+    }
+
+    /** Answered in place: it goes once Android has shown the answer in it. */
+    fun answered(ctx: Context, account: Long, peer: String) { main.postDelayed({ cancel(ctx, account, peer) }, 1500) }
 
     /** A message in one line: its words, or why there are none. */
     fun words(ctx: Context, m: Msg): String = Words.of(ctx, m.text, m.why)

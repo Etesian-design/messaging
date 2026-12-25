@@ -124,7 +124,8 @@ class ChatReceiver : BroadcastReceiver() {
                 when (i.action) {
                     LOOK -> { Chat.engine().tick(); Chat.alarm(ctx) }
                     REPLY -> RemoteInput.getResultsFromIntent(i)?.getCharSequence(TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                        Chat.engine().write(account, peer, it); Chat.engine().seen(account, peer); ChatNotifier.cancel(ctx, account, peer)
+                        Chat.engine().write(account, peer, it)
+                        Chat.engine().seen(account, peer); ChatNotifier.answered(ctx, account, peer)
                     }
                     READ -> { Chat.engine().seen(account, peer); ChatNotifier.cancel(ctx, account, peer) }
                 }

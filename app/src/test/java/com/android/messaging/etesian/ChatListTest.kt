@@ -47,4 +47,11 @@ class ChatListTest {
         assertEquals(ChatKind.TEXT, SearchApi.textHit(1, 2, "Ann", "+30", "hi", 1000, 100, 0, 1).kind)
         assertEquals(ChatKind.CHAT, SearchApi.chatHit("etesian-chat:irc:1\tbob", 1, "irc:1", "bob", "Bob", "hi", 1, "in", 0).kind)
     }
+
+    /** A conversation belongs to one kind of chat: no source's ids may look like another's. */
+    @Test fun everySourceHasAPrefixOfItsOwn() {
+        val all = listOf(ChatList.COMPANION, ChatList.OWN, ChatList.AI)
+        all.forEachIndexed { n, p -> assertEquals(n, ChatList.source(p + "1:somebody@example.org", all)) }
+        all.forEach { a -> assertEquals(listOf(a), all.filter { a.startsWith(it) || it.startsWith(a) }) }
+    }
 }

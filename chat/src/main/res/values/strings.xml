@@ -77,8 +77,8 @@
     <string name="chat_before">Encrypted messages from before this phone was added can\'t be read here</string>
     <string name="chat_cant_encrypt">%1$s\'s app can\'t encrypt: messages here are not encrypted</string>
     <string name="chat_can_encrypt">Messages to %1$s are encrypted from now on</string>
-    <string name="chat_no_device">%1$s has no device that could read an encrypted message, so it was not sent.</string>
-    <string name="chat_not_trusted">You trust none of %1$s\'s devices, so it was not sent.</string>
-    <string name="chat_was_refused">The message came back: it was not delivered.</string>
-    <string name="chat_was_refused_with">The message was not delivered: %1$s</string>
+    <string name="chat_no_device">Not sent: %1$s has no device that can read it</string>
+    <string name="chat_not_trusted">Not sent: you trust none of %1$s\'s devices</string>
+    <string name="chat_was_refused">Not delivered: the message came back</string>
+    <string name="chat_was_refused_with">Not delivered: %1$s</string>
 </resources>
