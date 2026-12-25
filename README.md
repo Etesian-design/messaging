@@ -21,6 +21,7 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   Nothing is sent anywhere before you add one.
 - What each app and each AI model may do with your messages is up to you, in Settings → App and AI access: allow, ask
   each time or don't allow, and whose messages. Apps that are not Etesian's can ask only after you turn that on there.
+  An app can also send for you, after you have seen the message, and be told of new ones, each only if you allow it.
 - The assistant can send a message for you, as a text or in a chat. It shows you the whole message and whom it goes to,
   and sends it after your yes; a model you allow to may send without asking, but not to numbers that may cost extra, not
   many at a time, and not in a chat where it has read messages. In the conversation, for you alone, it says "By the assistant".

@@ -25,7 +25,7 @@ class Question(val id: String, val app: AppSubject, val caps: Set<Capability>, v
  * nothing at all while the user does not let such apps in ([others]).
  *
  * An app that has to ask gets a [Question]; the user's yes holds for that app and that capability for [GRANT_MS] or
- * until the phone is locked, a no for [REFUSAL_MS]. Both are in memory only: a new process asks again.
+ * until the phone is locked, a no for [REFUSAL_MS]; but for a message to send, both are for that message alone ([Letter]). Both are in memory only: a new process asks again.
  */
 class Gate(
     private val keep: Keep,
@@ -133,7 +133,9 @@ class Gate(
         (changes.keys + people.keys).forEach { c -> slot(who, c).let { granted.remove(it); refused.remove(it) } }
         val pkg = (who as? AppSubject)?.pkg ?: e?.pkg.orEmpty()
         return write(r.copy(who = r.who + (who.key to Entry(who.stamp, pkg, name.ifEmpty { e?.name.orEmpty() }, left,
-            (who as? AppSubject)?.foreign == true, whose, e?.task.orEmpty()))))
+            (who as? AppSubject)?.foreign == true, whose,
+            // an app that was installed anew says again where it is told
+            e?.task?.takeIf { who is ModelSubject || e.stamp == who.stamp }.orEmpty()))))
     }
 
     /** "Remove all access": a no to everything [who] could be allowed; a backend's models lose rules of their own. */
@@ -145,11 +147,12 @@ class Gate(
 
     // ---- new messages ----
 
-    /** What [who] does with new messages, in the user's words. */
-    @Synchronized fun task(who: ModelSubject): String = rules()?.who?.get(who.key)?.task.orEmpty()
-    @Synchronized fun setTask(who: ModelSubject, task: String, name: String = ""): Boolean {
+    /** What the model does with new messages, in the user's words; an app's component that is told of them. */
+    @Synchronized fun task(who: Subject): String = rules()?.who?.get(who.key)?.task.orEmpty()
+    @Synchronized fun setTask(who: Subject, task: String, name: String = ""): Boolean {
         val r = rules() ?: return false
-        val e = r.who[who.key] ?: Entry(who.stamp, name = name)
+        // an app has a place among the rules once it was decided about
+        val e = r.who[who.key] ?: if (who is ModelSubject) Entry(who.stamp, name = name) else return false
         return write(r.copy(who = r.who + (who.key to e.copy(task = task))))
     }
 
@@ -224,17 +227,27 @@ class Gate(
     /** The phone was locked, or its screen went off: nothing allowed for a while holds any longer. */
     @Synchronized fun lock() = granted.clear()
 
+    /** Whether there is something to ask: for a message to send also where the rule is to allow ([AppSending] knows why). */
+    private fun asks(app: AppSubject, c: Capability) = now(app, c).let { it == Rule.ASK || (c == Capability.SEND && it == Rule.ALLOW) }
+
+    /** Whether the question [id] can still be answered. */
+    @Synchronized fun waits(id: String): Boolean = line.any { it.id == id } || asked[id]?.let { now() - it.askedAt <= QUESTION_MS } == true
+
     /**
      * The question to put to the user about [caps]. An app that keeps asking for the same (Glance at each keystroke)
      * gets the same question. Null when there is nothing to ask.
      */
     @Synchronized fun question(app: AppSubject, caps: Set<Capability>, then: Any? = null): Question? {
-        val open = caps.filter { now(app, it) == Rule.ASK }.toSet()
+        val open = caps.filter { asks(app, it) }.toSet()
         if (open.isEmpty()) return null
         val t = now()
         asked.values.removeIf { t - it.askedAt > QUESTION_MS }
         val q = asked.values.firstOrNull { it.app.key == app.key && it.app.stamp == app.stamp && it.caps == open && it.then == then }
-            ?: Question(UUID.randomUUID().toString(), app, open, then).also { asked[it.id] = it }
+            // of the messages an app wants sent the last one is asked about
+            ?: Question(UUID.randomUUID().toString(), app, open, then).also {
+                if (then is Letter) asked.values.removeIf { o -> o.app.key == app.key && o.then is Letter }
+                asked[it.id] = it
+            }
         q.askedAt = t
         return q
     }
@@ -254,7 +267,7 @@ class Gate(
     @Synchronized fun current(): Question? {
         while (line.isNotEmpty()) {
             val q = line.first()
-            if (q.caps.any { now(q.app, it) == Rule.ASK }) return q
+            if (q.caps.any { asks(q.app, it) }) return q
             line.removeAt(0)
         }
         return null
@@ -265,7 +278,7 @@ class Gate(
         val q = line.firstOrNull()?.takeIf { it.id == id } ?: return false
         line.removeAt(0)
         val until = now() + if (yes) GRANT_MS else REFUSAL_MS
-        q.caps.forEach { c -> (if (yes) granted else refused)[slot(q.app, c)] = until }
+        q.caps.filter { it != Capability.SEND }.forEach { c -> (if (yes) granted else refused)[slot(q.app, c)] = until }
         return true
     }
 }

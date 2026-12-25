@@ -1,8 +1,8 @@
 # Search API
 
 Other Etesian apps read messages through Etesian Messaging instead of holding the phone's SMS permissions. Etesian
-Glance uses it for the messages in its search. The API is read-only: a content provider with two queries, and an intent
-that opens a conversation. It comes from `patches/messaging/0005-search-api.patch`
+Glance uses it for the messages in its search: a content provider with two read-only queries, and an intent that opens a
+conversation. The same provider takes messages to send and tells of new ones: [access.md](access.md) has both. It comes from `patches/messaging/0005-search-api.patch`
 (`src/com/android/messaging/etesian/search/`).
 
 ## Who may use it

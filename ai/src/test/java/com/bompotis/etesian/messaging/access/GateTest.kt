@@ -30,8 +30,8 @@ class GateTest {
 
     @Test fun defaults() {
         for (c in Capability.entries) {
-            assertEquals(c.name, if (c.apps) Rule.ASK else Rule.DENY, gate.rule(mine, c))
-            assertEquals(c.name, if (!c.apps) Rule.DENY else if (c == Capability.ENCRYPTED) Rule.ASK else Rule.ALLOW, gate.rule(glance, c))
+            assertEquals(c.name, if (c.apps && c != Capability.NEWS) Rule.ASK else Rule.DENY, gate.rule(mine, c))
+            assertEquals(c.name, if (!c.apps || c == Capability.NEWS) Rule.DENY else if (c == Capability.ENCRYPTED || c == Capability.SEND) Rule.ASK else Rule.ALLOW, gate.rule(glance, c))
             assertEquals(c.name, Rule.DENY, gate.rule(foreign, c))
             assertEquals(c.name, Rule.DENY, gate.rule(null, c))
             assertEquals(c.name, Rule.ALLOW, gate.rule(Self, c))

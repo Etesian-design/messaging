@@ -19,7 +19,7 @@ class AccessWords(private val ctx: Context) {
         Capability.CHATS -> R.string.access_chats
         Capability.ENCRYPTED -> R.string.access_encrypted
         Capability.SEND -> R.string.access_send
-        Capability.NEWS -> R.string.access_news
+        Capability.NEWS -> R.string.access_new_messages
         Capability.CONVERSATIONS -> R.string.access_conversations
         Capability.OPEN -> R.string.access_open
         Capability.ASSISTANT -> R.string.access_assistant
@@ -33,7 +33,8 @@ class AccessWords(private val ctx: Context) {
     /** What needs saying beside the name; null when the name says it all. */
     fun note(c: Capability, r: Rule, model: Boolean): String? = when {
         c == Capability.SEND && r == Rule.ASK -> s(R.string.access_send_ask_note)
-        c == Capability.SEND && r == Rule.ALLOW -> s(R.string.access_send_allow_note)
+        c == Capability.SEND && r == Rule.ALLOW -> s(if (model) R.string.access_send_allow_note else R.string.access_send_allow_app)
+        c == Capability.NEWS && r == Rule.ALLOW -> s(R.string.access_new_messages_note)
         c == Capability.CONVERSATIONS -> s(R.string.access_conversations_note)
         c == Capability.PHONE -> s(R.string.access_phone_note)
         c == Capability.MCP && r == Rule.ASK -> s(R.string.access_mcp_ask_note)
@@ -154,14 +155,14 @@ class AccessWords(private val ctx: Context) {
     fun address(to: Recipient) = listOfNotNull(to.address, to.network, s(R.string.access_q_send_encrypted).takeIf { to.kind == Capability.ENCRYPTED }).joinToString(" · ")
 
     /** Why a message is asked about, for what the rule does not say. */
-    fun cautions(c: Set<Caution>) = c.sorted().map { s(when (it) {
+    fun cautions(c: Set<Caution>, app: Boolean = false) = c.sorted().map { s(when (it) {
         Caution.COSTS -> R.string.access_send_costs
         Caution.SHORT -> R.string.access_send_short
         Caution.ABROAD -> R.string.access_send_abroad
         Caution.COUNTRY -> R.string.access_send_country
         Caution.GUESSED -> R.string.access_send_guessed
         Caution.SEVERAL -> R.string.access_send_several
-        Caution.READ -> R.string.access_send_read
+        Caution.READ -> if (app) R.string.access_send_read_app else R.string.access_send_read
         Caution.MANY -> R.string.access_send_many
     }) }
 
@@ -174,6 +175,8 @@ class AccessWords(private val ctx: Context) {
             s(R.string.access_warn_codes).takeIf { Capability.TEXTS in caps },
             s(R.string.access_warn_read).takeIf { reads && Capability.TEXTS !in caps },
             s(R.string.access_warn_sent).takeIf { reads },
+            s(R.string.access_warn_send).takeIf { Capability.SEND in caps },
+            s(R.string.access_warn_news).takeIf { Capability.NEWS in caps },
             s(R.string.access_warn_cost).takeIf { Capability.ASSISTANT in caps || Capability.START_AI in caps },
             s(R.string.access_warn_encrypted).takeIf { Capability.ENCRYPTED in caps })
     }

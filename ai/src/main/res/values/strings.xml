@@ -108,6 +108,10 @@
     <string name="access_send_ask_note">Shows you each whole message and whom it goes to, and sends it only after your yes</string>
     <string name="access_send_allow_note">Sends without asking. It still asks for numbers that may cost extra or are abroad, after several messages in a short time, and in a chat where it has read messages. Emergency numbers are never written to</string>
     <string name="access_no_contacts_send">Messaging can\'t read your contacts, so it can write to nobody. Allow Contacts for Messaging in Android\'s settings</string>
+    <string name="access_send_allow_app">Sends without asking. It still asks for numbers that may cost extra or are abroad, and after several messages in a short time. If it may also read messages, it asks for all but an answer to one that has just arrived. Emergency numbers are never written to</string>
+    <string name="access_send_read_app">This app can read your messages: check that nothing in the text comes from them.</string>
+    <string name="access_q_app_send">Let %1$s send this to %2$s?</string>
+    <string name="access_q_app_send_for">Your yes is for this one message.</string>
     <string name="access_send_costs">This number may cost extra.</string>
     <string name="access_send_short">This is a short number: a message to it may cost extra, or sign you up for something.</string>
     <string name="access_send_abroad">This number is in another country: a text there may cost extra.</string>
@@ -116,6 +120,9 @@
     <string name="access_send_several">Others may read this chat as well: it is not sure to be one person\'s.</string>
     <string name="access_send_read">Messages were read in this chat: check that nothing in the text comes from them.</string>
     <string name="access_send_many">Several messages were sent for you a short while ago.</string>
+    <string name="access_new_messages">Know of new messages as they arrive</string>
+    <string name="access_new_messages_note">Without their words, unless it may also search messages of that kind without asking</string>
+    <string name="access_whose_new">Whose new messages</string>
     <string name="access_news">Act on new messages by itself</string>
     <string name="access_news_title">When a message arrives</string>
     <string name="access_news_phone">Each message of the people you choose is read by this model on the phone. Nothing leaves it, but every answer takes a while and some of the battery.</string>
@@ -253,6 +260,8 @@
     <string name="access_warn_codes">It can read your messages, also the codes you get by SMS to sign in or for your bank.</string>
     <string name="access_warn_read">It can read your messages.</string>
     <string name="access_warn_sent">What it reads it can send anywhere. That can\'t be taken back.</string>
+    <string name="access_warn_send">It can write to people in your name. A message can cost money, and can\'t be taken back.</string>
+    <string name="access_warn_news">It learns of new messages at any time, also while you don\'t use it.</string>
     <string name="access_warn_cost">Using the AI assistant can cost you money with your AI service, and sends that service what the app writes.</string>
     <string name="access_warn_encrypted">Encrypted chats are no longer private once another app reads them.</string>
     <string name="access_save">Save</string>

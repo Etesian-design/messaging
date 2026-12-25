@@ -232,13 +232,17 @@ object Access {
         if (v.ask.isEmpty() && v.denied.isEmpty()) return null
         val q = (who as? AppSubject)?.let { gate.question(it, v.ask) }
         return Bundle().apply {
-            putString(EXTRA_ACCESS, if (q != null) ASK else DENIED)
-            if (q != null) {
-                putParcelable(EXTRA_QUESTION, PendingIntent.getActivity(ctx, 0, questionIntent(ctx, q),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-                putString(EXTRA_TEXT, words(ctx).row(q))
-            }
+            putString(EXTRA_ACCESS, DENIED)
+            if (q != null) ask(ctx, q, this)
         }
+    }
+
+    /** Puts the way to the question [q] into an answer to the app. */
+    fun ask(ctx: Context, q: Question, b: Bundle) {
+        b.putString(EXTRA_ACCESS, ASK)
+        b.putParcelable(EXTRA_QUESTION, PendingIntent.getActivity(ctx, 0, questionIntent(ctx, q),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        b.putString(EXTRA_TEXT, words(ctx).row(q))
     }
 
     /** Messaging's question screen for [q]: not exported, so an app reaches it only with the PendingIntent it was given. */

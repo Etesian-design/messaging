@@ -18,17 +18,19 @@ shown to the user as one that Android already lets read every text.
 | `texts` | Search the texts (SMS and MMS) |
 | `chats` | Search the chats from other networks |
 | `encrypted_chats` | Search the end-to-end encrypted chats |
+| `send` | Send a message to one person in the user's name, as a text or in a chat |
+| `new_messages` | Be told when a message arrives. **Allow** or **Don't allow** only: nobody is there to be asked |
 | `conversations` | List the conversations: names and times, and the latest words of the kinds it may search |
 | `open` | Open a conversation or an AI chat on the screen |
 | `assistant` | Ask the AI assistant: `enabled` and `answer` |
 | `start_ai_chats` | Start and keep AI chats: `ask`, `save`, and `AI_CHAT` with a `prompt` |
 | `ai_chats` | Search the AI chats |
 
-To begin with, Etesian Glance may do all of these, but asks for encrypted chats; every other Etesian app asks each time;
-an app by another developer may do nothing.
+To begin with, Etesian Glance may do all of these, but asks for encrypted chats and to send; every other Etesian app asks
+each time; an app by another developer may do nothing. No app is told of new messages until the user allows it.
 
 For each kind of message the user also chooses whose: everyone, saved contacts, unknown senders only, or chosen
-contacts. A group counts only when everyone in it does. Messages of other people are left out before the limit is
+contacts; and in the same way whom an app may write to, and of whose new messages it is told. A group counts only when everyone in it does. Messages of other people are left out before the limit is
 counted, and nothing tells that there are any: a conversation that is held back opens as one that no longer exists.
 
 An answer the assistant gave after it had read messages is found by `ai_chats` only for an app that may search those
@@ -67,11 +69,76 @@ if (more.getString("access") == "ask") {
 
 - A yes holds for 5 minutes, or until the phone is locked, for that app and what was asked.
 - A no holds for 10 minutes: until then calls say `denied`.
-- The question is about what the call needed. It never shows the words that were searched.
+- The question is about what the call needed. It never shows the words that were searched. For a message to send it shows
+  the whole message and whom it goes to, and the answer is for that message alone.
 - One question is on the screen at a time, and one left unanswered for 2 minutes is a no.
 
 Starting an activity (`OPEN_CONVERSATION`, `AI_CHAT`) needs none of this: Messaging asks by itself and goes on after a
 yes.
+
+## Sending a message
+
+`send` is a call on the search provider ([search-api.md](search-api.md); other developers' apps use theirs, see below).
+Call it off the main thread.
+
+| Extra of the call | |
+|---|---|
+| `to` (string) | A phone number, or a chat's address (`anna@example.org`). Not a name |
+| `conversation` (string) | In place of `to`: a `conversation_id` from the search API or from a new message |
+| `text` (string) | The message, at most 4000 characters |
+
+| Returned | |
+|---|---|
+| `state` (string) | `sent`: on its way. `waiting`: the user has to be asked. `denied`: not allowed, or not to this person. `failed`: it cannot be sent |
+| `error` (string) | With `failed`: why, for a person |
+| `id` (string) | With `waiting`: names the message for `send_state` |
+| `access`, `access_question`, `access_text` | With `waiting` and `denied`, as above |
+
+```kotlin
+val r = resolver.call(Uri.parse("content://$authority"), "send", null, Bundle().apply {
+    putString("to", "+302101234567"); putString("text", "The table is booked for nine")
+})
+```
+
+After a yes Messaging sends the message itself: do not call `send` again for it. `call(uri, "send_state", id, null)`
+gives its `state` as it is now. A question that was not opened within 2 minutes, or gave way to a newer message of the
+same app, is `denied`.
+
+Also where the rule is **Allow**, the user is asked
+
+- for numbers that may cost extra, short numbers, and numbers of another country that were not written to before;
+- after 3 messages in 10 minutes, or 5 to one conversation in a day, that were sent without asking;
+- when the app may read messages, by any way: except for an answer to a conversation it was told of in the last hour.
+
+A message to an emergency number or a group always fails. A chat that is encrypted gets it encrypted. The user sees in the
+conversation that the message is by the app; the person who gets it does not.
+
+## Being told of new messages
+
+Name a receiver of your own once, after the user has allowed `new_messages`:
+
+```kotlin
+val on = resolver.call(uri, "listen", ComponentName(context, NewMessage::class.java).flattenToString(), null)
+    ?.getBoolean("listening") == true
+```
+
+```xml
+<receiver android:name=".NewMessage" android:exported="true"
+    android:permission="com.bompotis.etesian.permission.NEW_MESSAGES" />
+```
+
+Only Messaging holds that permission, so no other app can make up a message. The receiver is sent
+`com.bompotis.etesian.messaging.NEW_MESSAGE` for each message that comes in while its conversation is not on the screen:
+
+| Extra | |
+|---|---|
+| `message_id` (string) | As in the search API |
+| `conversation_id` (string) | As in the search API. For a chat only where `text` is there too, as it tells who wrote |
+| `kind` (string) | `texts`, `chats` or `encrypted_chats` |
+| `timestamp` (long) | Milliseconds since 1970 |
+| `name`, `address`, `text` (string) | Only where the app may search this person's messages of this kind without asking |
+
+A call of `listen` with no name ends it. The choice is the user's: when they take it away, nothing more is sent.
 
 ## Apps by other developers
 

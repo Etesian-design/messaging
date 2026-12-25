@@ -25,9 +25,12 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
     /** Search the chats that are encrypted from end to end. */
     ENCRYPTED("encrypted_chats", true, true),
     /** Write to somebody over SMS or a chat, in the user's name ([Sending]). */
-    SEND("send", false, true),
-    /** Act by itself when a message arrives, from the people chosen for it: allowed or not, there is nobody to ask. */
-    NEWS("new_messages", false, true),
+    SEND("send", true, true),
+    /**
+     * A model: act by itself when a message arrives; an app: be told of it ([Listeners]). Of the people chosen for it.
+     * Allowed or not, there is nobody to ask.
+     */
+    NEWS("new_messages", true, true),
     /** The list of conversations: names and times; the latest words only with the search of that kind of message. */
     CONVERSATIONS("conversations", true, false),
     /** Show a conversation, an AI chat or the assistant's settings on the screen. */
@@ -84,7 +87,7 @@ data class AppSubject(val pkg: String, val cert: String, override val stamp: Str
 
     /** Glance keeps what it could do before there were rules; what is new asks. */
     override fun default(c: Capability) = when {
-        foreign -> Rule.DENY
+        foreign || c == Capability.NEWS -> Rule.DENY
         glance && c != Capability.ENCRYPTED && c != Capability.SEND -> Rule.ALLOW
         else -> Rule.ASK
     }
@@ -136,7 +139,8 @@ data class ModelSubject(val backend: String, val model: String, val address: Str
 }
 
 /** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules,
- * [people] whose messages, [task] what a model does with new ones, in the user's words.
+ * [people] whose messages, [task] what a model does with new ones, in the
+ * user's words, or the component of an app that is told of them.
  * [foreign]: another developer's app. */
 data class Entry(val stamp: String, val pkg: String = "", val name: String = "", val rules: Map<Capability, Rule> = emptyMap(),
                  val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap(), val task: String = "")

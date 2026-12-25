@@ -1,8 +1,22 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index cedba16..ea27974 100644
+index cedba16..fa4d4a4 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -758,6 +758,12 @@
+@@ -89,6 +89,13 @@
+         android:name="com.bompotis.etesian.permission.SEARCH_MESSAGES"
+         android:protectionLevel="signature" />
+ 
++    <!-- Etesian: held by Messaging alone: an app's receiver of new messages (etesian/send/AppCalls) asks for it of whoever
++         sends to it, so that only Messaging can. -->
++    <permission
++        android:name="com.bompotis.etesian.permission.NEW_MESSAGES"
++        android:protectionLevel="signature" />
++    <uses-permission android:name="com.bompotis.etesian.permission.NEW_MESSAGES" />
++
+     <!--  Optional features -->
+     <uses-feature
+         android:name="android.hardware.camera"
+@@ -758,6 +765,12 @@
              android:exported="false"
              android:permission="android.permission.BIND_JOB_SERVICE" />
  
@@ -15,6 +29,37 @@ index cedba16..ea27974 100644
          <service android:name="android.support.v7.mms.MmsService" />
      </application>
  
+diff --git a/res/layout/etesian_access_question.xml b/res/layout/etesian_access_question.xml
+index 2bc15e8..3039a86 100644
+--- a/res/layout/etesian_access_question.xml
++++ b/res/layout/etesian_access_question.xml
+@@ -16,6 +16,7 @@
+     <ScrollView
+         android:layout_width="match_parent"
+         android:layout_height="0dp"
++        android:fadeScrollbars="false"
+         android:layout_weight="1">
+ 
+         <LinearLayout
+@@ -67,6 +68,18 @@
+             android:textColor="@color/action_bar_title_text_color"
+             android:textSize="16sp" />
+ 
++        <TextView
++            android:id="@+id/access_message"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="12dp"
++            android:layout_marginEnd="8dp"
++            android:padding="10dp"
++            android:background="#FFEEEEEE"
++            android:textColor="@color/message_text_color_outgoing"
++            android:textSize="16sp"
++            android:visibility="gone" />
++
+         <TextView
+             android:id="@+id/access_for"
+             android:layout_width="match_parent"
 diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
 index f0880e7..98d3efa 100644
 --- a/res/layout/etesian_ai_chat_activity.xml
@@ -117,10 +162,10 @@ index e6dac0a..c26ac40 100644
      </device-transfer>
  </data-extraction-rules>
 diff --git a/src/com/android/messaging/BugleApplication.java b/src/com/android/messaging/BugleApplication.java
-index dcd0dbb..5b745a7 100644
+index dcd0dbb..b43c6fd 100644
 --- a/src/com/android/messaging/BugleApplication.java
 +++ b/src/com/android/messaging/BugleApplication.java
-@@ -61,6 +61,12 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
+@@ -61,6 +61,13 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
          // the app's screens or providers starts first (nothing is read or opened here)
          com.bompotis.etesian.messaging.ai.Ai.INSTANCE.setMessages(
                  new com.android.messaging.etesian.search.AiMessageSearch(this));
@@ -129,6 +174,7 @@ index dcd0dbb..5b745a7 100644
 +                new com.android.messaging.etesian.send.Outgoing(this));
 +        com.android.messaging.etesian.send.Written.INSTANCE.start(this);
 +        com.android.messaging.etesian.send.Drafts.INSTANCE.start(this);
++        com.android.messaging.etesian.send.AppCalls.INSTANCE.start(this);
 +        com.android.messaging.etesian.send.News.INSTANCE.start(this);
          // Etesian: accounts the phone signs in to itself; nothing starts where there is none
          com.android.messaging.etesian.OwnChats.INSTANCE.start(this);
@@ -589,11 +635,182 @@ index c790c04..c928ef6 100644
              else -> return false
          }
          return true
+diff --git a/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
+index b60320a..538364c 100644
+--- a/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
++++ b/src/com/android/messaging/etesian/access/AccessQuestionActivity.kt
+@@ -10,11 +10,14 @@ import android.view.View
+ import android.widget.ImageView
+ import android.widget.TextView
+ import com.android.messaging.R
++import com.android.messaging.etesian.send.AppCalls
+ import com.bompotis.etesian.messaging.access.Access
+ import com.bompotis.etesian.messaging.access.Gate
++import com.bompotis.etesian.messaging.access.Letter
+ import com.bompotis.etesian.messaging.access.Question
+ import com.bompotis.etesian.messaging.access.Rule
+ import com.bompotis.etesian.messaging.access.Verdict
++import com.bompotis.etesian.messaging.ai.R as AiR
+ 
+ /**
+  * Etesian: "Allow Etesian Glance?", for an app whose rule is to ask (docs/access.md). Not exported: an app opens it only
+@@ -49,14 +52,19 @@ class AccessQuestionActivity : AccessScreen() {
+         if (app?.key != q.app.key || app.stamp != q.app.stamp) { Access.gate.answer(q.id, false); next(); return }
+         shown = q
+         val words = Access.words(this)
+-        title = getString(com.bompotis.etesian.messaging.ai.R.string.access_q_app, words.app(app))
++        title = getString(AiR.string.access_q_app, words.app(app))
+         findViewById<ImageView>(R.id.access_icon).setImageDrawable(runCatching { packageManager.getApplicationIcon(app.pkg) }.getOrNull())
++        val l = q.then as? Letter
++        if (l != null) title = getString(AiR.string.access_q_app_send, words.app(app), l.to.name)
+         findViewById<TextView>(R.id.access_title).text = title
++        findViewById<TextView>(R.id.access_message).apply { text = l?.text; visibility = if (l == null) View.GONE else View.VISIBLE }
+         findViewById<TextView>(R.id.access_package).text = app.pkg
+-        findViewById<TextView>(R.id.access_what).text = words.listWhose(q.caps) { listOf(Access.gate.people(q.app, it)) }
++        findViewById<TextView>(R.id.access_what).text =
++            if (l != null) (listOf(words.address(l.to)) + words.cautions(l.cautions, app = true)).joinToString("\n")
++            else words.listWhose(q.caps) { listOf(Access.gate.people(q.app, it)) }
+         findViewById<TextView>(R.id.access_for).text =
+-            getString(com.bompotis.etesian.messaging.ai.R.string.access_q_app_for, (Gate.GRANT_MS / 60_000).toInt()) + "\n" +
+-                getString(com.bompotis.etesian.messaging.ai.R.string.access_q_app_change)
++            (if (l != null) getString(AiR.string.access_q_app_send_for) else getString(AiR.string.access_q_app_for, (Gate.GRANT_MS / 60_000).toInt())) + "\n" +
++                getString(AiR.string.access_q_app_change)
+         hold()
+     }
+ 
+@@ -64,6 +72,8 @@ class AccessQuestionActivity : AccessScreen() {
+         val q = shown ?: return
+         val there = Access.app(this, q.app.pkg)?.let { it.key == q.app.key && it.stamp == q.app.stamp } == true
+         if (Access.gate.answer(q.id, yes && there)) {
++            // this message and no other: the yes ends with it
++            if (q.then is Letter) { AppCalls.answered(q, yes && there); next(); return }
+             val on = q.then as? Intent
+             if (yes && there && on != null && q.caps.all { Access.gate.now(q.app, it) == Rule.ALLOW }) {
+                 Access.used(this, q.app, Verdict(q.caps, emptySet(), emptySet()))
+@@ -74,5 +84,10 @@ class AccessQuestionActivity : AccessScreen() {
+     }
+ 
+     /** Leaving is a no to the question shown; those that wait were never seen and may come again. */
+-    override fun refuse() { shown?.let { Access.gate.answer(it.id, false); Access.used(this, it.app, Verdict(emptySet(), emptySet(), it.caps)) }; shown = null }
++    override fun refuse() {
++        val q = shown ?: return
++        shown = null
++        Access.gate.answer(q.id, false)
++        if (q.then is Letter) AppCalls.answered(q, false) else Access.used(this, q.app, Verdict(emptySet(), emptySet(), q.caps))
++    }
+ }
+diff --git a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
+index a622877..d66df9e 100644
+--- a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
++++ b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
+@@ -43,6 +43,8 @@ class AccessRequestActivity : AccessScreen() {
+         private const val CHOSEN = "chosen"
+         private const val WHOSE = "whose"
+         private const val PICKING = "picking"
++        /** What is not reading, and has people of its own. */
++        private val OWN = setOf(Capability.SEND, Capability.NEWS)
+     }
+ 
+     private var app: AppSubject? = null
+@@ -64,13 +66,13 @@ class AccessRequestActivity : AccessScreen() {
+         app = a
+         val open = Access.gate.undecided(a, wanted)
+         if (open.isEmpty()) { done(); return }
+-        open.sorted().forEach { chosen[it] = if (it == Capability.ENCRYPTED) Rule.DENY else Rule.ASK }
++        open.sorted().forEach { chosen[it] = if (it == Capability.ENCRYPTED || it == Capability.NEWS) Rule.DENY else Rule.ASK }
+         savedInstanceState?.getStringArrayList(CHOSEN)?.forEach { l ->
+             Capability.of(l.substringBefore('='))?.takeIf { it in chosen }?.let { chosen[it] = Rule.of(l.substringAfter('=')) }
+         }
+         wish = People.Kind.of(intent.getStringExtra(EXTRA_PEOPLE))
+         val first = if (wish == People.Kind.CHOSEN) People.NOBODY else People.SAVED
+-        (open.filter { it in Capability.MESSAGES }.ifEmpty { open.filter { it == Capability.CONVERSATIONS } }).sorted().forEach { whose[it] = first }
++        (open.filter { it in Capability.MESSAGES }.ifEmpty { open.filter { it == Capability.CONVERSATIONS } } + open.filter { it in OWN }).sorted().forEach { whose[it] = first }
+         savedInstanceState?.getStringArrayList(WHOSE)?.forEach { l ->
+             Capability.of(l.substringBefore('='))?.takeIf { it in whose }?.let { whose[it] = People.fromJson(JSONObject(l.substringAfter('='))) }
+         }
+@@ -117,7 +119,7 @@ class AccessRequestActivity : AccessScreen() {
+         row.findViewById<View>(R.id.access_whose_row).visibility = if (chosen[c] == Rule.DENY) View.GONE else View.VISIBLE
+         findViewById<View>(R.id.access_groups).visibility = if (whose.keys.any { chosen[it] != Rule.DENY }) View.VISIBLE else View.GONE
+         row.findViewById<Button>(R.id.access_whose).apply {
+-            text = getString(AiR.string.access_of, getString(AiR.string.access_whose), words.who(p))
++            text = getString(AiR.string.access_of, getString(when (c) { Capability.SEND -> AiR.string.access_send_whom; Capability.NEWS -> AiR.string.access_whose_new; else -> AiR.string.access_whose }), words.who(p))
+             contentDescription = getString(AiR.string.access_of, words.capability(c), text)
+             setOnClickListener { which(c) }
+         }
+@@ -125,15 +127,18 @@ class AccessRequestActivity : AccessScreen() {
+             visibility = if (p.kind == People.Kind.CHOSEN) View.VISIBLE else View.GONE
+             setOnClickListener { pick(c) }
+         }
+-        row.findViewById<TextView>(R.id.access_whose_note).text = listOfNotNull(
+-            wish?.takeIf { it != People.Kind.SAVED }?.let { getString(AiR.string.access_wish, words.people(it)) },
+-            app?.let { words.peopleNote(it, c, p) }).joinToString("\n")
++        row.findViewById<TextView>(R.id.access_whose_note).apply {
++            text = listOfNotNull(
++                wish?.takeIf { it != People.Kind.SAVED }?.let { getString(AiR.string.access_wish, words.people(it)) },
++                app?.let { words.peopleNote(it, c, p) }).joinToString("\n")
++            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
++        }
+     }
+ 
+     private fun which(c: Capability) {
+         val words = Access.words(this)
+         val kinds = People.Kind.entries
+-        val d = AlertDialog.Builder(this).setTitle(AiR.string.access_whose)
++        val d = AlertDialog.Builder(this).setTitle(if (c == Capability.SEND) AiR.string.access_send_whom else AiR.string.access_whose)
+             .setSingleChoiceItems(kinds.map { words.people(it) }.toTypedArray(), kinds.indexOf(whose.getValue(c).kind)) { d, i ->
+                 d.dismiss()
+                 val was = whose.getValue(c)
+@@ -175,6 +180,8 @@ class AccessRequestActivity : AccessScreen() {
+         // the choice is kept here: views with one id on one screen would restore each other's
+         g.isSaveFromParentEnabled = false
+         val ids = mapOf(Rule.DENY to R.id.access_choice_deny, Rule.ASK to R.id.access_choice_ask, Rule.ALLOW to R.id.access_choice_allow)
++        // nobody is there to be asked when a message arrives
++        if (c == Capability.NEWS) v.findViewById<View>(R.id.access_choice_ask).visibility = View.GONE
+         // read out loud, "Allow" says of what
+         ids.values.forEach { id -> v.findViewById<TextView>(id).apply { contentDescription = getString(AiR.string.access_of, name, text) } }
+         g.check(ids.getValue(chosen.getValue(c)))
+@@ -199,7 +206,7 @@ class AccessRequestActivity : AccessScreen() {
+         if (rules.isEmpty() || !Access.gate.others() || Access.app(this, a.pkg)?.let { it.key == a.key && it.stamp == a.stamp } != true) return
+         // the list of conversations alone: whose are in it holds for every kind
+         val people = if (rules.values.all { it == Rule.DENY }) emptyMap()
+-            else whose.flatMap { (c, p) -> if (c in Capability.MESSAGES) listOf(c to p) else Capability.MESSAGES.map { it to p } }.toMap()
++            else whose.flatMap { (c, p) -> if (c in Capability.PEOPLE) listOf(c to p) else Capability.MESSAGES.map { it to p } }.toMap()
+         Access.gate.set(a, rules, Access.words(this).app(a), people)
+     }
+ 
 diff --git a/src/com/android/messaging/etesian/access/Whose.kt b/src/com/android/messaging/etesian/access/Whose.kt
-index e690381..6f5c0bb 100644
+index e690381..17cf295 100644
 --- a/src/com/android/messaging/etesian/access/Whose.kt
 +++ b/src/com/android/messaging/etesian/access/Whose.kt
-@@ -124,6 +124,11 @@ object Whose {
+@@ -86,11 +86,11 @@ object Whose {
+     @Volatile private var begun = false
+ 
+     /**
+-     * The kinds of chats there are to search. An app's question may be what started Messaging, and Android asks it before
+-     * the application has begun; so that is waited for (the main thread's next work comes after it), then the phone's
+-     * own accounts, read on their thread, which tells of them in the work after that one. Never on the main thread.
++     * An app's question may be what started Messaging, and Android asks it before the application has begun; so that is
++     * waited for (the main thread's next work comes after it), then the phone's own accounts, read on their thread,
++     * which tells of them in the work after that one. Never on the main thread.
+      */
+-    fun searched(): List<ChatSource> {
++    fun begun() {
+         if (!begun && Looper.myLooper() != Looper.getMainLooper()) runCatching {
+             val main = CountDownLatch(1)
+             Handler(Looper.getMainLooper()).post { main.countDown() }
+@@ -99,6 +99,11 @@ object Whose {
+                 begun = true
+             }
+         }
++    }
++
++    /** The kinds of chats there are to search. Never on the main thread. */
++    fun searched(): List<ChatSource> {
++        begun()
+         return Chats.sources.filter { it.searched }
+     }
+ 
+@@ -124,6 +129,11 @@ object Whose {
          s.people(ctx).filterValues { l -> crowd.within(people, l?.map { crowd.chat(it.protocol, it.address, it.person) }) }.keys
      }
  
@@ -605,6 +822,151 @@ index e690381..6f5c0bb 100644
      /** Whether everyone in [conversation] is among each of [people]. */
      fun within(ctx: Context, conversation: String, people: List<People>): Boolean = all(people) || runCatching {
          val s = Chats.of(conversation)
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+index f3990fc..c95a1b3 100644
+--- a/src/com/android/messaging/etesian/search/SearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -10,6 +10,7 @@ import android.content.Context
+ import android.database.Cursor
+ import android.database.MatrixCursor
+ import android.net.Uri
++import android.os.Bundle
+ import android.util.Log
+ import com.android.messaging.datamodel.DataModel
+ import com.android.messaging.etesian.ChatKind
+@@ -17,12 +18,14 @@ import com.android.messaging.etesian.ChatSource
+ import com.android.messaging.etesian.access.MessageKinds
+ import com.android.messaging.etesian.access.PeopleSource
+ import com.android.messaging.etesian.access.Whose
++import com.android.messaging.etesian.send.AppCalls
+ import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.AppSubject
+ import com.bompotis.etesian.messaging.access.Capability
+ import com.bompotis.etesian.messaging.access.Scope
+ 
+ /**
+- * Etesian: messages for other Etesian apps' search (Glance), read-only: content://<app id>.search/search?q=… and
++ * Etesian: messages for other Etesian apps' search (Glance): content://<app id>.search/search?q=… and
+  * /conversations ([SearchApi], docs/search-api.md). Only apps holding the signature permission get in (the manifest), and
+  * each gets only what the user lets it have ([Access], docs/access.md).
+  * A caller gives words, a limit and a time; its projection, selection and sort order are not used. Queries run on the
+@@ -31,6 +34,10 @@ import com.bompotis.etesian.messaging.access.Scope
+ open class SearchProvider : ContentProvider() {
+     override fun onCreate(): Boolean { context?.let { Access.init(it) }; return true }
+ 
++    /** Sending a message and being told of new ones ([AppCalls]). */
++    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
++        (Access.caller(this) as? AppSubject)?.let { AppCalls.call(it, method, arg, extras) }
++
+     /** A row's open column, for the apps this provider is for. */
+     protected open fun openUri(uri: String) = uri
+     /** A row's ids, likewise. */
+diff --git a/src/com/android/messaging/etesian/send/AppCalls.kt b/src/com/android/messaging/etesian/send/AppCalls.kt
+new file mode 100644
+index 0000000..08278c8
+--- /dev/null
++++ b/src/com/android/messaging/etesian/send/AppCalls.kt
+@@ -0,0 +1,100 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.send
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.os.Binder
++import android.os.Bundle
++import android.os.SystemClock
++import com.android.messaging.etesian.access.Whose
++import com.bompotis.etesian.messaging.access.Access
++import com.bompotis.etesian.messaging.access.AppSending
++import com.bompotis.etesian.messaging.access.AppSubject
++import com.bompotis.etesian.messaging.access.Capability
++import com.bompotis.etesian.messaging.access.Listeners
++import com.bompotis.etesian.messaging.access.Question
++import com.bompotis.etesian.messaging.access.Rule
++import com.bompotis.etesian.messaging.access.Verdict
++import com.bompotis.etesian.messaging.ai.Ai
++
++/**
++ * Etesian: what other apps do beside searching, as calls on the search provider (docs/access.md): send a message in the
++ * user's name, and be told when one arrives. [AppSending] and [Listeners] have the rules.
++ */
++object AppCalls {
++    const val SEND = "send"
++    const val SEND_STATE = "send_state"
++    const val LISTEN = "listen"
++    /** What a listener is sent, to the component it named and no other. */
++    const val ACTION_NEW = "com.bompotis.etesian.messaging.NEW_MESSAGE"
++
++    @Volatile private var app: Context? = null
++    private fun ctx() = checkNotNull(app)
++
++    private val listeners = Listeners(Access.gate, { SystemClock.elapsedRealtime() }, { id, p -> Whose.within(ctx(), id, p) })
++    private val sending = AppSending(Access.gate, { Ai.outbox }, Access.sends, { Access.words(ctx()).app(it) },
++        { Access.readsSms(ctx(), it.pkg) || Access.readsNotifications(ctx(), it.pkg) }, listeners::answering,
++        { who, yes -> setOf(Capability.SEND).let { Access.used(ctx(), who, if (yes) Verdict(it, emptySet(), emptySet()) else Verdict(emptySet(), emptySet(), it)) } })
++
++    fun start(c: Context) { app = c.applicationContext ?: c }
++
++    /** Null for a method that is none of these. Never on the main thread. */
++    fun call(who: AppSubject, method: String, arg: String?, extras: Bundle?): Bundle? {
++        Whose.begun()
++        if (app == null) return null
++        // what is looked up from here on is looked up by Messaging, not by the app that asks
++        val me = Binder.clearCallingIdentity()
++        try {
++            return when (method) {
++                SEND -> {
++                    val id = extras?.getString("conversation").orEmpty()
++                    answer(who, sending.send(who, if (who.foreign) Access.ids.back(id) else id, extras?.getString("to").orEmpty(), extras?.getString("text").orEmpty()))
++                }
++                SEND_STATE -> sending.state(who, arg.orEmpty())?.let { answer(who, it) } ?: Bundle()
++                LISTEN -> Bundle().apply { listen(who, arg.orEmpty()).let { putBoolean("listening", it) }; if (Access.gate.rule(who, Capability.NEWS) != Rule.ALLOW) putString(Access.EXTRA_ACCESS, Access.DENIED) }
++                else -> null
++            }
++        } finally { Binder.restoreCallingIdentity(me) }
++    }
++
++    private fun answer(who: AppSubject, a: AppSending.Answer) = Bundle().apply {
++        putString("state", a.state.id)
++        if (a.why.isNotEmpty()) putString("error", a.why)
++        if (a.state == AppSending.State.DENIED) putString(Access.EXTRA_ACCESS, Access.DENIED)
++        a.question?.let { q -> putString("id", q.id); Access.ask(ctx(), q, this) }
++    }
++
++    /** The user's answer to a message an app wants sent. */
++    fun answered(q: Question, yes: Boolean) { sending.taken(q); Thread({ sending.answered(q, yes) }, "etesian-app-send").start() }
++
++    /** A receiver of the app's own, that Android will bring the message to; an empty name: none any longer. */
++    private fun listen(who: AppSubject, name: String): Boolean {
++        if (Access.gate.rule(who, Capability.NEWS) != Rule.ALLOW) return false
++        val c = if (name.isEmpty()) null else ComponentName.unflattenFromString(name)?.takeIf { c ->
++            c.packageName == who.pkg && runCatching { ctx().packageManager.getReceiverInfo(c, PackageManager.MATCH_DISABLED_COMPONENTS).exported }.getOrDefault(false)
++        } ?: return false
++        return Access.gate.setTask(who, c?.flattenToString().orEmpty()) && c != null
++    }
++
++    // ---- telling ----
++
++    fun wanted() = app != null && listeners.any()
++
++    /** One message that has arrived, for whoever may know. */
++    fun tell(conversation: String, message: String, kind: Capability, time: Long, name: String, address: String, text: String) {
++        listeners.of(conversation, kind) { Access.app(ctx(), it) }.forEach { l ->
++            fun id(s: String) = if (l.app.foreign) Access.ids.out(s) else s
++            val i = Intent(ACTION_NEW).setComponent(ComponentName.unflattenFromString(l.component)).putExtra("message_id", id(message)).putExtra("kind", kind.id).putExtra("timestamp", time)
++            // a chat's id has the address in it, which is no less than who wrote
++            if (l.words || kind == Capability.TEXTS) i.putExtra("conversation_id", id(conversation))
++            if (l.words) i.putExtra("name", name).putExtra("address", address).putExtra("text", text)
++            runCatching { ctx().sendBroadcast(i) }
++            Access.used(ctx(), l.app, Verdict(setOf(Capability.NEWS) + if (l.words) setOf(kind) else emptySet(), emptySet(), emptySet()))
++        }
++    }
++}
 diff --git a/src/com/android/messaging/etesian/send/Drafts.kt b/src/com/android/messaging/etesian/send/Drafts.kt
 new file mode 100644
 index 0000000..b358ea2
@@ -706,10 +1068,10 @@ index 0000000..b358ea2
 +}
 diff --git a/src/com/android/messaging/etesian/send/News.kt b/src/com/android/messaging/etesian/send/News.kt
 new file mode 100644
-index 0000000..9f3a2b6
+index 0000000..a8ccc03
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/send/News.kt
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,226 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -755,7 +1117,7 @@ index 0000000..9f3a2b6
 +import java.util.concurrent.CancellationException
 +
 +/**
-+ * Etesian: messages that have just arrived, for the one model the user lets act on them ([Arrivals] has the rules).
++ * Etesian: messages that have just arrived, for the apps that are told of them ([AppCalls]) and the one model the user lets act on them ([Arrivals] has the rules).
 + * They wait in memory for a job of Android's ([NewsJob]), which holds the phone awake for as long as the model is
 + * asked and no longer; what comes meanwhile is taken together after it.
 + */
@@ -767,7 +1129,8 @@ index 0000000..9f3a2b6
 +    private const val CHANNEL = "etesian_assistant"
 +    private const val JOB = 1003
 +
-+    private class Waiting(val name: String, val network: String, val kind: Capability, val text: String, val at: Long)
++    private class Waiting(val name: String, val network: String, val kind: Capability, val text: String, val at: Long,
++                          val message: String, val address: String, val time: Long)
 +    private val waiting = LinkedHashMap<String, ArrayList<Waiting>>()
 +    /** The job was asked for and has not ended. */
 +    private var working = false
@@ -778,18 +1141,19 @@ index 0000000..9f3a2b6
 +    fun start(ctx: Context) { app = ctx.applicationContext ?: ctx }
 +
 +    /** Whether anybody is there for what arrives. */
-+    fun wanted() = app != null && Access.gate.news() != null
++    fun wanted() = app != null && (Access.gate.news() != null || AppCalls.wanted())
 +
 +    // ---- what arrives ----
 +
 +    /** A text, or a picture message's words. Never on the main thread. */
 +    @JvmStatic fun text(conversation: String, m: MessageData) {
 +        if (!wanted() || m.messageText.isNullOrBlank()) return
-+        val from = DataModel.get().database.rawQuery("SELECT p.blocked, c.name FROM conversation_participants cp JOIN participants p ON p._id=cp.participant_id " +
-+            "JOIN conversations c ON c._id=cp.conversation_id WHERE cp.conversation_id=?", arrayOf(conversation)).use { c ->
-+            if (c.moveToFirst() && c.count == 1 && c.getInt(0) == 0) c.getString(1).orEmpty() else return
++        DataModel.get().database.rawQuery("SELECT p.blocked, c.name, p.normalized_destination FROM participants p JOIN conversations c ON c._id=?1 WHERE p._id=?2",
++            arrayOf(conversation, m.participantId)).use { c ->
++            if (!c.moveToFirst() || c.getInt(0) != 0) return
++            arrived(conversation, listOf(Waiting(c.getString(1).orEmpty(), "SMS", Capability.TEXTS, m.messageText, SystemClock.elapsedRealtime(),
++                m.messageId.orEmpty(), c.getString(2).orEmpty(), m.receivedTimeStamp)))
 +        }
-+        arrived(conversation, listOf(Waiting(from, "SMS", Capability.TEXTS, m.messageText, SystemClock.elapsedRealtime())))
 +    }
 +
 +    /** In a chat of the phone's own accounts; on [Chat.io]. */
@@ -803,7 +1167,8 @@ index 0000000..9f3a2b6
 +        val new = taken[id]?.let { t -> unread.filter { it.id > t } } ?: unread.filter { it.time > unread.last().time - 60_000 }
 +        taken[id] = unread.last().id
 +        arrived(id, new.filter { it.text.isNotBlank() }.map {
-+            Waiting(c.title, OwnChats.SERVICE, if (c.encrypted || it.encrypted) Capability.ENCRYPTED else Capability.CHATS, it.text, SystemClock.elapsedRealtime())
++            Waiting(c.title, OwnChats.SERVICE, if (c.encrypted || it.encrypted) Capability.ENCRYPTED else Capability.CHATS, it.text, SystemClock.elapsedRealtime(),
++                it.id.toString(), peer, it.time)
 +        })
 +    }
 +
@@ -812,12 +1177,14 @@ index 0000000..9f3a2b6
 +        if (!wanted()) return
 +        val old = System.currentTimeMillis() - FRESH_MS
 +        arrived(c.id, CompanionChat.messages(c.conn, c.peer).filter { it.dir == "in" && it.seq > since && it.ts * 1000 > old && it.body.isNotBlank() }.takeLast(MOST)
-+            .map { Waiting(c.name, c.service, Capability.CHATS, it.body, SystemClock.elapsedRealtime()) })
++            .map { Waiting(c.name, c.service, Capability.CHATS, it.body, SystemClock.elapsedRealtime(),
++                it.seq.toString(), c.peer, it.ts * 1000) })
 +    }
 +
 +    private fun arrived(id: String, l: List<Waiting>) {
 +        val ctx = app ?: return
 +        if (l.isEmpty()) return
++        if (AppCalls.wanted()) l.forEach { AppCalls.tell(id, it.message, it.kind, it.time, it.name, it.address, it.text) }
 +        val (b, m) = model(ctx) ?: return
 +        // whose it is: looked at again before it is sent anywhere, but nothing waits that is not to be
 +        if (!arrivals(ctx).may(b.subject(m), arrival(id, l))) return
