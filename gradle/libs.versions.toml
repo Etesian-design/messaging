@@ -25,6 +25,12 @@ junit = "4.13.2"
 # Google AI Edge's on-device runtime (Apache-2.0): Gradle builds only, see ai/src/litert
 litertlm = "0.21.0"
 json = "20240303"
+# XMPP (Apache-2.0) and its OMEMO encryption (smack-omemo-signal: GPL-3.0-or-later; signal-protocol-java: GPL-3.0-only)
+smack = "4.5.0"
+# not newer: the one Smack's OMEMO is made for, and the only one it runs with (chat/build.gradle.kts)
+signal = "2.8.1"
+bouncycastle = "1.85.2"
+sqliteJdbc = "3.55.0.0"
 
 [libraries]
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
@@ -50,6 +56,19 @@ litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-and
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # The JVM unit tests of ai/ run its parsers without Android: this stands in for the platform's own org.json.
 json = { group = "org.json", name = "json", version.ref = "json" }
+
+smack-tcp = { group = "org.igniterealtime.smack", name = "smack-tcp", version.ref = "smack" }
+smack-im = { group = "org.igniterealtime.smack", name = "smack-im", version.ref = "smack" }
+smack-extensions = { group = "org.igniterealtime.smack", name = "smack-extensions", version.ref = "smack" }
+smack-experimental = { group = "org.igniterealtime.smack", name = "smack-experimental", version.ref = "smack" }
+smack-omemo = { group = "org.igniterealtime.smack", name = "smack-omemo", version.ref = "smack" }
+smack-omemo-signal = { group = "org.igniterealtime.smack", name = "smack-omemo-signal", version.ref = "smack" }
+smack-android = { group = "org.igniterealtime.smack", name = "smack-android", version.ref = "smack" }
+smack-java11 = { group = "org.igniterealtime.smack", name = "smack-java11", version.ref = "smack" }
+signal-protocol = { group = "org.whispersystems", name = "signal-protocol-java", version.ref = "signal" }
+# Only for the JVM unit tests of chat/: Android has the ciphers, SQLite and the XML parser itself.
+bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

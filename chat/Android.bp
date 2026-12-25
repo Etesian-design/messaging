@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The phone's own chat accounts for the ROM's Messaging (packages/apps/Messaging's static_libs:
+// "etesian-messaging-chat"). The ROM carries neither Smack nor the OMEMO libraries, so it takes src/none where the
+// Gradle build takes src/xmpp (chat/build.gradle.kts): no account can be added, and nothing of it shows.
+android_library {
+    name: "etesian-messaging-chat",
+    srcs: [
+        "src/main/java/**/*.kt",
+        "src/none/java/**/*.kt",
+    ],
+    resource_dirs: ["src/main/res"],
+    manifest: "src/main/AndroidManifest.xml",
+    static_libs: [
+        "androidx.appcompat_appcompat",
+        "androidx.core_core",
+        "androidx.preference_preference",
+    ],
+    sdk_version: "current",
+    min_sdk_version: "33",
+    product_specific: true,
+}

@@ -15,4 +15,9 @@ Android Open Source Project's chips, photoviewer and vCard libraries (Apache-2.0
 Companion client library (AGPL-3.0-only, as above). The app also includes AndroidX and Material Components, Guava and
 libphonenumber (Apache-2.0), LiteRT-LM for models that run on the phone (Apache-2.0), and Etesian's shared UI
 libraries (AGPL-3.0-only, as above).
+
+For XMPP chats (chat/src/xmpp, which only the app built with Gradle carries) the app also includes Smack, jXMPP and
+MiniDNS (Apache-2.0) and the Protocol Buffers runtime (BSD-3-Clause), and for their OMEMO encryption Smack's
+smack-omemo-signal (GPL-3.0-or-later) with libsignal-protocol-java and curve25519-java by Open Whisper Systems
+(GPL-3.0-only). Section 13 of the GPL and of the AGPL lets the two be combined: that app as a whole is under both.
 No Nokia fonts, icons, wallpapers or sounds are included.

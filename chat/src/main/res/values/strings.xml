@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The chat accounts' own words: their pages, the notifications and the lines about encryption in a chat. -->
+<resources>
+    <string name="chat_accounts">Chat accounts</string>
+    <string name="chat_accounts_note">Accounts this phone signs in to itself, on any XMPP (Jabber) server. Accounts on Cloud Companion are set up there.</string>
+    <string name="chat_add">Add an account</string>
+    <string name="chat_add_summary">An XMPP address and its password</string>
+    <string name="chat_address">Address</string>
+    <string name="chat_address_hint">name@example.org</string>
+    <string name="chat_password">Password</string>
+    <string name="chat_password_kept">Saved. Tap to change it.</string>
+    <string name="chat_password_none">Not entered yet</string>
+    <string name="chat_server">Server</string>
+    <string name="chat_server_hint">Found by the address</string>
+    <string name="chat_port">Port</string>
+    <string name="chat_port_hint">5222</string>
+    <string name="chat_where">Only where the server is not found by itself</string>
+    <string name="chat_sign_in">Sign in</string>
+    <string name="chat_bad_address">Type the whole address, such as name@example.org</string>
+    <string name="chat_need_password">Type the password first</string>
+    <string name="chat_twice">This account is here already</string>
+    <string name="chat_remove">Remove the account</string>
+    <string name="chat_remove_q">Remove %1$s and its messages from this phone? The account itself and its messages on the server stay.</string>
+
+    <string name="chat_state">Connection</string>
+    <string name="chat_online">Connected</string>
+    <string name="chat_offline">Not connected</string>
+    <string name="chat_connecting">Connecting…</string>
+    <string name="chat_no_network">Waiting for a network</string>
+    <string name="chat_unreachable">The server does not answer. Trying again…</string>
+    <string name="chat_no_server">The server was not found</string>
+    <string name="chat_bad_password">The server refused the address or the password</string>
+    <string name="chat_bad_certificate">The server could not prove who it is, so nothing was sent to it</string>
+    <string name="chat_not_secure">The server offers no secure sign-in, so the password was not sent</string>
+    <string name="chat_refused">The server refused the sign-in</string>
+
+    <string name="chat_receive">Receiving</string>
+    <string name="chat_stay">Stay connected</string>
+    <string name="chat_stay_on">Messages arrive at once. A notification stays while this is on.</string>
+    <string name="chat_stay_off">Messages arrive only while Messaging is open</string>
+    <string name="chat_battery">Let it work while the phone sleeps</string>
+    <string name="chat_battery_summary">Without this, messages can come late when the phone is not in use</string>
+
+    <string name="chat_encryption">Encryption</string>
+    <string name="chat_encryption_note">Chats are encrypted with OMEMO, so that only your devices and your contact\'s can read them; the servers still see who writes to whom and when, and the encryption code is an older version that its makers no longer update.</string>
+    <string name="chat_this_phone">This phone\'s key</string>
+    <string name="chat_other_devices">Your other devices</string>
+    <string name="chat_no_other_devices">None</string>
+    <string name="chat_forget_others">Remove the other devices</string>
+    <string name="chat_forget_others_summary">Those still in use come back by themselves</string>
+    <string name="chat_forget_others_q">Take all other devices off your account\'s list?</string>
+
+    <string name="chat_keys">Keys and devices</string>
+    <string name="chat_keys_note">To be sure that nobody is in between, compare these keys with the ones %1$s sees on their devices. Once you have marked one as compared, a new device waits for your word before it gets messages.</string>
+    <string name="chat_keys_none">No devices are known yet</string>
+    <string name="chat_device">Device %1$d</string>
+    <string name="chat_trusted">Trusted the first time it was seen, not compared</string>
+    <string name="chat_verified">Compared by you</string>
+    <string name="chat_ask">New: gets no messages until you allow it</string>
+    <string name="chat_blocked">Gets no messages</string>
+    <string name="chat_inactive">not in use any more</string>
+    <string name="chat_set_verified">I compared it</string>
+    <string name="chat_set_trusted">Allow without comparing</string>
+    <string name="chat_set_blocked">Send it nothing</string>
+
+    <string name="chat_link_channel">Chat connection</string>
+    <string name="chat_link_on">Connected for new messages</string>
+    <string name="chat_me">You</string>
+    <string name="chat_reply">Reply</string>
+    <string name="chat_mark_read">Mark as read</string>
+
+    <string name="chat_unreadable">This encrypted message could not be read</string>
+    <string name="chat_not_for_us">This message was not encrypted for this phone</string>
+    <string name="chat_new_device">%1$s uses a new device</string>
+    <string name="chat_new_key">The key of one of %1$s\'s devices has changed</string>
+    <string name="chat_before">Encrypted messages from before this phone was added can\'t be read here</string>
+    <string name="chat_cant_encrypt">%1$s\'s app can\'t encrypt: messages here are not encrypted</string>
+    <string name="chat_can_encrypt">Messages to %1$s are encrypted from now on</string>
+    <string name="chat_no_device">%1$s has no device that could read an encrypted message, so it was not sent.</string>
+    <string name="chat_not_trusted">You trust none of %1$s\'s devices, so it was not sent.</string>
+    <string name="chat_was_refused">The message came back: it was not delivered.</string>
+    <string name="chat_was_refused_with">The message was not delivered: %1$s</string>
+</resources>
