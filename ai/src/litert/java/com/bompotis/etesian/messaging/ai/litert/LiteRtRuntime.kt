@@ -69,7 +69,7 @@ class LiteRtRuntime : LocalRuntime {
                 systemInstruction = if (system.isEmpty()) null else Contents.of(system),
                 initialMessages = history,
                 tools = tools.map { tool(Spec(it)) },
-                automaticToolCalling = false, // Messaging's Agent runs the calls, asking the user first where it must
+                automaticToolCalling = false, // Messaging's ToolLoop runs the calls, asking the user first where it must
                 // no hidden reasoning: on a phone's CPU it takes minutes before the first word, and the chat shows none
                 thinkingConfig = ThinkingConfig(false),
                 maxOutputToken = MAX_OUTPUT,

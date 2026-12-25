@@ -178,6 +178,6 @@ class ClientTest {
         val b = Backend("x", Providers.OLLAMA, "O", base, "m")
         val e = runCatching { Client.turn(b, listOf(Message(Message.USER, "Hi")), tools = listOf(ToolSpec("t", "", ToolSpec.schema(emptyMap())))) }.exceptionOrNull() as AiException
         assertEquals(400, e.code)
-        assertTrue(Agent.refusesTools(e))
+        assertTrue(ToolLoop.refusesTools(e))
     }
 }

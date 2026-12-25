@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The tool loop with a scripted model and fake tools. */
-class AgentTest {
+class ToolLoopTest {
     private val b = Backend("b", Providers.OPENAI, "O", "", "gpt")
     private val log = ArrayList<String>()
 
@@ -29,7 +29,7 @@ class AgentTest {
         override fun outgoing(messages: List<Message>) = messages
     }
 
-    private inner class L : Agent.Listener {
+    private inner class L : ToolLoop.Listener {
         override fun text(piece: String) { log += "text $piece" }
         override fun answered(text: String, calls: List<ToolCall>) { log += "answered $text ${calls.map { it.name }}" }
         override fun result(call: ToolCall, line: String, result: ToolResult): Message { log += "result ${call.name} ${result.isError}"; return ToolJson.result(call, result, line) }
@@ -40,7 +40,7 @@ class AgentTest {
     @Test fun callsRunAndResultsGoBack() {
         val seen = ArrayList<List<Message>>()
         val script = ArrayDeque(listOf(Reply("", listOf(ToolCall("1", "look", "{}"), ToolCall("2", "open", "{}"))), Reply("All done")))
-        Agent(b, "gpt", Box(), Call(), L(), G()) { ms, tools, onText ->
+        ToolLoop(b, "gpt", Box(), Call(), L(), G()) { ms, tools, onText ->
             seen += ms.toList(); assertEquals(2, tools.size)
             script.removeFirst().also { r -> if (r.text.isNotEmpty()) onText(r.text) }
         }.run(listOf(Message(Message.USER, "go")))
@@ -54,7 +54,7 @@ class AgentTest {
     @Test fun deniedToolIsNotRun() {
         val script = ArrayDeque(listOf(Reply("", listOf(ToolCall("2", "open", "{}"))), Reply("ok")))
         var results: List<Message> = emptyList()
-        Agent(b, "gpt", Box(), Call(), L(), G(yes = false)) { ms, _, _ -> results = ms; script.removeFirst() }.run(listOf(Message(Message.USER, "go")))
+        ToolLoop(b, "gpt", Box(), Call(), L(), G(yes = false)) { ms, _, _ -> results = ms; script.removeFirst() }.run(listOf(Message(Message.USER, "go")))
         assertTrue("ran open" !in log)
         assertTrue(ToolJson.of(results.last())!!.second)
         assertEquals("The user did not allow this", results.last().content)
@@ -62,15 +62,15 @@ class AgentTest {
 
     @Test fun roundCapStopsALoopingModel() {
         var turns = 0
-        Agent(b, "gpt", Box(), Call(), L(), G()) { _, _, _ -> turns++; Reply("", listOf(ToolCall("$turns", "look", "{}"))) }
+        ToolLoop(b, "gpt", Box(), Call(), L(), G()) { _, _, _ -> turns++; Reply("", listOf(ToolCall("$turns", "look", "{}"))) }
             .run(listOf(Message(Message.USER, "go")))
-        assertEquals(Agent.MAX_ROUNDS, turns)
-        assertEquals(Agent.MAX_ROUNDS - 1, log.count { it == "ran look" })
+        assertEquals(ToolLoop.MAX_ROUNDS, turns)
+        assertEquals(ToolLoop.MAX_ROUNDS - 1, log.count { it == "ran look" })
     }
 
     @Test fun serverRefusingToolsIsAskedAgainWithout() {
         val offered = ArrayList<Int>()
-        Agent(b, "gpt", Box(), Call(), L(), G()) { _, tools, _ ->
+        ToolLoop(b, "gpt", Box(), Call(), L(), G()) { _, tools, _ ->
             offered += tools.size
             if (tools.isNotEmpty()) throw AiException("bad", 400, "registry.ollama.ai/library/x does not support tools")
             Reply("plain")
@@ -81,31 +81,31 @@ class AgentTest {
 
     @Test fun otherErrorsAreNotRetried() {
         var n = 0
-        val e = runCatching { Agent(b, "gpt", Box(), Call(), L(), G()) { _, _, _ -> n++; throw AiException("no", 401, "bad key") }.run(listOf(Message(Message.USER, "go"))) }
+        val e = runCatching { ToolLoop(b, "gpt", Box(), Call(), L(), G()) { _, _, _ -> n++; throw AiException("no", 401, "bad key") }.run(listOf(Message(Message.USER, "go"))) }
         assertTrue(e.exceptionOrNull() is AiException); assertEquals(1, n)
     }
 
     @Test fun backendWithoutToolsOffersNone() {
-        Agent(b.copy(tools = false), "gpt", Box(), Call(), L(), G()) { _, tools, _ -> assertTrue(tools.isEmpty()); Reply("x") }.run(listOf(Message(Message.USER, "go")))
+        ToolLoop(b.copy(tools = false), "gpt", Box(), Call(), L(), G()) { _, tools, _ -> assertTrue(tools.isEmpty()); Reply("x") }.run(listOf(Message(Message.USER, "go")))
     }
 
     @Test fun cancelledStopsBeforeRunningTools() {
         val c = Call()
-        Agent(b, "gpt", Box(), c, L(), G()) { _, _, _ -> c.cancel(); Reply("", listOf(ToolCall("1", "look", "{}"))) }.run(listOf(Message(Message.USER, "go")))
+        ToolLoop(b, "gpt", Box(), c, L(), G()) { _, _, _ -> c.cancel(); Reply("", listOf(ToolCall("1", "look", "{}"))) }.run(listOf(Message(Message.USER, "go")))
         assertTrue("ran look" !in log)
     }
 
     @Test fun aToolTheGuardDoesNotOfferIsNeitherOfferedNorRun() {
         val script = ArrayDeque(listOf(Reply("", listOf(ToolCall("1", "open", "{}"))), Reply("ok")))
         val g = object : Guard by G() { override fun offers(spec: ToolSpec) = spec.name != "open" }
-        Agent(b, "gpt", Box(), Call(), L(), g) { _, tools, _ -> assertEquals(listOf("look"), tools.map { it.name }); script.removeFirst() }
+        ToolLoop(b, "gpt", Box(), Call(), L(), g) { _, tools, _ -> assertEquals(listOf("look"), tools.map { it.name }); script.removeFirst() }
             .run(listOf(Message(Message.USER, "go")))
         assertTrue("ran open" !in log)
     }
 
     @Test fun theModelGetsTheChatAsTheGuardLeavesIt() {
         val g = object : Guard by G() { override fun outgoing(messages: List<Message>) = messages.map { it.copy(content = "x") } }
-        Agent(b, "gpt", Box(), Call(), L(), g) { ms, _, _ -> assertEquals(listOf("x"), ms.map { it.content }); Reply("ok") }
+        ToolLoop(b, "gpt", Box(), Call(), L(), g) { ms, _, _ -> assertEquals(listOf("x"), ms.map { it.content }); Reply("ok") }
             .run(listOf(Message(Message.USER, "secret")))
     }
 }

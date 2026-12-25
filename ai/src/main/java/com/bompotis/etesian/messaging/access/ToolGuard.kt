@@ -26,7 +26,7 @@ sealed interface Decision {
     data class No(val result: ToolResult) : Decision
 }
 
-/** What stands between a model and the tools ([com.bompotis.etesian.messaging.ai.Agent] asks it at every step). */
+/** What stands between a model and the tools ([com.bompotis.etesian.messaging.ai.ToolLoop] asks it at every step). */
 interface Guard {
     /** Whether the model is told of the tool at all. */
     fun offers(spec: ToolSpec): Boolean

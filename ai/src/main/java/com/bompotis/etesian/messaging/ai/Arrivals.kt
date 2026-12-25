@@ -141,7 +141,7 @@ class Arrivals(
         stop.alsoCancel += stopped
         if (stop.cancelled) call.cancel()
         var said = ""
-        val listener = object : Agent.Listener {
+        val listener = object : ToolLoop.Listener {
             override fun text(piece: String) {}
             override fun answered(text: String, calls: List<ToolCall>) { said = text }
             override fun result(call: ToolCall, line: String, result: ToolResult) = ToolJson.result(call, result, line, who.destination)
@@ -150,7 +150,7 @@ class Arrivals(
         val quoted = JSONObject().put("note", PhoneTools.QUOTED).put("from", a.name).put("network", a.network).put("messages", JSONArray(a.texts)).toString()
         val chat = listOf(Message(Message.SYSTEM, prompt(gate.task(who), now(), b.tools)), Message(Message.USER, quoted))
         try {
-            (if (turn == null) Agent(b, model, box, call, listener, Free) else Agent(b, model, box, call, listener, Free, turn.invoke(b, model, call))).run(chat)
+            (if (turn == null) ToolLoop(b, model, box, call, listener, Free) else ToolLoop(b, model, box, call, listener, Free, turn.invoke(b, model, call))).run(chat)
         } finally { stop.alsoCancel -= stopped; box.close() }
         if (stop.cancelled && !box.done) throw CancellationException()
         // words beside the tools, or of a model that takes none, are for the user

@@ -160,7 +160,7 @@ object ChatEngine {
             within = { id, p -> Ai.messages?.within(id, p) == true },
             used = { caps, yes -> Access.history.add(who, Access.words(app).model(b, m), caps, yes) },
             person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends)
-        val agent = Agent(b, m, toolbox, c, object : Agent.Listener {
+        val agent = ToolLoop(b, m, toolbox, c, object : ToolLoop.Listener {
             override fun text(piece: String) {
                 val now = synchronized(turn.answer) { turn.answer.append(piece); turn.answer.toString() }
                 val rid = turn.replyId

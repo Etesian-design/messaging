@@ -11,7 +11,7 @@ import com.bompotis.etesian.messaging.access.Guard
  * A server that refuses the tools (a 400 that names them: an old Ollama, a model without tool support) is asked
  * again once without them; [Listener.toolsDropped] says so.
  */
-class Agent(
+class ToolLoop(
     private val b: Backend,
     private val model: String,
     private val toolbox: Toolbox,
