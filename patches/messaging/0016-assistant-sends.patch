@@ -410,10 +410,24 @@ index 95c60a1..925bbb0 100644
          // Do this late though so that it doesn't get in the way of other actions
          BugleNotifications.markMessagesAsRead(mConversationId);
 diff --git a/src/com/android/messaging/etesian/AiChatActivity.kt b/src/com/android/messaging/etesian/AiChatActivity.kt
-index 06a98c3..03f7adb 100644
+index 06a98c3..044a3e9 100644
 --- a/src/com/android/messaging/etesian/AiChatActivity.kt
 +++ b/src/com/android/messaging/etesian/AiChatActivity.kt
-@@ -209,15 +209,26 @@ class AiChatActivity : BugleActionBarActivity() {
+@@ -192,6 +192,13 @@ class AiChatActivity : BugleActionBarActivity() {
+         }
+     }
+ 
++    /** Turned on its side, or back: the question gets its room anew. */
++    override fun onConfigurationChanged(c: android.content.res.Configuration) {
++        super.onConfigurationChanged(c)
++        asked = null
++        updateHead()
++    }
++
+     private fun updateHead() {
+         val name = info?.backendLabel.orEmpty()
+         findViewById<TextView>(R.id.ai_account).apply {
+@@ -209,15 +216,26 @@ class AiChatActivity : BugleActionBarActivity() {
          confirm.visibility = if (ask == null) View.GONE else View.VISIBLE
          // no other app's window lies over a question
          window.setHideOverlayWindows(ask != null)

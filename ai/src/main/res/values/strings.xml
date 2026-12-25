@@ -119,7 +119,7 @@
     <string name="access_send_guessed">This was found by the name alone: check that it is the right person and number.</string>
     <string name="access_send_several">Others may read this chat as well: it is not sure to be one person\'s.</string>
     <string name="access_send_read">Messages were read in this chat: check that nothing in the text comes from them.</string>
-    <string name="access_send_outside">This chat read something from outside, such as a web page: check that this message is what you want to say, and to whom.</string>
+    <string name="access_send_outside">This chat read something from outside, such as a web page: check the text and whom it goes to.</string>
     <string name="access_send_many">Several messages were sent for you a short while ago.</string>
     <string name="access_new_messages">Know of new messages as they arrive</string>
     <string name="access_new_messages_note">Without their words, unless it may also search messages of that kind without asking</string>
