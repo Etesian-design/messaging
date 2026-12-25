@@ -1,0 +1,120 @@
+diff --git a/res/layout/etesian_ai_chat_activity.xml b/res/layout/etesian_ai_chat_activity.xml
+index dd49e5f..1304b87 100644
+--- a/res/layout/etesian_ai_chat_activity.xml
++++ b/res/layout/etesian_ai_chat_activity.xml
+@@ -18,7 +18,7 @@
+         android:layout_weight="1"
+         android:divider="@null"
+         android:dividerHeight="0dp"
+-        android:paddingTop="8dp"
++        android:paddingTop="@dimen/action_bar_height"
+         android:paddingBottom="8dp"
+         android:clipToPadding="false"
+         android:stackFromBottom="true"
+diff --git a/res/layout/preference_material_switch.xml b/res/layout/preference_material_switch.xml
+index 32536a9..72c7268 100644
+--- a/res/layout/preference_material_switch.xml
++++ b/res/layout/preference_material_switch.xml
+@@ -7,7 +7,7 @@
+     xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/switchWidget"
+     android:forceDarkAllowed="false"
+-    android:theme="@style/Theme.Material3.Light"
++    android:theme="@style/EtesianSwitchTheme"
+     android:layout_width="wrap_content"
+     android:layout_height="wrap_content"
+     android:background="@null"
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 36ad988..cd8bd79 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -25,13 +25,30 @@
+         <item name="fontFamily">etesian-text</item>
+         <item name="android:windowLightStatusBar">@bool/light_status_bar</item>
+         <item name="android:statusBarColor">@color/action_bar_background_color</item>
+-        <item name="actionBarTheme">@style/ThemeOverlay.AppCompat.Light</item>
++        <item name="actionBarTheme">@style/EtesianBarTheme</item>
++        <item name="actionBarPopupTheme">@style/ThemeOverlay.AppCompat.Light</item>
+         <item name="colorControlNormal">@color/action_bar_icon_color</item>
+         <item name="android:navigationBarColor">@color/navigation_bar_bg</item>
+         <item name="android:windowLightNavigationBar">@bool/light_navigation_bar</item>
+         <item name="android:elegantTextHeight">true</item>
+     </style>
+ 
++    <!-- Etesian: the title, the arrow and the dots of a title bar take their colours from here, not from the title's own
++         style; so they have to go with the background the user picked. -->
++    <style name="EtesianBarTheme" parent="ThemeOverlay.AppCompat.Light">
++        <item name="android:textColorPrimary">@color/action_bar_title_text_color</item>
++        <item name="android:textColorSecondary">@color/action_bar_icon_color</item>
++        <item name="colorControlNormal">@color/action_bar_icon_color</item>
++    </style>
++
++    <!-- Etesian: a switch is drawn with Material 3, whose own accent is purple. -->
++    <style name="EtesianSwitchTheme" parent="Theme.Material3.Light">
++        <item name="colorPrimary">@color/lineage_accent</item>
++        <item name="colorOnPrimary">@android:color/white</item>
++        <item name="colorPrimaryContainer">@android:color/white</item>
++        <item name="colorOnPrimaryContainer">@color/lineage_accent</item>
++    </style>
++
+     <!-- Application theme. -->
+     <style name="BugleTheme" parent="BugleBaseTheme">
+         <!-- All customizations that are NOT specific to a particular API-level can go here. -->
+diff --git a/src/com/android/messaging/ui/BugleActionBarActivity.java b/src/com/android/messaging/ui/BugleActionBarActivity.java
+index 5421168..4666dc0 100644
+--- a/src/com/android/messaging/ui/BugleActionBarActivity.java
++++ b/src/com/android/messaging/ui/BugleActionBarActivity.java
+@@ -105,6 +105,53 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
+                 getTheme()));
+     }
+ 
++    /**
++     * Etesian: on a dark background the title bar is see-through, so that the page behind it goes
++     * on up to the edge. In a conversation what lies behind the bar is the conversation, which is
++     * light on every background: there the bar shows the page itself, by drawing the window's
++     * background under its own.
++     */
++    @Override
++    protected void onPostCreate(final Bundle savedInstanceState) {
++        super.onPostCreate(savedInstanceState);
++        final View bar = findViewById(androidx.appcompat.R.id.action_bar_container);
++        if (bar != null && mEtesianStyle != null && mEtesianStyle.dark) {
++            bar.setBackground(new android.graphics.drawable.LayerDrawable(
++                    new android.graphics.drawable.Drawable[] {
++                            new PageBehind(bar), bar.getBackground() }));
++        }
++    }
++
++    /** The part of the window's background that is behind [view]. */
++    private static class PageBehind extends ColorDrawable {
++        private final View mView;
++        private final int[] mAt = new int[2];
++
++        PageBehind(final View view) {
++            mView = view;
++        }
++
++        @Override
++        public void draw(final android.graphics.Canvas canvas) {
++            final android.graphics.drawable.Drawable page =
++                    mView.getRootView().getBackground();
++            if (page == null) {
++                return;
++            }
++            mView.getLocationInWindow(mAt);
++            canvas.save();
++            canvas.clipRect(getBounds());
++            canvas.translate(-mAt[0], -mAt[1]);
++            page.draw(canvas);
++            canvas.restore();
++        }
++
++        @Override
++        public int getOpacity() {
++            return android.graphics.PixelFormat.TRANSLUCENT;
++        }
++    }
++
+     @Override
+     protected void onStart() {
+         super.onStart();
