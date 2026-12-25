@@ -700,7 +700,7 @@ index 6a7c911..64f51d1 100644
      <string name="etesian_ai_account">Answered by <xliff:g id="backend">%1$s</xliff:g></string>
      <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
 diff --git a/res/values/styles.xml b/res/values/styles.xml
-index 4d5f05a..e2d86e3 100644
+index 36ad988..3d178dc 100644
 --- a/res/values/styles.xml
 +++ b/res/values/styles.xml
 @@ -74,6 +74,19 @@
@@ -864,11 +864,32 @@ index bdec82d..a363866 100644
      fun seen(chat: Long) { store().markSeen(chat); refresh() }
      fun delete(chat: Long) = ChatEngine.delete(app!!, chat)
      fun setBackend(chat: Long, backend: String, model: String?) {
+diff --git a/src/com/android/messaging/etesian/Chats.kt b/src/com/android/messaging/etesian/Chats.kt
+index 8613326..544a169 100644
+--- a/src/com/android/messaging/etesian/Chats.kt
++++ b/src/com/android/messaging/etesian/Chats.kt
+@@ -41,8 +41,6 @@ interface ChatSource {
+ 
+     /** Whether its messages are searched, and its conversations opened from what the search found. */
+     val searched: Boolean get() = false
+-    /** Whether the AI assistant's search has its messages (AiMessageSearch asks). Off unless a source says otherwise. */
+-    val assistant: Boolean get() = false
+     /** Its messages that hold every one of [words], newest first. */
+     fun search(ctx: Context, words: List<String>, since: Long, limit: Int): List<SearchApi.Hit> = emptyList()
+     /** Its latest conversations, newest first. */
 diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
-index 5180c87..dc0ac84 100644
+index 5180c87..a782d20 100644
 --- a/src/com/android/messaging/etesian/CompanionChat.kt
 +++ b/src/com/android/messaging/etesian/CompanionChat.kt
-@@ -285,6 +285,20 @@ object CompanionChat : ChatSource {
+@@ -38,7 +38,6 @@ object CompanionChat : ChatSource {
+     const val PREFIX = ChatList.COMPANION
+     override val prefix get() = PREFIX
+     override val searched get() = true
+-    override val assistant get() = true
+ 
+     class Conv(val conn: String, val peer: String, val name: String, val label: String, val last: String, val lastDir: String,
+                val ts: Long, val seq: Long, val unread: Int) {
+@@ -285,6 +284,20 @@ object CompanionChat : ChatSource {
              c.getString(3), c.getLong(4), c.getString(5), c.getInt(6))
      }
  
@@ -889,6 +910,22 @@ index 5180c87..dc0ac84 100644
      private fun query(ctx: Context, q: SearchApi.Sql, row: (Cursor) -> SearchApi.Hit): List<SearchApi.Hit> {
          init(ctx)
          if (!shown(ctx)) return emptyList()
+diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
+index a37afd0..40190bd 100644
+--- a/src/com/android/messaging/etesian/OwnChats.kt
++++ b/src/com/android/messaging/etesian/OwnChats.kt
+@@ -63,10 +63,9 @@ object OwnChats : ChatSource, Chat.App {
+     override val newItems get() = listOf(R.id.etesian_new_chat, R.id.etesian_action_new_chat)
+     override fun newChat(ctx: Context): Intent? = if (Chat.any) ChatActivity.own(ctx, 0, "") else null
+ 
+-    // ---- the search: the user's own finds them; the assistant does not get them ----
++    // ---- the search: the user's own, and of apps and AI models as the user lets each (etesian/access) ----
+ 
+     override val searched get() = Chat.any
+-    override val assistant get() = false
+ 
+     private fun kind(encrypted: Boolean) = if (encrypted) ChatKind.ENCRYPTED else ChatKind.CHAT
+     override fun search(ctx: Context, words: List<String>, since: Long, limit: Int) = Chat.engine().db.search(words, since, limit).map { f ->
 diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
 new file mode 100644
 index 0000000..bf18177
