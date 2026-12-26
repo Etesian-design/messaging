@@ -489,7 +489,7 @@ index 7dfce58..8f55b11 100644
              ChatThread.Line(l.id, l.side, text.ifEmpty { ctx.getString(R.string.etesian_ai_writing) }, l.time, l.sender, dim = text.isEmpty(), encrypted = l.id >= secret)
          }, false)
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index 9cfa735..e37d654 100644
+index 9cfa735..33db836 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
 @@ -144,7 +144,7 @@ class ChatActivity : BugleActionBarActivity() {
@@ -510,7 +510,17 @@ index 9cfa735..e37d654 100644
          })
          updateSend()
          window.decorView.viewTreeObserver.addOnGlobalLayoutListener { updateStrip(); belowTitle() }
-@@ -367,13 +367,42 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -355,7 +355,8 @@ class ChatActivity : BugleActionBarActivity() {
+         (text.parent as View).visibility = if (page?.closed == true || ask != null && low) View.GONE else View.VISIBLE
+         if (ask != null && ask !== asked) {
+             if (ask.message.isNotEmpty() || low) window.insetsController?.hide(WindowInsets.Type.ime())
+-            findViewById<View>(R.id.chat_ask_words).scrollTo(0, 0)
++            // the keyboard makes room where the words need it
++            findViewById<ViewGroup>(R.id.chat_ask_words).let { w -> w.scrollTo(0, 0); w.post { if (asked === ask && w.height < w.getChildAt(0).height) window.insetsController?.hide(WindowInsets.Type.ime()) } }
+         }
+         asked = ask
+         if (ask != null) {
+@@ -367,13 +368,42 @@ class ChatActivity : BugleActionBarActivity() {
          updateSend()
      }
  
@@ -555,7 +565,7 @@ index 9cfa735..e37d654 100644
      }
  
      private fun answer(r: Reply) { findViewById<View>(R.id.chat_ask).visibility = View.GONE; thread?.answer(r) }
-@@ -417,7 +446,7 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -417,7 +447,7 @@ class ChatActivity : BugleActionBarActivity() {
  
      private fun sendNow() {
          val body = text.text?.toString()?.trim().orEmpty()
@@ -564,6 +574,38 @@ index 9cfa735..e37d654 100644
          text.setText("")
          keep()
          sentAfter = page?.lines?.lastOrNull()?.id ?: 0
+diff --git a/src/com/android/messaging/etesian/ChatLayout.kt b/src/com/android/messaging/etesian/ChatLayout.kt
+index 87a906a..73f0111 100644
+--- a/src/com/android/messaging/etesian/ChatLayout.kt
++++ b/src/com/android/messaging/etesian/ChatLayout.kt
+@@ -14,9 +14,12 @@ import com.android.messaging.R
+ 
+ /**
+  * Etesian: a conversation's screen (ChatActivity). A question in it takes what the title bar and the text field leave and no more, so that
+- * on a small screen, or one turned on its side, nothing of it lies behind them.
++ * on a small screen, or one turned on its side, nothing of it lies behind them. Where not even its first lines have room, above
++ * a keyboard, it is not there at all: nobody shall answer what they can't read.
+  */
+ class ChatLayout(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs) {
++    private companion object { /** Of the question's words, in dp: about three lines. */ const val LEAST = 64 }
++
+     override fun onMeasure(width: Int, height: Int) {
+         val ask: View? = findViewById(R.id.chat_ask)
+         if (ask != null && ask.visibility != View.GONE) {
+@@ -26,8 +29,12 @@ class ChatLayout(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs)
+                 measureChildWithMargins(v, width, 0, height, 0)
+                 room -= v.measuredHeight
+             }
++            // a size it had before would come without that of its words
++            ask.forceLayout()
+             ask.measure(ViewGroup.getChildMeasureSpec(width, 0, LayoutParams.MATCH_PARENT), MeasureSpec.makeMeasureSpec(room.coerceAtLeast(0), MeasureSpec.AT_MOST))
+-            ask.layoutParams.height = ask.measuredHeight
++            val words = ask.findViewById<ViewGroup>(R.id.chat_ask_words)
++            val least = minOf(words.getChildAt(0).measuredHeight, (LEAST * resources.displayMetrics.density * resources.configuration.fontScale).toInt())
++            ask.layoutParams.height = if (words.measuredHeight < least) 0 else ask.measuredHeight
+         }
+         super.onMeasure(width, height)
+     }
 diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
 index 78c1400..31d750d 100644
 --- a/src/com/android/messaging/etesian/ChatThread.kt
