@@ -22,8 +22,8 @@ shown to the user as one that Android already lets read every text.
 | `new_messages` | Be told when a message arrives. **Allow** or **Don't allow** only: nobody is there to be asked |
 | `conversations` | List the conversations: names and times, and the latest words of the kinds it may search |
 | `open` | Open a conversation on the screen, an agent's too |
-| `assistant` | Ask an agent: `enabled` and `answer` |
-| `start_ai_chats` | Start and keep chats with an agent: `ask`, `save`, and `AI_CHAT` with a `prompt` |
+| `assistant` | Know the agents' names and ask one: `enabled`, `agents` and `answer` |
+| `start_ai_chats` | Write to an agent, for the user to read in Messaging: `ask`, `save`, and `AI_CHAT` with a `prompt` |
 | `ai_chats` | Search the conversations with agents |
 
 To begin with, Etesian Glance may do all of these, but asks for encrypted chats and to send; every other Etesian app asks
@@ -34,7 +34,10 @@ contacts; and in the same way whom an app may write to, and of whose new message
 counted, and nothing tells that there are any: a conversation that is held back opens as one that no longer exists.
 
 An answer an agent gave after it had read messages is found by `ai_chats` only for an app that may search those
-messages itself. An agent that an app asks gets no more than that app: the stricter rule of the two holds.
+messages itself. In a conversation with an app in it an agent gets no more than that app: the stricter rule of the two holds.
+
+An app is a member of the conversation its requests stand in, and the user sees all of them there. The app gets only the
+answers to its own requests, never what the user writes there: see [agents-api.md](agents-api.md).
 
 ## When the user must be asked
 

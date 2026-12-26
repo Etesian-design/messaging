@@ -26,6 +26,9 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   line marks the place, and a tap on it shows the summary. All messages stay. "Compact now" in the menu does it at once,
   and the agent's page can turn it off. "Clear" makes the agent forget what was said, and deletes the messages too if
   you want.
+- An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the
+  answers stand in a conversation of the app, the agent and you, such as "Glance, News editor". It makes no sound. You
+  can read there all that the app sent, and write there yourself; the app does not get to read that.
 - What each app and each agent may do with your messages is up to you, in Settings → App and AI access: allow, ask
   each time or don't allow, and whose messages. Apps that are not Etesian's can ask only after you turn that on there.
   An app can also send for you, after you have seen the message, and be told of new ones, each only if you allow it.
