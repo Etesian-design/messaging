@@ -25,6 +25,7 @@ shown to the user as one that Android already lets read every text.
 | `assistant` | Know the agents' names and ask one: `enabled`, `agents` and `answer` |
 | `start_ai_chats` | Write to an agent, for the user to read in Messaging: `ask`, `save`, and `AI_CHAT` with a `prompt` |
 | `ai_chats` | Search the conversations with agents |
+| `workspace` | See what is in the AI workspace, put things in, take them out and ask there. Etesian's desktop alone, which may from the start: [workspace-api.md](workspace-api.md) |
 
 To begin with, Etesian Glance may do all of these, but asks for encrypted chats and to send; every other Etesian app asks
 each time; an app by another developer may do nothing. No app is told of new messages until the user allows it.
@@ -182,6 +183,20 @@ user can: no call takes a file, and a `prompt` stays text.
   there is not found by any app until the user clears the conversation.
 - The files are Messaging's own copies. They are deleted with the message, the conversation or the agent, and when the conversation
   is cleared, and are left out of backups.
+
+## The AI workspace
+
+The user can turn on one conversation in which the agents share what the user put there from the Etesian desktop: apps
+([smart-features.md](smart-features.md)), texts, files and pictures. Putting it there is the yes, for this conversation only.
+
+- The agents that are in it have all of it. One that came later or now runs at another place gets it only after the user says so.
+  "Use what the apps in the AI workspace offer" can be set to ask each time or don't allow for each agent.
+- What an app answers is quoted material, as a file is: afterwards the user is asked before the agent sends, opens or calls anything on an
+  MCP server, and the question names the app.
+- Taking something out ends the reading at once, also in the middle of an answer. What an agent read before it remembers until the user clears the
+  conversation.
+- No app finds what is written there after something was read, as after a file.
+- Turning it off takes everything out. The conversation stays, as an ordinary group.
 
 ## Agents and new messages
 

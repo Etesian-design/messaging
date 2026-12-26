@@ -46,6 +46,10 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - In a group each agent keeps to what you allowed it. Where one has read your messages, another gets what it then wrote
   only if it may read those messages too, or you say so when asked. When one agent asks another for something, nothing is
   sent, opened or used on your servers before your yes, and the question says who wanted it.
+- With the Etesian desktop there is an AI workspace: turn it on in Settings → Agents. It is one conversation with the agents you
+  choose. On the desktop you drag apps, texts and files into it, as many as you like, and every agent there can use them:
+  look into your Calendar, for one, or prepare a new event, which you save yourself. A line above the text field shows what is
+  in it, and ✕ takes it out. From then on it can't be read; what an agent has read already it remembers until you clear the conversation.
 - An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the
   answers stand in a conversation of the app, the agent and you, such as "Glance, News editor". It makes no sound. You
   can read there all that the app sent, and write there yourself; the app does not get to read that.
@@ -120,6 +124,8 @@ Etesian's shared UI libraries come from GitHub Packages, which wants a token eve
 | `tools/regen.sh` | Writes one patch again from the files in `work/` |
 | `docs/search-api.md` | How other Etesian apps search the messages (Etesian Glance does) |
 | `docs/agents-api.md` | How other Etesian apps use the user's agents |
+| `docs/smart-features.md` | How an Etesian app offers agents something to read or to prepare |
+| `docs/workspace-api.md` | How the Etesian desktop fills the AI workspace |
 | `docs/access.md` | How the user decides what apps and agents may do, and how an app by another developer asks for access |
 | `docs/ai-settings-contract.md` | How Etesian Settings can provide the AI services |
 | `docs/search-phone-contract.md` | How agents search the rest of the phone through Etesian Glance |
