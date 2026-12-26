@@ -1,6 +1,7 @@
 package com.bompotis.etesian.messaging.access
 
 import com.bompotis.etesian.messaging.ai.Agents
+import com.bompotis.etesian.messaging.ai.Desktop
 
 /** Which capability each way into Messaging needs, for other apps. A way that is not here is closed. */
 object Doors {
@@ -19,6 +20,7 @@ object Doors {
     /** The screens other apps can open. [prompt]: the AI chat is opened to send something at once, as a new chat. */
     fun open(action: String?, prompt: Boolean = false): Capability? = when (action) {
         OPEN_CONVERSATION, Agents.ACTION_SETTINGS -> Capability.OPEN
+        Desktop.ACTION_OPEN -> Capability.WORKSPACE
         Agents.ACTION_CHAT -> if (prompt) Capability.START_AI else Capability.OPEN
         else -> null
     }

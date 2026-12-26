@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import com.bompotis.etesian.messaging.ai.Agents
+import com.bompotis.etesian.messaging.ai.Workspace
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -114,7 +115,8 @@ object Access {
         // one of ours: signed as Messaging is, or let in by Android itself with a permission only such apps get
         val signed = pm.checkSignatures(ctx.packageName, pkg) == PackageManager.SIGNATURE_MATCH
         val ours = signed || listOf(SEARCH_PERMISSION, Agents.PERMISSION).any { pm.checkPermission(it, pkg) == PackageManager.PERMISSION_GRANTED }
-        AppSubject(pkg, cert, since.toString(), shared, foreign = !ours,
+        val desktop = pkg == Kin.DESKTOP && shared.isEmpty() && Kin.may(ctx, pkg, setOf(Kin.DESKTOP))
+        AppSubject(pkg, cert, since.toString(), shared, foreign = !ours && !desktop, desktop = desktop,
             glance = pkg == GLANCE && shared.isEmpty() && (signed || (ours && ai.flags and ApplicationInfo.FLAG_SYSTEM != 0)))
     }.getOrNull()
 
@@ -172,14 +174,14 @@ object Access {
         app(ctx, old.pkg)?.takeIf { it.key == old.key && it.stamp == old.stamp } ?: old
     }
 
-    /** The apps to show: those that asked or were given something and are still installed, and Glance, which has access from the start. */
+    /** The apps to show: those that asked or were given something and are still installed, and Glance and, with the workspace, the desktop, which have access from the start. */
     fun apps(ctx: Context): List<AppSubject> {
         val kept = gate.entries().filterKeys { it.startsWith(AppSubject.PREFIX) }
         val there = kept.mapNotNull { (key, e) -> app(ctx, e.pkg)?.takeIf { it.key == key && (!it.foreign || it.stamp == e.stamp) } }
         // one that is gone, or was signed anew, is not shown; what was refused to one of ours stays refused should it come back
         val keys = there.map { it.key }.toSet()
         gate.forget { key, e -> key in kept && key !in keys && (e.foreign || Rule.DENY !in e.rules.values) }
-        return (there + listOfNotNull(app(ctx, GLANCE)?.takeIf { it.glance })).distinctBy { it.key }.sortedBy { words(ctx).app(it).lowercase() }
+        return (there + listOfNotNull(app(ctx, GLANCE)?.takeIf { it.glance }, if (Workspace.on(ctx)) app(ctx, Kin.DESKTOP)?.takeIf { it.desktop } else null)).distinctBy { it.key }.sortedBy { words(ctx).app(it).lowercase() }
     }
 
     // ---- other developers' apps ----

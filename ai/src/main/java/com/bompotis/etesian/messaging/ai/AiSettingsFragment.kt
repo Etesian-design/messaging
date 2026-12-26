@@ -184,6 +184,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         }
         val services = config.backends()
         if (own != null || services.isNotEmpty()) agents.row(s(R.string.ai_agent_new), s(R.string.ai_agent_new_summary), key = "agent_new") { open(NEW) }
+        workspace(screen)
         val group = screen.header(s(R.string.ai_backends))
         group.note(s(if (own == null) R.string.ai_managed else if (services.isEmpty()) R.string.ai_no_backends else R.string.ai_services_note))
         services.forEach { b -> group.row(b.label, listOf(b.preset.name, words.runs(Place.of(b))).joinToString(" · "), key = "backend_${b.id}") { open("ai_backend:${b.id}") } }
@@ -196,6 +197,20 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
             val m = McpServer(Ai.newId(), s(R.string.ai_mcp_new), "")
             own.saveMcp(m); open("ai_mcp:${m.id}")
         }
+    }
+
+    /** The workspace of the desktop: it fills that, so here it is only turned on and off, and opened. */
+    private fun workspace(screen: PreferenceGroup) {
+        val c = requireContext()
+        val on = Workspace.on(c); val can = on || Workspace.can(c)
+        val space = screen.header(s(R.string.ai_workspace))
+        space.addPreference(SwitchPreferenceCompat(space.context).apply {
+            key = "workspace"; title = s(R.string.ai_workspace); isPersistent = false; isSingleLineTitle = false; isChecked = on; isEnabled = can
+            summary = listOfNotNull(s(R.string.ai_workspace_note), s(R.string.ai_workspace_no_agent).takeIf { !can }).joinToString("\n")
+            fun turn(yes: Boolean) = io.execute { val ok = Workspace.turn(c.applicationContext, yes); main.post { if (isAdded) { if (!ok) toast(s(R.string.ai_workspace_no_agent)); build() } } }
+            setOnPreferenceChangeListener { _, v -> if (v as Boolean) turn(true) else confirm(s(R.string.ai_workspace_off_text), s(R.string.ai_workspace_off), s(R.string.ai_workspace_off_q)) { turn(false) }; false }
+        })
+        if (on) space.row(s(R.string.ai_workspace_open), key = "workspace_open") { io.execute { val chat = Workspace.chat(c.applicationContext); main.post { if (isAdded && chat > 0) Ai.host?.let { startActivity(it.chat(c, chat)) } } } }
     }
 
     /** A new agent runs on a service that is there, or on a new one. */

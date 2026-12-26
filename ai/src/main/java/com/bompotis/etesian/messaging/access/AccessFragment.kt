@@ -271,7 +271,7 @@ class AccessFragment : PreferenceFragmentCompat() {
         })
         if (a.foreign && !gate.others()) screen.note(s(R.string.access_others_app_off))
         val may = screen.header(s(R.string.access_may))
-        Capability.entries.filter { it.apps }.forEach { cap ->
+        Capability.of(a).forEach { cap ->
             may.choice(a, name, cap, extra = listOfNotNull(
                 s(R.string.access_not_asked).takeIf { a.foreign && gate.given(a, cap) == null },
                 if (cap == Capability.TEXTS) words.around(pkg) else null).joinToString("\n").ifEmpty { null })

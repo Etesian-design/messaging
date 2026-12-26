@@ -72,6 +72,7 @@ object AgentStore {
         store.remove(id)
         Access.gate.forget { key, _ -> key == AgentSubject.PREFIX + id }
         Beside.left(ctx)
+        Workspace.agents(ctx)
         tidy(ctx)
         changed()
     }

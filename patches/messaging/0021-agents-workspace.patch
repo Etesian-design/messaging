@@ -1,3 +1,48 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index be8cec5..e4ba17e 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -70,6 +70,11 @@
+     <queries>
+         <provider android:authorities="com.bompotis.etesian.glance.ai.chats" />
+         <provider android:authorities="com.bompotis.etesian.glance.search.phone" />
++        <!-- apps that offer agents something, and Etesian's home screen, whose desktop fills the AI workspace -->
++        <intent>
++            <action android:name="com.bompotis.etesian.SMART_FEATURE" />
++        </intent>
++        <package android:name="com.bompotis.etesian.launcher" />
+     </queries>
+     <!-- Etesian: the assistant reads the calendar when a message arrives, only once the user switched that on, and it is
+          asked for there (etesian/send/News). -->
+@@ -380,6 +385,12 @@
+             android:screenOrientation="user"
+             android:theme="@style/BugleTheme.SettingsActivity"
+             android:windowSoftInputMode="adjustResize" />
++        <!-- Etesian: the AI workspace for the desktop of Etesian's home screen. No permission guards it, as that app can be
++             signed with another key: the provider looks at who calls each time (etesian-messaging-ai's Kin). -->
++        <provider
++            android:name="com.bompotis.etesian.messaging.ai.WorkspaceProvider"
++            android:authorities="com.android.messaging.workspace"
++            android:exported="true" />
+         <!-- Etesian: what the user gives to agents (etesian-messaging-ai's Things). One of them is shown by the app the user
+              opens it with, and to no other; the text of a PDF is taken out in a process that can do nothing else. -->
+         <provider
+@@ -485,6 +496,15 @@
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
+         </activity-alias>
++        <activity-alias
++            android:name=".etesian.access.OpenWorkspace"
++            android:exported="true"
++            android:targetActivity=".etesian.access.AccessOpenActivity">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.AI_WORKSPACE" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity-alias>
+         <!-- "Allow this app?": one screen for every question, reached with a PendingIntent Messaging gave out. -->
+         <activity
+             android:name=".etesian.access.AccessQuestionActivity"
 diff --git a/res/layout/etesian_act.xml b/res/layout/etesian_act.xml
 new file mode 100644
 index 0000000..b0bd3d3
@@ -25,6 +70,24 @@ index 0000000..b0bd3d3
 +    android:textAllCaps="false"
 +    android:textColor="#FF191919"
 +    android:textSize="15sp" />
+diff --git a/res/layout/etesian_chat_activity.xml b/res/layout/etesian_chat_activity.xml
+index 773b5a6..d4b5d3c 100644
+--- a/res/layout/etesian_chat_activity.xml
++++ b/res/layout/etesian_chat_activity.xml
+@@ -144,6 +144,13 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content" />
+ 
++    <!-- the AI workspace: what is in it -->
++    <com.android.messaging.etesian.give.SpaceRow
++        android:id="@+id/chat_space"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="#FFFFFFFF" />
++
+     <!-- what the user gives to the agents here with the next message -->
+     <com.android.messaging.etesian.give.GiveRow
+         android:id="@+id/chat_give"
 diff --git a/res/layout/etesian_chat_message.xml b/res/layout/etesian_chat_message.xml
 index 07b618b..54a8d65 100644
 --- a/res/layout/etesian_chat_message.xml
@@ -44,11 +107,83 @@ index 07b618b..54a8d65 100644
          <TextView
              android:id="@+id/message_status"
              style="@style/ConversationMessageStatus"
+diff --git a/res/layout/etesian_space.xml b/res/layout/etesian_space.xml
+new file mode 100644
+index 0000000..4acd1a9
+--- /dev/null
++++ b/res/layout/etesian_space.xml
+@@ -0,0 +1,51 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: what is in the AI workspace, in its conversation (etesian/give/SpaceRow) -->
++<merge xmlns:android="http://schemas.android.com/apk/res/android">
++
++    <TextView
++        android:id="@+id/space_line"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="?android:attr/selectableItemBackground"
++        android:ellipsize="end"
++        android:gravity="center_vertical"
++        android:minHeight="48dp"
++        android:maxLines="2"
++        android:paddingStart="12dp"
++        android:paddingEnd="12dp"
++        android:textAlignment="viewStart"
++        android:textColor="#FF191919"
++        android:textSize="14sp" />
++
++    <HorizontalScrollView
++        android:id="@+id/space_scroll"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:scrollbars="none">
++
++        <LinearLayout
++            android:id="@+id/space_chips"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:orientation="horizontal"
++            android:paddingStart="8dp"
++            android:paddingEnd="2dp"
++            android:paddingBottom="4dp" />
++    </HorizontalScrollView>
++
++    <TextView
++        android:id="@+id/space_note"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingStart="12dp"
++        android:paddingEnd="12dp"
++        android:paddingBottom="6dp"
++        android:text="@string/etesian_space_remembered"
++        android:textAlignment="viewStart"
++        android:textColor="@color/settings_list_text_secondary"
++        android:textSize="13sp" />
++</merge>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index b0fc5e2..48c3554 100644
+index b0fc5e2..035e31a 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -874,6 +874,8 @@
+@@ -860,6 +860,14 @@
+     <string name="etesian_give_no_pdf">PDF files can\'t be read on this version of Android.</string>
+     <string name="etesian_give_gone">It could not be copied from the other app.</string>
+     <string name="etesian_give_many">Too much for one message: <xliff:g id="number">%1$d</xliff:g> things, or <xliff:g id="size">%2$s</xliff:g>.</string>
++    <string name="etesian_space_holds">In the workspace: <xliff:g id="things">%1$s</xliff:g></string>
++    <string name="etesian_space_empty">Nothing is in the workspace yet. On the Etesian desktop you drag apps, texts and files into it.</string>
++    <string name="etesian_space_remembered">What you take out can\'t be read any more. What an agent has read already it remembers until you clear the conversation.</string>
++    <string name="etesian_space_out">Take <xliff:g id="name">%1$s</xliff:g> out of the workspace</string>
++    <string name="etesian_space_app">App</string>
++    <string name="etesian_space_gone">Not on the phone any more, or it can\'t be used here</string>
++    <string name="etesian_space_many">Too much for the workspace: <xliff:g id="number">%1$d</xliff:g> things, or <xliff:g id="size">%2$s</xliff:g>.</string>
++    <string name="etesian_space_off">The AI workspace is off. Turn it on here.</string>
+     <string name="etesian_give_full">No room left. Clear a conversation in which you gave files.</string>
+     <string name="etesian_beside_agents">Agents</string>
+     <string name="etesian_beside_row">Agents in this conversation</string>
+@@ -874,6 +882,8 @@
      <string name="etesian_hint_place">Show on the map: <xliff:g id="address">%1$s</xliff:g></string>
      <string name="etesian_hint_number">Dial <xliff:g id="number">%1$s</xliff:g></string>
      <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
@@ -80,18 +215,73 @@ index e785701..fef3a25 100644
              if (ToolJson.app(st.message) != null) asked = st
          }
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index 03f2505..bf05c0f 100644
+index 03f2505..43b4c40 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
-@@ -54,6 +54,7 @@ import com.android.messaging.etesian.give.GiveDrop
+@@ -52,8 +52,10 @@ import com.android.messaging.etesian.beside.BesideView
+ import com.android.messaging.etesian.beside.Talking
+ import com.android.messaging.etesian.give.GiveDrop
  import com.android.messaging.etesian.give.GiveRow
++import com.android.messaging.etesian.give.SpaceRow
  import com.android.messaging.etesian.give.Given
  import com.android.messaging.etesian.send.HintView
 +import com.android.messaging.etesian.send.HintWords
  import com.android.messaging.etesian.send.News
  import com.android.messaging.etesian.send.Summaries
  import com.android.messaging.ui.BugleActionBarActivity
-@@ -552,6 +553,7 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -69,6 +71,7 @@ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.Placing
+ import com.bompotis.etesian.messaging.ai.ChatStore
+ import com.bompotis.etesian.messaging.ai.Things
++import com.bompotis.etesian.messaging.ai.Workspace
+ import com.bompotis.etesian.messaging.chat.Account
+ import com.bompotis.etesian.messaging.chat.Chat
+ import com.bompotis.etesian.messaging.chat.Drivers
+@@ -89,6 +92,7 @@ class ChatActivity : BugleActionBarActivity() {
+         private const val TITLE = "title"
+         private const val AGENT = "agent"
+         private const val ORIGIN = "origin"
++        private const val SPACE = "space"
+         /** As many lines are read at first, and more with each look at older ones. */
+         private const val PAGE = 100
+         /** A conversation through Cloud Companion. */
+@@ -103,6 +107,8 @@ class ChatActivity : BugleActionBarActivity() {
+          */
+         fun asked(ctx: Context, agent: String?, prompt: String?, origin: AppSubject?, title: String): Intent =
+             to(ctx).putExtra(CHAT, 0L).putExtra(AGENT, agent).putExtra(PROMPT, prompt).putExtra(TITLE, title).putExtra(ORIGIN, origin?.toJson())
++        /** The conversation of the AI workspace. */
++        fun workspace(ctx: Context): Intent = to(ctx).putExtra(CHAT, 0L).putExtra(SPACE, true)
+         private fun to(ctx: Context) = Intent(ctx, ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+     }
+ 
+@@ -211,15 +217,15 @@ class ChatActivity : BugleActionBarActivity() {
+         }
+         if (saved != null && prompt != null) return finish()
+         val app = applicationContext
+-        val named = intent.getStringExtra(AGENT)
++        val named = intent.getStringExtra(AGENT); val space = intent.getBooleanExtra(SPACE, false)
+         io.execute {
+             val by = AppSubject.fromJson(intent.getStringExtra(ORIGIN).orEmpty())
+-            val id = if (prompt != null) by?.let { ChatEngine.ask(app, it, prompt, intent.getStringExtra(TITLE).orEmpty(), named, tools = !it.foreign)?.first }
++            val id = if (space) Workspace.chat(app).takeIf { it > 0 } else if (prompt != null) by?.let { ChatEngine.ask(app, it, prompt, intent.getStringExtra(TITLE).orEmpty(), named, tools = !it.foreign)?.first }
+                 else AgentStore.find(app, named, null)?.let { ChatStore.of(app).conversation(it.id) }
+             runOnUiThread {
+                 if (isFinishing) return@runOnUiThread
+                 if (id != null) return@runOnUiThread with(AgentThread(this, id))
+-                Toast.makeText(this, R.string.etesian_ai_no_backend, Toast.LENGTH_LONG).show()
++                Toast.makeText(this, if (space) R.string.etesian_space_off else R.string.etesian_ai_no_backend, Toast.LENGTH_LONG).show()
+                 startActivity(Intent(this, AiSettingsActivity::class.java))
+                 finish()
+             }
+@@ -345,6 +351,7 @@ class ChatActivity : BugleActionBarActivity() {
+                 page = p
+                 adapter.set(p.lines)
+                 (t as? AgentThread)?.let { a ->
++                    findViewById<SpaceRow>(R.id.chat_space).bind(a.chat)
+                     give.bind(if (a.givenTo.isEmpty()) null else Things.of(a.chat), a.givenTo)
+                     findViewById<View>(R.id.chat_give_add).visibility = if (a.givenTo.isEmpty()) View.GONE else View.VISIBLE
+                 }
+@@ -552,6 +559,7 @@ class ChatActivity : BugleActionBarActivity() {
          private var all: List<BesideRow> = emptyList()
          private var rows: List<BesideRow> = emptyList()
          private var placed = Placing.NONE
@@ -99,7 +289,7 @@ index 03f2505..bf05c0f 100644
          private val taps = BesideView.Taps(changed = { notifyDataSetChanged() }, reply = { findViewById<AgentBar>(R.id.etesian_agent_bar).reply(it) })
          private fun place() {
              // those from before the oldest message here come with the messages before it
-@@ -653,8 +655,16 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -653,8 +661,16 @@ class ChatActivity : BugleActionBarActivity() {
                  else if (m.html.isEmpty()) m.text.ifEmpty { if (incoming && now.busy) getString(R.string.etesian_ai_writing) else "" }
                  else Html.fromHtml(m.html, Html.FROM_HTML_MODE_COMPACT).trimEnd()
              if (m.html.isNotEmpty()) body.movementMethod = LinkMovementMethod.getInstance()
@@ -143,6 +333,216 @@ index fb90182..7b21fa3 100644
  
      /**
       * The conversation as last read. [more]: there are older lines. [badge]: a word at the end of the title bar, grey
+diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
+index ed319e0..2223f73 100644
+--- a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
++++ b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
+@@ -18,6 +18,7 @@ import com.bompotis.etesian.messaging.access.Doors
+ import com.bompotis.etesian.messaging.access.Rule
+ import com.bompotis.etesian.messaging.access.Verdict
+ import com.bompotis.etesian.messaging.ai.Agents
++import com.bompotis.etesian.messaging.ai.Desktop
+ import com.bompotis.etesian.messaging.ai.R
+ 
+ /**
+@@ -51,6 +52,7 @@ class AccessOpenActivity : Activity() {
+                 (if (chat > 0) ChatActivity.agent(this, chat, id(Agents.EXTRA_MESSAGE))
+                     else ChatActivity.asked(this, intent.getStringExtra(Agents.EXTRA_BACKEND), prompt, (who as? AppSubject)?.takeIf { prompt != null }, Agents.title(intent.getStringExtra(Agents.EXTRA_TITLE)))).setFlags(0)
+             }
++            Desktop.ACTION_OPEN -> ChatActivity.workspace(this).setFlags(0)
+             else -> Intent(this, AiSettingsActivity::class.java)
+         }
+         // Never inside another developer's app, where it could lay screens of its own over the messages. In a task of
+diff --git a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
+index d66df9e..bd19ad8 100644
+--- a/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
++++ b/src/com/android/messaging/etesian/access/AccessRequestActivity.kt
+@@ -60,7 +60,7 @@ class AccessRequestActivity : AccessScreen() {
+         super.onCreate(savedInstanceState)
+         setResult(Activity.RESULT_CANCELED)
+         val a = Access.asker(this)
+-        wanted = intent.getStringArrayExtra(EXTRA_CAPABILITIES).orEmpty().take(50).mapNotNull { Capability.of(it) }.filter { it.apps }.toSet()
++        wanted = intent.getStringArrayExtra(EXTRA_CAPABILITIES).orEmpty().take(50).mapNotNull { Capability.of(it) }.filter { it.apps && it != Capability.WORKSPACE }.toSet()
+         // one of ours needs no such request; the switch may have gone off since the app started this
+         if (a == null || !a.foreign || wanted.isEmpty() || !Access.gate.others()) { finish(); return }
+         app = a
+diff --git a/src/com/android/messaging/etesian/give/GiveRow.kt b/src/com/android/messaging/etesian/give/GiveRow.kt
+index 5e00358..5ecd0e6 100644
+--- a/src/com/android/messaging/etesian/give/GiveRow.kt
++++ b/src/com/android/messaging/etesian/give/GiveRow.kt
+@@ -96,6 +96,21 @@ object Given {
+         }
+     }
+ 
++    /** Why something can't be given to [who]; [things] and [bytes]: how much there may be. */
++    fun reason(ctx: Context, w: Why, who: String, things: Int = Thing.MOST_THINGS, bytes: Long = Thing.MOST_MESSAGE): String = when (w) {
++        Why.KIND -> ctx.getString(R.string.etesian_give_kind, who)
++        Why.NO_PICTURES -> ctx.getString(R.string.etesian_give_no_pictures, who)
++        Why.BIG -> ctx.getString(R.string.etesian_give_big, Formatter.formatShortFileSize(ctx, Thing.MOST), Formatter.formatShortFileSize(ctx, Thing.MOST_TEXT))
++        Why.EMPTY -> ctx.getString(R.string.etesian_give_empty)
++        Why.PASSWORD -> ctx.getString(R.string.etesian_give_password)
++        Why.BROKEN -> ctx.getString(R.string.etesian_give_broken)
++        Why.SCAN -> ctx.getString(R.string.etesian_give_scan)
++        Why.NO_PDF -> ctx.getString(R.string.etesian_give_no_pdf)
++        Why.GONE -> ctx.getString(R.string.etesian_give_gone)
++        Why.MANY -> ctx.getString(if (things == Thing.MOST_THINGS) R.string.etesian_give_many else R.string.etesian_space_many, things, Formatter.formatShortFileSize(ctx, bytes))
++        Why.FULL -> ctx.getString(R.string.etesian_give_full)
++    }
++
+     /** Where [place] is, behind the agent's name. */
+     fun at(ctx: Context, name: String, place: Place): String = when {
+         place.where == Where.PHONE -> ctx.getString(R.string.etesian_give_at_phone, name)
+@@ -251,7 +266,7 @@ class GiveRow(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs) {
+         v.findViewById<TextView>(R.id.give_name).text = c.name
+         v.findViewById<TextView>(R.id.give_about).apply {
+             text = when {
+-                why != null -> reason(why)
++                why != null -> Given.reason(context, why, whom.orEmpty())
+                 c.thing?.kind == Thing.Kind.LINK -> context.getString(R.string.etesian_give_address)
+                 c.busy || c.size <= 0 -> ""
+                 else -> Formatter.formatShortFileSize(context, c.size)
+@@ -266,23 +281,6 @@ class GiveRow(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs) {
+         return v
+     }
+ 
+-    private fun reason(w: Why): String {
+-        val who = whom.orEmpty()
+-        return when (w) {
+-            Why.KIND -> context.getString(R.string.etesian_give_kind, who)
+-            Why.NO_PICTURES -> context.getString(R.string.etesian_give_no_pictures, who)
+-            Why.BIG -> context.getString(R.string.etesian_give_big, Formatter.formatShortFileSize(context, Thing.MOST), Formatter.formatShortFileSize(context, Thing.MOST_TEXT))
+-            Why.EMPTY -> context.getString(R.string.etesian_give_empty)
+-            Why.PASSWORD -> context.getString(R.string.etesian_give_password)
+-            Why.BROKEN -> context.getString(R.string.etesian_give_broken)
+-            Why.SCAN -> context.getString(R.string.etesian_give_scan)
+-            Why.NO_PDF -> context.getString(R.string.etesian_give_no_pdf)
+-            Why.GONE -> context.getString(R.string.etesian_give_gone)
+-            Why.MANY -> context.getString(R.string.etesian_give_many, Thing.MOST_THINGS, Formatter.formatShortFileSize(context, Thing.MOST_MESSAGE))
+-            Why.FULL -> context.getString(R.string.etesian_give_full)
+-        }
+-    }
+-
+     companion object {
+         /** What is in [c], as things: files by their address, and all else as words. */
+         fun sources(c: ClipData?): List<Things.Source> = if (c == null) emptyList() else (0 until c.itemCount).mapNotNull { i ->
+diff --git a/src/com/android/messaging/etesian/give/SpaceRow.kt b/src/com/android/messaging/etesian/give/SpaceRow.kt
+new file mode 100644
+index 0000000..86713c8
+--- /dev/null
++++ b/src/com/android/messaging/etesian/give/SpaceRow.kt
+@@ -0,0 +1,112 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.give
++
++import android.content.Context
++import android.graphics.drawable.Drawable
++import android.os.Bundle
++import android.text.format.Formatter
++import android.util.AttributeSet
++import android.view.LayoutInflater
++import android.view.View
++import android.view.accessibility.AccessibilityNodeInfo
++import android.widget.Button
++import android.widget.ImageView
++import android.widget.LinearLayout
++import android.widget.TextView
++import com.android.messaging.R
++import com.android.messaging.etesian.AiChats
++import com.bompotis.etesian.messaging.ai.Ai
++import com.bompotis.etesian.messaging.ai.AgentStore
++import com.bompotis.etesian.messaging.ai.ChatEngine
++import com.bompotis.etesian.messaging.ai.PhoneFeatures
++import com.bompotis.etesian.messaging.ai.Thing
++import com.bompotis.etesian.messaging.ai.Things
++import com.bompotis.etesian.messaging.ai.Workspace
++
++/**
++ * Etesian: in the conversation of the AI workspace, what is in it: one line, which opens to a chip for each agent, app and thing with a way
++ * to take it out. It is filled from the desktop. In every other conversation this is not there.
++ */
++class SpaceRow(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs) {
++    private class One(val key: String, val name: String, val about: String, val refused: Boolean, val icon: Drawable?, val thing: Thing?, val out: (Context) -> Unit)
++
++    private var chat = 0L
++    private var all: List<One>? = null
++    private var open = false
++    private var round = 0
++    private var shown: Any? = null
++    private val told: () -> Unit = { post { read() } }
++
++    init {
++        orientation = VERTICAL
++        LayoutInflater.from(ctx).inflate(R.layout.etesian_space, this, true)
++        visibility = GONE
++        findViewById<View>(R.id.space_line).apply {
++            setOnClickListener { open = !open; show() }
++            accessibilityDelegate = object : View.AccessibilityDelegate() {
++                override fun onInitializeAccessibilityNodeInfo(v: View, i: AccessibilityNodeInfo) {
++                    super.onInitializeAccessibilityNodeInfo(v, i)
++                    i.className = Button::class.java.name
++                    i.addAction(if (open) AccessibilityNodeInfo.AccessibilityAction.ACTION_COLLAPSE else AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND)
++                }
++                override fun performAccessibilityAction(v: View, action: Int, args: Bundle?): Boolean {
++                    if (action != AccessibilityNodeInfo.ACTION_EXPAND && action != AccessibilityNodeInfo.ACTION_COLLAPSE) return super.performAccessibilityAction(v, action, args)
++                    open = action == AccessibilityNodeInfo.ACTION_EXPAND; show(); return true
++                }
++            }
++        }
++    }
++
++    override fun onAttachedToWindow() { super.onAttachedToWindow(); Workspace.watch(told); read() }
++    override fun onDetachedFromWindow() { Workspace.unwatch(told); super.onDetachedFromWindow() }
++
++    /** The conversation it stands in. */
++    fun bind(chat: Long) { this.chat = chat; read() }
++
++    private fun read() {
++        val chat = chat; val app = context.applicationContext; val n = ++round
++        if (chat == 0L) return
++        Given.io.execute { val l = runCatching { if (Workspace.of(app, chat)) list(app, chat) else null }.getOrNull(); post { if (n == round) { all = l; show() } } }
++    }
++
++    private fun list(app: Context, chat: Long): List<One> {
++        val by = AgentStore.all(app).associateBy { it.id }; val pm = app.packageManager; val phone = PhoneFeatures(app)
++        return AiChats.faces(app, chat).filter { !it.gone }.map { f -> One("agent:" + f.id, f.name, app.getString(R.string.etesian_agent), false, by[f.id]?.let { Ai.host?.tile(app, it) }, null) { ChatEngine.leaves(it, chat, f.id) } } +
++            Workspace.now(app).apps.map { a -> phone.stamp(a.pkg).let { there -> One("app:" + a.pkg, a.title, app.getString(if (there == null) R.string.etesian_space_gone else R.string.etesian_space_app), there == null,
++                runCatching { pm.getApplicationIcon(a.pkg) }.getOrNull(), null) { Workspace.remove(it, a.pkg) } } } +
++            Things.chips(app, Workspace.KEY).map { c -> One("thing:" + c.id, c.name, c.why?.let { Given.reason(app, it, app.getString(R.string.etesian_agents), Workspace.MOST_THINGS, Workspace.MOST_BYTES) }
++                ?: if (c.busy || c.size <= 0) "" else Formatter.formatShortFileSize(app, c.size), c.why != null, null, c.thing) { Things.remove(it, Workspace.KEY, c.id) } }
++    }
++
++    private fun show() {
++        val l = all
++        visibility = if (l == null) GONE else VISIBLE
++        if (l == null) return
++        val only = l.filter { !it.key.startsWith("agent:") }
++        findViewById<TextView>(R.id.space_line).apply {
++            text = (if (open) "▾ " else "▸ ") + if (only.isEmpty()) context.getString(R.string.etesian_space_empty) else context.getString(R.string.etesian_space_holds, Given.words(only.map { it.name }))
++            contentDescription = text.drop(2)
++        }
++        findViewById<View>(R.id.space_scroll).visibility = if (open && l.isNotEmpty()) VISIBLE else GONE
++        findViewById<View>(R.id.space_note).visibility = if (open) VISIBLE else GONE
++        val now = l.map { listOf(it.key, it.name, it.about, it.thing) }
++        if (now == shown) return
++        shown = now
++        val row = findViewById<LinearLayout>(R.id.space_chips)
++        row.removeAllViews()
++        l.forEach { o ->
++            val v = LayoutInflater.from(context).inflate(R.layout.etesian_give_chip, row, false)
++            v.findViewById<ImageView>(R.id.give_icon).let { i -> if (o.icon != null) { i.imageTintList = null; i.setImageDrawable(o.icon) } else Given.icon(i, o.thing) }
++            v.findViewById<TextView>(R.id.give_name).text = o.name
++            v.findViewById<TextView>(R.id.give_about).apply { text = o.about; visibility = if (o.about.isEmpty()) GONE else VISIBLE; if (o.refused) setTextColor(context.getColor(R.color.etesian_give_refused)) }
++            v.findViewById<Button>(R.id.give_remove).apply {
++                contentDescription = context.getString(R.string.etesian_space_out, o.name)
++                setOnClickListener { val app = context.applicationContext; Given.io.execute { o.out(app) } }
++            }
++            row.addView(v)
++        }
++    }
++}
 diff --git a/src/com/android/messaging/etesian/send/Hints.kt b/src/com/android/messaging/etesian/send/Hints.kt
 index 1d90f96..bd34580 100644
 --- a/src/com/android/messaging/etesian/send/Hints.kt

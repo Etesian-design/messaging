@@ -25,6 +25,7 @@ class AccessWords(private val ctx: Context) {
         Capability.ASSISTANT -> R.string.access_assistant
         Capability.START_AI -> R.string.access_start_ai
         Capability.AI_CHATS -> R.string.access_ai_chats
+        Capability.WORKSPACE -> R.string.access_workspace
         Capability.PHONE -> R.string.access_phone
         Capability.FEATURES -> R.string.access_features
         Capability.MCP -> R.string.access_mcp
@@ -37,6 +38,7 @@ class AccessWords(private val ctx: Context) {
         c == Capability.SEND && r == Rule.ALLOW -> s(if (model) R.string.access_send_allow_note else R.string.access_send_allow_app)
         c == Capability.NEWS && r == Rule.ALLOW -> s(R.string.access_new_messages_note)
         c == Capability.CONVERSATIONS -> s(R.string.access_conversations_note)
+        c == Capability.WORKSPACE -> s(R.string.access_workspace_note)
         c == Capability.PHONE -> s(R.string.access_phone_note)
         c == Capability.FEATURES -> s(R.string.access_features_note)
         c == Capability.MCP && r == Rule.ASK -> s(R.string.access_mcp_ask_note)
@@ -151,6 +153,10 @@ class AccessWords(private val ctx: Context) {
     /** Whether an agent called [name] may have what the user gave before it was there, or ran where it does: [files], by name, and what was made from them. */
     fun give(name: String, files: List<String>, b: Backend) = ChatEngine.Ask(ctx.resources.getQuantityString(R.plurals.access_q_give, files.size, name, files.size),
         listOf(names(files), name + ": " + runs(Place.of(b)), s(R.string.access_q_give_for)).joinToString("\n"), false)
+
+    /** Whether an agent called [name], which runs somewhere else than when the user put it in, may have what is in the workspace: [there], by name. */
+    fun workspace(name: String, there: List<String>, b: Backend) = ChatEngine.Ask(s(R.string.access_q_workspace, name),
+        listOf(names(there), s(R.string.access_q_workspace_moved, name), name + ": " + runs(Place.of(b)), s(R.string.access_q_workspace_for)).joinToString("\n"), false)
 
     /** "“a.pdf”, “b.jpg” and 3 more". */
     fun names(all: List<String>): String = all.asReversed().distinct().let { files -> files.take(3).joinToString(", ") { "“$it”" }.let { if (files.size <= 3) it else ctx.resources.getQuantityString(R.plurals.access_and_more, files.size - 3, it, files.size - 3) } }

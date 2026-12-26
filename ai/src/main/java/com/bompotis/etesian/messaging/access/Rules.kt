@@ -41,6 +41,8 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
     START_AI("start_ai_chats", true, false),
     /** Search the AI chats. */
     AI_CHATS("ai_chats", true, false),
+    /** See and change what is in the AI workspace, and ask there: Etesian's desktop alone ([AppSubject.desktop]). */
+    WORKSPACE("workspace", true, false),
     /** Search the rest of the phone through Etesian Glance. */
     PHONE("phone", false, true),
     /** Use what other apps offer ([com.bompotis.etesian.messaging.ai.FeatureBox]), of those the user put into the AI workspace, and only there. */
@@ -52,6 +54,8 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
 
     companion object {
         fun of(id: String?): Capability? = entries.firstOrNull { it.id == id }
+        /** What an app can be allowed at all, as its page and its question have it. */
+        fun of(app: AppSubject): List<Capability> = entries.filter { it.apps && (it != WORKSPACE || app.desktop) }
         /** The kinds of messages: what reading one of them needs. */
         val MESSAGES: Set<Capability> = setOf(TEXTS, CHATS, ENCRYPTED)
         /** Those the user also chooses the people for: whose messages, or who is written to. */
@@ -81,14 +85,16 @@ object Self : Subject {
  * ([shared], its name) can use each other's access, so they are one subject. [stamp] is when it was installed: an app
  * that was removed and installed again starts anew. [glance]: Etesian Glance, signed as Messaging is. [foreign]:
  * another developer's app: it has only what the user gave it when it asked, and that only while the user lets such
- * apps in at all ([Rules.others]).
+ * apps in at all ([Rules.others]). [desktop]: Etesian's home screen ([Kin.DESKTOP]).
  */
 data class AppSubject(val pkg: String, val cert: String, override val stamp: String, val shared: String = "",
-                      val glance: Boolean = false, val foreign: Boolean = false) : Subject {
+                      val glance: Boolean = false, val foreign: Boolean = false, val desktop: Boolean = false) : Subject {
     override val key get() = PREFIX + (if (shared.isEmpty()) pkg else "uid:$shared") + "@" + cert
 
     /** Glance keeps what it could do before there were rules; what is new asks. */
     override fun default(c: Capability) = when {
+        // there is no way to fill the workspace but the desktop, and what comes from there is the user's own drag
+        c == Capability.WORKSPACE -> if (desktop) Rule.ALLOW else Rule.DENY
         foreign || c == Capability.NEWS -> Rule.DENY
         glance && c != Capability.ENCRYPTED && c != Capability.SEND -> Rule.ALLOW
         else -> Rule.ASK

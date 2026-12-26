@@ -66,6 +66,9 @@ object Give {
         return Part(t.id, cut(if (whole || !tools) most else most / 2), cut(minOf(most, 600)))
     }
 
+    /** The same where there are many: only what it is, to be read when it is wanted. */
+    fun name(t: Thing): Part = Part(t.id, about(t).apply { if (t.chars > 0) put("characters", t.chars) }.toString())
+
     /** How much of [text] an agent without tools gets; null: all of it. */
     fun got(text: String, most: Int): Int? = within(text, most).length.takeIf { it < text.length }
 

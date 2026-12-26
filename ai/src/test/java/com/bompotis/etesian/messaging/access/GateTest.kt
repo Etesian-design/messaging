@@ -30,13 +30,15 @@ class GateTest {
 
     @Test fun defaults() {
         for (c in Capability.entries) {
-            assertEquals(c.name, if (c.apps && c != Capability.NEWS) Rule.ASK else Rule.DENY, gate.rule(mine, c))
-            assertEquals(c.name, if (!c.apps || c == Capability.NEWS) Rule.DENY else if (c == Capability.ENCRYPTED || c == Capability.SEND) Rule.ASK else Rule.ALLOW, gate.rule(glance, c))
+            assertEquals(c.name, if (c.apps && c != Capability.NEWS && c != Capability.WORKSPACE) Rule.ASK else Rule.DENY, gate.rule(mine, c))
+            assertEquals(c.name, if (!c.apps || c == Capability.NEWS || c == Capability.WORKSPACE) Rule.DENY else if (c == Capability.ENCRYPTED || c == Capability.SEND) Rule.ASK else Rule.ALLOW, gate.rule(glance, c))
             assertEquals(c.name, Rule.DENY, gate.rule(foreign, c))
             assertEquals(c.name, Rule.DENY, gate.rule(null, c))
             assertEquals(c.name, Rule.ALLOW, gate.rule(Self, c))
             assertEquals(c.name, if (!c.models || c == Capability.ENCRYPTED || c == Capability.NEWS) Rule.DENY else if (c == Capability.FEATURES) Rule.ALLOW else Rule.ASK, gate.rule(cloud, c))
         }
+        // the desktop, and nobody else, has the workspace
+        assertEquals(Rule.ALLOW, gate.rule(mine.copy(desktop = true), Capability.WORKSPACE)); assertTrue(Capability.WORKSPACE in Capability.of(mine.copy(desktop = true))); assertFalse(Capability.WORKSPACE in Capability.of(mine))
         assertEquals(setOf(Capability.TEXTS, Capability.CHATS, Capability.PHONE, Capability.FEATURES), Capability.entries.filter { gate.rule(local, it) == Rule.ALLOW }.toSet())
         assertEquals(Rule.DENY, gate.rule(local, Capability.ENCRYPTED))
     }

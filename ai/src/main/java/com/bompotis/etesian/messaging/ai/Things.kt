@@ -69,7 +69,7 @@ object Things {
     /** [f] is told, on the main thread, of a conversation whose chips changed. */
     fun watch(f: (String) -> Unit) { watchers += f }
     fun unwatch(f: (String) -> Unit) { watchers -= f }
-    private fun tell(key: String) = main.post { watchers.forEach { it(key) } }
+    private fun tell(key: String) { main.post { watchers.forEach { it(key) } }; if (key == Workspace.KEY) Workspace.changed() }
 
     private fun folder(ctx: Context) = File(ctx.noBackupFilesDir, FOLDER)
     private fun file(ctx: Context, id: String, end: String = "") = File(folder(ctx), id.filter { it in '0'..'9' || it in 'a'..'f' } + end)
@@ -130,20 +130,21 @@ object Things {
     /** The same for every conversation with people that is [gone]. */
     fun forget(ctx: Context, gone: (String) -> Boolean) = synchronized(this) { load(ctx); chips.keys.filter { it.startsWith("beside:") && gone(it.removePrefix("beside:")) } }.forEach { forget(ctx, it) }
 
-    /** Something from outside: a file by its content address, or a text. */
-    class Source(val uri: Uri? = null, val text: String = "")
+    /** Something from outside: a file by its content address, or a text; [title]: what the text is called, where it has a name. */
+    class Source(val uri: Uri? = null, val text: String = "", val title: String = "")
 
     /**
      * Puts [all] above the text field of the conversation [key], each as a chip that is copied now. [over] is run on the main
-     * thread when nothing is needed any more of who gave it, whatever came of it.
+     * thread when nothing is needed any more of who gave it, whatever came of it. In the [Workspace] what is there already is not added again.
+     * Returns the numbers of the chips.
      */
-    fun give(ctx: Context, key: String, all: List<Source>, over: () -> Unit = {}) {
+    fun give(ctx: Context, key: String, all: List<Source>, over: () -> Unit = {}): List<Long> {
         val app = ctx.applicationContext
         val new = synchronized(this) {
             load(app)
             val l = chips.getOrPut(key) { ArrayList() }
-            val free = (Thing.MOST_THINGS - l.count { it.why == null }).coerceAtLeast(0)
-            val c = all.take(free).map { s -> Chip(++next, if (s.uri == null) nameOf(app, s.text) else app.getString(R.string.ai_thing_copying)) to s }
+            val free = ((if (key == Workspace.KEY) Workspace.MOST_THINGS else Thing.MOST_THINGS) - l.count { it.why == null }).coerceAtLeast(0)
+            val c = all.take(free).map { s -> Chip(++next, if (s.uri == null) nameOf(app, s) else app.getString(R.string.ai_thing_copying)) to s }
             l += c.map { it.first }
             if (all.size > free) l += Chip(++next, app.resources.getQuantityString(R.plurals.ai_thing_more, all.size - free, all.size - free), why = Why.MANY)
             c
@@ -159,7 +160,9 @@ object Things {
                 synchronized(this) {
                     // taken away meanwhile: the file goes with the next sweep
                     val l = chips[key]; val at = l?.indexOfFirst { it.id == c.id } ?: -1
-                    if (at >= 0) { l!![at] = r.thing?.let { Chip(c.id, it.name, it.size, it) } ?: Chip(c.id, if (s.uri != null && name == c.name) app.getString(R.string.ai_thing_file) else name, size, why = r.why); runCatching { save(app) } }
+                    val twin = if (key == Workspace.KEY && at >= 0) r.thing?.let { t -> l!!.any { o -> o.thing?.let { it.name == t.name && it.kind == t.kind && it.size == t.size && it.chars == t.chars && same(file(app, it.id), file(app, t.id)) } == true } } else null
+                    if (twin == true) l!!.removeAt(at)
+                    else if (at >= 0) { l!![at] = r.thing?.let { Chip(c.id, it.name, it.size, it) } ?: Chip(c.id, if (s.uri != null && name == c.name) app.getString(R.string.ai_thing_file) else name, size, why = r.why); runCatching { save(app) } }
                     held -= id
                 }
                 tell(key)
@@ -167,8 +170,12 @@ object Things {
             sweep(app)
             main.post { over() }
         }
+        return new.map { it.first.id }
     }
 
+    private fun same(a: File, b: File) = runCatching { a.length() == b.length() && a.readBytes().contentEquals(b.readBytes()) }.getOrDefault(false)
+
+    private fun nameOf(ctx: Context, s: Source): String = if (s.title.isNotBlank()) Thing.name(s.title.replace('/', ' ').replace('\\', ' '), ctx.getString(R.string.ai_thing_text)) else nameOf(ctx, s.text)
     private fun nameOf(ctx: Context, text: String): String = Thing.address(text)?.let { Thing.addressName(it) } ?: Thing.name(text.trim().take(200).replace('/', ' ').replace('\\', ' ').let { if (it.length > 40) it.take(39) + "…" else it }, ctx.getString(R.string.ai_thing_text))
 
     private fun copy(ctx: Context, key: String, id: String, s: Source, known: (String, Long) -> Unit): Thing {
@@ -179,7 +186,7 @@ object Things {
             if (s.text.length > Thing.MOST_CHARS) throw Refused(Why.BIG)
             val url = Thing.address(s.text); val t = url ?: s.text
             file(ctx, id).writeText(t)
-            return Thing(id, nameOf(ctx, s.text), if (url != null) Thing.Kind.LINK else Thing.Kind.TEXT, "text/plain", t.toByteArray().size.toLong(), t.length)
+            return Thing(id, nameOf(ctx, s), if (url != null) Thing.Kind.LINK else Thing.Kind.TEXT, "text/plain", t.toByteArray().size.toLong(), t.length)
         }
         val got = fetch(ctx, s.uri, id)
         val raw = got.file
@@ -187,7 +194,7 @@ object Things {
             val used = ready(ctx, key).sumOf { it.size }
             known(got.name, raw.length())
             if (raw.length() == 0L) throw Refused(Why.EMPTY)
-            if (used + raw.length() > Thing.MOST_MESSAGE) throw Refused(Why.MANY)
+            if (used + raw.length() > if (key == Workspace.KEY) Workspace.MOST_BYTES else Thing.MOST_MESSAGE) throw Refused(Why.MANY)
             val kind = Thing.kind(got.mime, got.name, raw.inputStream().use { it.readNBytes(4096) }) ?: throw Refused(Why.KIND)
             val thing = Thing(id, got.name, kind, got.mime, raw.length())
             return when (kind) {

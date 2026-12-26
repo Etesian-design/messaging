@@ -1,5 +1,5 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index be8cec5..1e1c4d4 100644
+index e4ba17e..daccec2 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
 @@ -19,10 +19,6 @@
@@ -13,7 +13,7 @@ index be8cec5..1e1c4d4 100644
      <!-- Application holds CPU wakelock while working in background -->
      <uses-permission android:name="android.permission.WAKE_LOCK" />
      <!-- Application needs SMS/MMS permissions -->
-@@ -341,20 +337,20 @@
+@@ -346,20 +342,20 @@
  
          <provider
              android:name=".datamodel.MessagingContentProvider"
@@ -37,7 +37,7 @@ index be8cec5..1e1c4d4 100644
              android:exported="false"
              android:grantUriPermissions="true" />
  
-@@ -366,7 +362,7 @@
+@@ -371,7 +367,7 @@
               permission. The authority is the app's id and ".agents". -->
          <provider
              android:name="com.bompotis.etesian.messaging.ai.AgentsProvider"
@@ -46,7 +46,14 @@ index be8cec5..1e1c4d4 100644
              android:exported="true"
              android:permission="com.bompotis.etesian.permission.AGENTS" />
          <!-- Etesian: the agents' pages, and those of the AI services and MCP servers, from Settings and a conversation. -->
-@@ -384,7 +380,7 @@
+@@ -389,13 +385,13 @@
+              signed with another key: the provider looks at who calls each time (etesian-messaging-ai's Kin). -->
+         <provider
+             android:name="com.bompotis.etesian.messaging.ai.WorkspaceProvider"
+-            android:authorities="com.android.messaging.workspace"
++            android:authorities="${applicationId}.workspace"
+             android:exported="true" />
+         <!-- Etesian: what the user gives to agents (etesian-messaging-ai's Things). One of them is shown by the app the user
               opens it with, and to no other; the text of a PDF is taken out in a process that can do nothing else. -->
          <provider
              android:name="com.bompotis.etesian.messaging.ai.ThingProvider"
@@ -55,7 +62,7 @@ index be8cec5..1e1c4d4 100644
              android:exported="false"
              android:grantUriPermissions="true" />
          <service
-@@ -435,7 +431,7 @@
+@@ -446,7 +442,7 @@
               authority is the app's id and ".search". -->
          <provider
              android:name=".etesian.search.SearchProvider"
@@ -64,7 +71,7 @@ index be8cec5..1e1c4d4 100644
              android:exported="true"
              android:permission="com.bompotis.etesian.permission.SEARCH_MESSAGES" />
          <!-- Etesian: opens a conversation the search API found, at the message. -->
-@@ -536,7 +532,7 @@
+@@ -556,7 +552,7 @@
          </activity-alias>
          <provider
              android:name=".etesian.search.OtherAppsSearchProvider"
@@ -73,7 +80,7 @@ index be8cec5..1e1c4d4 100644
              android:enabled="false"
              android:exported="true">
              <intent-filter>
-@@ -545,7 +541,7 @@
+@@ -565,7 +561,7 @@
          </provider>
          <provider
              android:name="com.bompotis.etesian.messaging.ai.OtherAppsAgentsProvider"
