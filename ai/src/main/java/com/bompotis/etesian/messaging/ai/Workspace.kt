@@ -123,6 +123,12 @@ object Workspace {
 
     // ---- the desktop ----
 
+    /** The desktop shows the newest answer; [shown] is told, on any thread, when it begins to. */
+    val showing = Showing { shown?.invoke() }
+    @Volatile var shown: (() -> Unit)? = null
+    /** Whether the user reads [chat] on the desktop now. */
+    fun onScreen(ctx: Context, chat: Long) = showing.on && of(ctx, chat)
+
     /**
      * What the desktop itself offers: the windows that are in the workspace with everything else. The user put them there, so this is not one of
      * [apps], and goes with the last window: the desktop says nothing of itself then.

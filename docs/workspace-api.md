@@ -21,18 +21,20 @@ The authority is Messaging's application id and `.workspace`: `com.android.messa
 `PackageManager.resolveContentProvider` finds. When there is none, there is no AI workspace: offer nothing.
 
 All calls are `resolver.call(authority, method, arg, null)`, with `arg` a JSON object or null. The `Bundle` has a string `result`
-or a string `error`, both JSON. Call it off the main thread: a file is copied, and an app is asked, while you wait.
+or a string `error`, both JSON. Call it off the main thread: a file is copied, and an app is asked, while you wait. Better still, call it
+through `acquireUnstableContentProviderClient`: when Messaging is ended in the middle, for an update or for memory, your process stays.
 
 | Method | `arg` | `result` |
 |---|---|---|
 | `workspace/state` | | See below. The only call that works while the workspace is off |
-| `workspace/agents` | | `agents`: every agent of the user: `agent` (its id), `name`, `in` (it is in the workspace), `ready` (it can answer), `runs` (a line on where it runs), `face` (the address of its [picture](#faces)) |
+| `workspace/agents` | | `agents`: every agent of the user: `agent` (its id), `name`, `in` (it is in the workspace), `ready` (it can answer), `runs` (a line on where it runs), `place` (`phone`, `own`: a server of the user's, or `service`) and `host` (the server or service, empty for the phone), `face` (the address of its [picture](#faces)) |
 | `workspace/apps` | | `apps`: every app that offers something: `package`, `title`, `reads` and `prepares` (lines for the user), `in` |
 | `workspace/add` | one of `agents` (a list of ids), `agent` (id), `app` (package), `text` with an optional `title`, `from` and `note`, `uri` (a content URI) | For an app its lines, for a text or file its item, for one that is there already `already` true |
 | `workspace/remove` | one of `agents`, `agent`, `app`, `item` (id) | Empty, also when it was not there |
 | `workspace/ask` | `text` | Empty. The text stands in the conversation as the user's message, and the agents answer there |
 | `workspace/answer` | | The user's last words there and what was [answered](#the-answer) |
 | `workspace/open` | `button` (its id in the answer) | Empty. The `Bundle` has a `PendingIntent` as `intent`: see [Buttons](#buttons) |
+| `workspace/hide` | `at` | Empty. The answer is [not on the screen](#while-it-is-on-the-screen) any more |
 | `workspace/stop` | | Empty. Whoever is answering stops, and nobody speaks after it. Nothing happens when nobody is |
 
 Adding never replaces anything, and the same thing twice is one. There is room for 12 apps, and 40 things or 100 MB. An event is a text: its title,
@@ -48,7 +50,7 @@ With `agents` either all of them are added or, when one does not exist, none.
 
 ```json
 {"on": true,
- "agents": [{"agent": "…", "name": "Anna", "face": "content://…", "in": true, "ready": true, "runs": "Runs on your own server, 192.168.1.10"}],
+ "agents": [{"agent": "…", "name": "Anna", "face": "content://…", "in": true, "ready": true, "runs": "Runs on your own server, 192.168.1.10", "place": "own", "host": "192.168.1.10"}],
  "apps": [{"package": "org.lineageos.etar", "title": "Calendar", "reads": "…", "prepares": "…", "there": true}],
  "items": [{"item": "f9d38c5b3003", "name": "Dentist", "size": 58, "kind": "text", "from": "org.lineageos.etar", "app": "Calendar", "note": "Event, today 14:00"}],
  "writing": false, "asks": false}
@@ -83,6 +85,21 @@ Messaging, and what each agent answered, in the order they spoke.
   `problem` (why, in the user's language), or `done`. `state` beside `answers` is about the whole exchange: `writing` until the last
   agent is done, `asks`, `stopped` or `done`.
 - An agent that has nothing to add is not there. `waiting`: the names of agents that speak only once the user lets them go on, in the conversation.
+
+### While it is on the screen
+
+The user reads an answer where it stands. While the desktop shows it, Messaging gives no notification of it, makes no sound and does not count it as
+unread, as for a conversation that is open. For that, give extras with every `workspace/answer` as long as the answer is in sight:
+
+```kotlin
+resolver.call(authority, "workspace/answer", null, Bundle().apply { putBinder("showing", token); putLong("since", since) })
+```
+
+`token` is any `Binder` of the desktop's, the same each time: when its process ends, so does the showing. `since` is when it came on the
+screen, by `SystemClock.elapsedRealtime()`. When it is out of sight (the menu closes, another page opens, the screen goes off), call `workspace/hide` with
+`at`, the time by the same clock. An answer that was asked for before that does not count any more. Asking without these extras ends it too.
+
+A question that waits for the user still gives its notification: it is answered in the conversation alone.
 
 ### Buttons
 
@@ -130,6 +147,9 @@ off, when something goes in or out, and when `writing` or `asks` changes.
 
 For the answer register one for `content://<authority>/answer`, and ask for the answer when it is told. While an agent writes it is told at most
 twice a second, and once more after the last change. Android tells apps in the background later.
+
+Nothing is told when Messaging is ended in the middle of an answer. So ask again by yourself every few seconds while `state` is `writing` and you
+hear nothing: it is `stopped` then.
 
 ## Opening it
 

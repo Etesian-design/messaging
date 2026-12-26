@@ -56,6 +56,7 @@ object ChatEngine {
         @Volatile var speaker = ""
         @Volatile var status = ""
         @Volatile var pending: Pair<Ask, CompletableFuture<Reply>>? = null
+        @Volatile var asker = ""
         /** The answer being written: its message id and text so far (saved to the store only now and then). */
         @Volatile var replyId = 0L
         val answer = StringBuilder()
@@ -110,6 +111,8 @@ object ChatEngine {
     fun status(chat: Long): String = turns[chat]?.status?.takeIf { it.isNotEmpty() } ?: lastStatus[chat].orEmpty()
     /** The question a tool waits for; null when none waits. */
     fun pending(chat: Long): Ask? = turns[chat]?.pending?.takeIf { !it.second.isDone }?.first
+    /** In a group: the agent that asks it. */
+    fun asker(chat: Long): String = turns[chat]?.asker.orEmpty()
     /** The text of an answer still being written (the store has it only every second or so). */
     fun live(id: Long): String? = turns.values.firstOrNull { it.replyId == id }?.let { t -> synchronized(t.answer) { t.answer.toString() } }
         ?: asked[id]?.let { a -> synchronized(a.text) { a.text.toString() } }
@@ -645,6 +648,7 @@ object ChatEngine {
             val f = CompletableFuture<Reply>()
             c.alsoCancel += { f.complete(Reply.NO) }
             if (c.cancelled) return Reply.NO
+            turn.asker = seat?.name.orEmpty()
             turn.pending = ask to f
             tell(chat) { it.state(chat) }
             onNews?.invoke(chat, true, false)

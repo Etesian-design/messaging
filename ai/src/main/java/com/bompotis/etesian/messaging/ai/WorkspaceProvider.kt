@@ -16,6 +16,7 @@ import com.bompotis.etesian.messaging.access.Access
 import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Kin
 import com.bompotis.etesian.messaging.access.Place
+import com.bompotis.etesian.messaging.access.Where
 import java.io.FileNotFoundException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -38,8 +39,13 @@ object Desktop {
     /** Gives a PendingIntent, [INTENT], for a button of the answer. */
     const val OPEN = "workspace/open"
     const val STOP = "workspace/stop"
-    val METHODS = setOf(STATE, AGENTS, APPS, ADD, REMOVE, ASK, ANSWER, OPEN, STOP)
+    /** The answer is not on the desktop's screen any more, since "at". */
+    const val HIDE = "workspace/hide"
+    val METHODS = setOf(STATE, AGENTS, APPS, ADD, REMOVE, ASK, ANSWER, OPEN, STOP, HIDE)
     const val INTENT = "intent"
+    /** With [ANSWER], in the extras: a Binder of the desktop's, which shows the answer it asks for until it says [HIDE], and since when. */
+    const val SHOWING = "showing"
+    const val SINCE = "since"
     /** The picture of an agent, by its id, below the provider's address. */
     const val FACE = "face"
     /** The least time between two notices of an answer that is being written. */
@@ -78,6 +84,9 @@ object Desktop {
     }
 
     private const val NOTE = 80
+
+    /** Where an agent runs, in a word. */
+    val PLACES = mapOf(Where.PHONE to "phone", Where.OWN to "own", Where.ELSEWHERE to "service")
 
     /** The newest exchange [x] as the desktop shows it. [busy]: somebody is speaking or about to; [stopped]: the user ended it; [waiting]: who has still to speak when the user says so. */
     fun answer(x: Exchange?, busy: Boolean, asks: Boolean, stopped: Boolean, waiting: List<String>): JSONObject = if (x == null) JSONObject() else JSONObject()
@@ -132,13 +141,16 @@ class WorkspaceProvider : ContentProvider() {
         if (method !in Desktop.METHODS) return no(Desktop.NOT_FOUND, "No such method: $method")
         val o = runCatching { JSONObject(arg.orEmpty().ifBlank { "{}" }) }.getOrElse { return no(Desktop.NOT_UNDERSTOOD, "Not JSON") }
         val id = android.os.Binder.clearCallingIdentity()
-        return try { out.apply { putString(Features.RESULT, run(app, method, o, this).toString()) } }
+        return try { Ai.started(app)
+            if (method == Desktop.ANSWER) extras?.getBinder(Desktop.SHOWING).let { b -> Workspace.showing.asked(b?.let(Showing::Process), extras?.getLong(Desktop.SINCE) ?: 0) }
+            out.apply { putString(Features.RESULT, run(app, method, o, this).toString()) } }
             catch (e: Desktop.No) { no(e.code, e.message.orEmpty()) }
             catch (e: Exception) { android.util.Log.w("MessagingWorkspace", "$method: ${e.javaClass.simpleName}"); no(Desktop.FAILED, "It did not work") }
             finally { android.os.Binder.restoreCallingIdentity(id) }
     }
 
     private fun run(app: Context, method: String, o: JSONObject, out: Bundle): JSONObject {
+        if (method == Desktop.HIDE) { Workspace.showing.hidden(o.optLong("at")); return JSONObject() }
         val on = Workspace.on(app)
         if (method == Desktop.STATE) return if (on) now(app) else JSONObject().put("on", false).put("can_be_on", Workspace.can(app))
         if (!on) throw Desktop.No(Desktop.OFF, "The AI workspace is off")
@@ -168,7 +180,7 @@ class WorkspaceProvider : ContentProvider() {
         val there = ChatEngine.present(app, Workspace.chat(app))
         return JSONArray(AgentStore.all(app).filter { all || it.id in there }.map { a ->
             val b = AgentStore.on(app, a)
-            JSONObject().put("agent", a.id).put("name", there[a.id] ?: a.name).put("face", face(app, a)).put("in", a.id in there).put("ready", b != null).apply { if (b != null) put("runs", Access.words(app).runs(Place.of(b))) }
+            JSONObject().put("agent", a.id).put("name", there[a.id] ?: a.name).put("face", face(app, a)).put("in", a.id in there).put("ready", b != null).apply { if (b != null) Place.of(b).let { p -> put("runs", Access.words(app).runs(p)).put("place", Desktop.PLACES[p.where]).put("host", p.name) } }
         })
     }
 
@@ -207,6 +219,7 @@ class WorkspaceProvider : ContentProvider() {
         val id = uri.pathSegments.takeIf { it.size == 2 && it[0] == Desktop.FACE }?.get(1)
         val token = android.os.Binder.clearCallingIdentity()
         try {
+            Ai.started(app)
             val png = if (!may || mode != "r" || id == null || !Workspace.on(app)) null else AgentStore.get(app, id)?.let { Ai.host?.face(app, it, FACE_PX) }
             if (png == null) throw FileNotFoundException("No such picture")
             return openPipeHelper(uri, "image/png", null, png) { to, _, _, _, b -> runCatching { ParcelFileDescriptor.AutoCloseOutputStream(to).use { b!!.compress(Bitmap.CompressFormat.PNG, 100, it) } } }

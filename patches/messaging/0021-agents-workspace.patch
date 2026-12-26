@@ -217,6 +217,66 @@ index b0fc5e2..e5285b3 100644
      <string name="etesian_hint_no_app">No app on this phone opens that</string>
      <string name="etesian_summarise">Summarise unread messages</string>
      <string name="etesian_summary_title">Summary by <xliff:g id="agent">%1$s</xliff:g>. Only you see this.</string>
+diff --git a/src/com/android/messaging/BugleApplication.java b/src/com/android/messaging/BugleApplication.java
+index 1f218da..975a220 100644
+--- a/src/com/android/messaging/BugleApplication.java
++++ b/src/com/android/messaging/BugleApplication.java
+@@ -71,6 +71,11 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
+                 new com.android.messaging.etesian.beside.Talking(this));
+         com.bompotis.etesian.messaging.ai.Ai.INSTANCE.setOutbox(
+                 new com.android.messaging.etesian.send.Outgoing(this));
++        // Etesian: for the desktop, which may ask before any of the app's screens was open
++        com.bompotis.etesian.messaging.ai.Ai.INSTANCE.setStart(context -> {
++            com.android.messaging.etesian.AiChats.INSTANCE.init(context);
++            return kotlin.Unit.INSTANCE;
++        });
+         com.android.messaging.etesian.send.Written.INSTANCE.start(this);
+         com.android.messaging.etesian.send.Drafts.INSTANCE.start(this);
+         com.android.messaging.etesian.send.AppCalls.INSTANCE.start(this);
+diff --git a/src/com/android/messaging/etesian/AgentNotifier.kt b/src/com/android/messaging/etesian/AgentNotifier.kt
+index 55626d1..600dac4 100644
+--- a/src/com/android/messaging/etesian/AgentNotifier.kt
++++ b/src/com/android/messaging/etesian/AgentNotifier.kt
+@@ -32,6 +32,7 @@ import com.bompotis.etesian.messaging.ai.Chat
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.ChatStore
+ import com.bompotis.etesian.messaging.ai.ToolJson
++import com.bompotis.etesian.messaging.ai.Workspace
+ import com.bompotis.etesian.messaging.ai.Who
+ import java.util.concurrent.Executors
+ 
+@@ -54,12 +55,20 @@ object AgentNotifier {
+     fun news(ctx: Context, chat: Long, asks: Boolean, more: Boolean = false) {
+         if (AiChats.open != chat) io.execute {
+             if (AiChats.open == chat) return@execute
++            // the desktop shows it; a question can't be answered there
++            if (!asks && Workspace.onScreen(ctx, chat)) { ChatStore.of(ctx).markSeen(chat); AiChats.refresh(); return@execute }
+             val beside = ChatStore.of(ctx).chat(chat)?.beside.orEmpty()
+             if (beside.isNotEmpty()) { if (AgentBar.open != beside) beside(ctx, chat, beside, asks, more); return@execute }
+             if (!asks) { ChatStore.of(ctx).unread(chat); AiChats.refresh() }
+             show(ctx, chat, asks, more = more)
+         }
+     }
++    /** The desktop shows the workspace's answer from now on: it is read there, unless a question waits. */
++    fun shown(ctx: Context) = io.execute {
++        val chat = Workspace.now(ctx).chat
++        if (ChatEngine.pending(chat) != null || !Workspace.onScreen(ctx, chat)) return@execute
++        ChatStore.of(ctx).markSeen(chat); nm(ctx).cancel(TAG, chat.toInt()); AiChats.refresh()
++    }
+     fun cancel(ctx: Context, chat: Long) { io.execute { nm(ctx).cancel(TAG, chat.toInt()) } }
+ 
+     /**
+@@ -100,8 +109,8 @@ object AgentNotifier {
+         val people = HashMap<String, Person>()
+         fun person(name: String) = people.getOrPut(name) { faces.firstOrNull { it.name == name }.let { f ->
+             Person.Builder().setName(name).setKey("agent:${f?.id}").setBot(true).setIcon(f?.let { Tile.read(ctx, AiChats.picture(it), px) }?.let(IconCompat::createWithBitmap)).build() } }
+-        // a question, or why there is no answer: in a group it says itself who wants what
+-        val it = person(if (group) name else faces.first().name)
++        // who asks; why there is no answer is of nobody in a group
++        val it = person(if (group) (if (asks) ChatEngine.asker(chat) else "").ifEmpty { name } else faces.first().name)
+         val style = NotificationCompat.MessagingStyle(Person.Builder().setName(ctx.getString(R.string.etesian_agent_me)).setKey("me").build())
+         if (c.kind == Chat.APP || group) style.setConversationTitle(name).setGroupConversation(true)
+         news.forEach { l -> style.addMessage(if (l.html.isEmpty()) l.text else Html.fromHtml(l.html, Html.FROM_HTML_MODE_COMPACT).toString().trim(), l.time, if (l.side == ChatThread.Side.OUT) null else if (group) person(l.sender) else it) }
 diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
 index e785701..3582fb9 100644
 --- a/src/com/android/messaging/etesian/AgentThread.kt
@@ -257,10 +317,26 @@ index e785701..3582fb9 100644
              val who = w.names.joinToString(", ")
              return ChatThread.Now(if (w.paused) app.getString(R.string.etesian_group_paused, Round.MOST, who) else listOf(status, app.getString(R.string.etesian_group_waiting, who)).filter { it.isNotEmpty() }.joinToString("\n"),
 diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
-index d3b7443..629c0a3 100644
+index d3b7443..58d5570 100644
 --- a/src/com/android/messaging/etesian/AiChats.kt
 +++ b/src/com/android/messaging/etesian/AiChats.kt
-@@ -78,6 +78,7 @@ object AiChats : ChatSource {
+@@ -41,6 +41,7 @@ import com.bompotis.etesian.messaging.ai.Message
+ import com.bompotis.etesian.messaging.ai.Things
+ import com.bompotis.etesian.messaging.ai.ToolJson
+ import com.bompotis.etesian.messaging.ai.Who
++import com.bompotis.etesian.messaging.ai.Workspace
+ import java.util.concurrent.ConcurrentHashMap
+ import java.util.concurrent.Executors
+ 
+@@ -71,18 +72,20 @@ object AiChats : ChatSource {
+     fun id(chat: Long) = "$PREFIX$chat"
+     fun chatOf(id: String) = id.removePrefix(PREFIX).toLongOrNull() ?: 0L
+ 
+-    override fun init(ctx: Context) {
++    @Synchronized override fun init(ctx: Context) {
+         if (app != null) return
+         val a = ctx.applicationContext
+         app = a
          Ai.init(a)
          Ai.host = object : Ai.Host {
              override fun tile(ctx: Context, a: Agent) = Tile(ctx, picture(ctx, a))
@@ -268,6 +344,12 @@ index d3b7443..629c0a3 100644
              override fun chat(ctx: Context, chat: Long) = ChatActivity.agent(ctx, chat)
              override fun app(ctx: Context, chat: Chat) = Tile(ctx, picture(ctx, chat))
              override fun access(ctx: Context, agent: String) = AccessSettingsActivity.page(ctx, Who.agent(agent))
+         }
+         ChatEngine.onWork = { AgentJob.keep(a, it) }
++        Workspace.shown = { AgentNotifier.shown(a) }
+         ChatEngine.onNews = { chat, asks, more -> AgentNotifier.news(a, chat, asks, more) }
+         // a streaming answer changes many times a second: the list is read at most twice a second
+         ChatEngine.onChange {
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
 index 03f2505..43b4c40 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
@@ -481,7 +563,7 @@ index 5e00358..5ecd0e6 100644
          fun sources(c: ClipData?): List<Things.Source> = if (c == null) emptyList() else (0 until c.itemCount).mapNotNull { i ->
 diff --git a/src/com/android/messaging/etesian/give/SpaceRow.kt b/src/com/android/messaging/etesian/give/SpaceRow.kt
 new file mode 100644
-index 0000000..ac21ebb
+index 0000000..092583b
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/give/SpaceRow.kt
 @@ -0,0 +1,113 @@
@@ -562,7 +644,7 @@ index 0000000..ac21ebb
 +    private fun list(app: Context, chat: Long): List<One> {
 +        val by = AgentStore.all(app).associateBy { it.id }; val pm = app.packageManager; val phone = PhoneFeatures(app)
 +        return AiChats.faces(app, chat).filter { !it.gone }.map { f -> One("agent:" + f.id, f.name, app.getString(R.string.etesian_agent), false, by[f.id]?.let { Ai.host?.tile(app, it) }, null) { ChatEngine.leaves(it, chat, f.id) } } +
-+            Workspace.now(app).apps.map { a -> phone.stamp(a.pkg).let { there -> One("app:" + a.pkg, a.title, app.getString(if (there == null) R.string.etesian_space_gone else R.string.etesian_space_app), there == null,
++            Workspace.apps(app).map { a -> phone.stamp(a.pkg).let { there -> One("app:" + a.pkg, a.title, app.getString(if (there == null) R.string.etesian_space_gone else R.string.etesian_space_app), there == null,
 +                runCatching { pm.getApplicationIcon(a.pkg) }.getOrNull(), null) { Workspace.remove(it, a.pkg) } } } +
 +            Things.chips(app, Workspace.KEY).map { c -> One("thing:" + c.id, c.name, c.why?.let { Given.reason(app, it, app.getString(R.string.etesian_agents), Workspace.MOST_THINGS, Workspace.MOST_BYTES) }
 +                ?: c.thing?.note?.ifEmpty { null } ?: if (c.busy || c.size <= 0) "" else Formatter.formatShortFileSize(app, c.size), c.why != null,

@@ -76,6 +76,18 @@ object Ai {
     /** The search of the whole phone, for search_phone: Glance's ([GlancePhoneSearch]) unless a test set another. */
     @Volatile var phone: PhoneSearch? = null
 
+    /** Makes everything of the app's ready that the conversations with agents need ([host], their notifications, staying alive while they write): set by the app. */
+    @Volatile var start: ((Context) -> Unit)? = null
+
+    /**
+     * For a provider that begins such a conversation: no screen may have been open in this process. Its first call can come while the app is still
+     * starting, on the main thread, so that is waited for. Never on the main thread.
+     */
+    fun started(ctx: Context) {
+        if (start == null) java.util.concurrent.CountDownLatch(1).let { l -> android.os.Handler(android.os.Looper.getMainLooper()).post { l.countDown() }; l.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        start?.invoke(ctx.applicationContext)
+    }
+
     /** Once per process, before anything is asked: where requests made away from a screen find the app. */
     fun init(ctx: Context) {
         val app = ctx.applicationContext

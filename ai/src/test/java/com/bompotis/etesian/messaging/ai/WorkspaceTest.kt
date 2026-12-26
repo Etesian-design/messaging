@@ -117,6 +117,26 @@ class WorkspaceTest {
         assertEquals("writing", state(busy = true)); assertEquals("asks", state(busy = true, asks = true)); assertEquals("stopped", state()); assertEquals("stopped", state(stopped = true, of = of(listOf(user(1, "Go"))))); assertEquals("done", state(of = of(listOf(user(1, "Go")))))
     }
 
+    // ---- on the desktop's screen ----
+
+    private class Desk : Showing.Life { override val who = Any(); var ends: (() -> Unit)? = null; var dead = false; override fun watch(gone: () -> Unit): Boolean { ends = gone; return !dead } }
+
+    @Test fun itIsShownUntilTheDesktopSaysOtherwise() {
+        var told = 0; val s = Showing { told++ }; val d = Desk(); assertFalse(s.on)
+        s.asked(d, 10); s.asked(d, 10); assertTrue(s.on); assertEquals(1, told)
+        s.hidden(20); assertFalse(s.on)
+        // asked before that, and here only now
+        s.asked(d, 10); assertFalse(s.on); assertEquals(1, told); s.asked(d, 30); assertTrue(s.on); assertEquals(2, told)
+        s.asked(null, 0); assertFalse(s.on)
+    }
+
+    @Test fun itEndsWithTheDesktop() {
+        var told = 0; val s = Showing { told++ }; val d = Desk(); s.asked(d, 1); d.ends!!(); assertFalse(s.on)
+        // the one that ended does not end the next
+        val next = Desk(); s.asked(next, 2); d.ends!!(); assertTrue(s.on); next.ends!!(); assertFalse(s.on)
+        s.asked(Desk().apply { dead = true }, 3); assertFalse(s.on); assertEquals(2, told)
+    }
+
     @Test fun itIsCutAndSaysSo() {
         val x = of(listOf(user(1, "q".repeat(5000))) + (2..20L).map { st(it, Message.ASSISTANT, "w".repeat(9000)) })!!
         assertEquals(Exchange.ASKED, x.asked.length); assertTrue(x.askedMore); assertEquals(Exchange.ANSWERS, x.answers.size); assertTrue(x.more); assertTrue(x.answers.all { it.more && it.text.length == Exchange.TEXT })
