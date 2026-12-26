@@ -32,6 +32,9 @@ interface CcBridge {
     /** Asks for /phe/ai; [done] runs on the main thread with the answer, or a readable error. */
     fun ai(ctx: Context, done: (CcAi?, String?) -> Unit)
 
+    /** One request of those that the Companion app makes for others: its HTTP status (0: none) and body. On the main thread, as [done]. */
+    fun rest(ctx: Context, method: String, path: String, body: String?, done: (Int, String?) -> Unit) = done(0, null)
+
     /**
      * A gateway request ([path] under /phe/ai/v1), signed as the phone: blocks until the answer starts, then its body
      * streams. [call]'s cancel stops it. Throws [AiException] when the Companion app can't make it. Never on the main thread.

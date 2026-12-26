@@ -1,0 +1,155 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index b75d5a0..84da727 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -865,6 +865,12 @@
+             android:exported="false"
+             android:permission="android.permission.BIND_JOB_SERVICE" />
+ 
++        <!-- Etesian: renews the list of harmful sites (ai's HarmfulSites). -->
++        <service
++            android:name="com.bompotis.etesian.messaging.ai.HarmfulSitesJob"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE" />
++
+         <service android:name="android.support.v7.mms.MmsService" />
+     </application>
+ 
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 395f130..d28e073 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -892,6 +892,13 @@
+     <string name="etesian_link_letters">Its name has letters of another alphabet that look like Latin ones.</string>
+     <string name="etesian_link_number">It leads to a number and not to a name. Links to real sites hardly ever do.</string>
+     <string name="etesian_link_home">It leads to a device in your own network, such as your router.</string>
++    <string name="etesian_link_harmful">This link may be harmful</string>
++    <string name="etesian_link_listed">This site is on a list of harmful sites: <xliff:g id="lists">%1$s</xliff:g>.</string>
++    <string name="etesian_link_looking">Looking for this site in the lists of harmful sites…</string>
++    <string name="etesian_link_not_listed">This site is not on the lists of harmful sites. New ones can be missing there.</string>
++    <string name="etesian_link_lists_key" translatable="false">etesian_link_lists</string>
++    <string name="etesian_link_lists">Check links for harmful sites</string>
++    <string name="etesian_link_lists_summary">On your Cloud Companion, or in a small list that this phone downloads. No link leaves your devices.</string>
+     <string name="etesian_link_text">Links can be harmful, whoever sends them: people you know and agents can be tricked or hacked too. Open it only if you expected it and know this site.</string>
+     <string name="etesian_link_open">Open</string>
+     <string name="etesian_link_copy">Copy the address</string>
+diff --git a/res/xml/preferences_application.xml b/res/xml/preferences_application.xml
+index 31b8afd..998fde9 100644
+--- a/res/xml/preferences_application.xml
++++ b/res/xml/preferences_application.xml
+@@ -62,6 +62,13 @@
+         android:summary="@string/access_summary"
+         android:persistent="false" />
+ 
++    <!-- Etesian: the lists that the question before a link looks in (ai's HarmfulSites) -->
++    <SwitchPreferenceCompat
++        android:key="@string/etesian_link_lists_key"
++        android:title="@string/etesian_link_lists"
++        android:summary="@string/etesian_link_lists_summary"
++        android:persistent="false" />
++
+     <PreferenceScreen
+             android:key="@string/advanced_pref_key"
+             android:title="@string/advanced_settings" />
+diff --git a/src/com/android/messaging/BugleApplication.java b/src/com/android/messaging/BugleApplication.java
+index 975a220..70a6f4b 100644
+--- a/src/com/android/messaging/BugleApplication.java
++++ b/src/com/android/messaging/BugleApplication.java
+@@ -80,6 +80,8 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
+         com.android.messaging.etesian.send.Drafts.INSTANCE.start(this);
+         com.android.messaging.etesian.send.AppCalls.INSTANCE.start(this);
+         com.android.messaging.etesian.send.News.INSTANCE.start(this);
++        // Etesian: the list of harmful sites that the question before a link looks in
++        com.bompotis.etesian.messaging.ai.HarmfulSites.INSTANCE.start(this);
+         // Etesian: accounts the phone signs in to itself; nothing starts where there is none
+         com.android.messaging.etesian.OwnChats.INSTANCE.start(this);
+ 
+diff --git a/src/com/android/messaging/etesian/LinkActivity.kt b/src/com/android/messaging/etesian/LinkActivity.kt
+index 34c90d0..b3d5f50 100644
+--- a/src/com/android/messaging/etesian/LinkActivity.kt
++++ b/src/com/android/messaging/etesian/LinkActivity.kt
+@@ -19,6 +19,7 @@ import android.widget.Toast
+ import androidx.appcompat.app.AlertDialog
+ import androidx.appcompat.app.AppCompatActivity
+ import com.android.messaging.R
++import com.bompotis.etesian.messaging.ai.HarmfulSites
+ import com.bompotis.etesian.messaging.ai.Links
+ 
+ /** Before an address from a message opens: where it leads, and that nobody's name makes it safe ([Links]). */
+@@ -29,9 +30,32 @@ class LinkActivity : AppCompatActivity() {
+         if (to == null) { Toast.makeText(this, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show(); finish(); return }
+         // no other app's window lies over the question
+         window.setHideOverlayWindows(true)
+-        val words = SpannableStringBuilder().append(Links.site(to), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+-            .append("\n" + to.take(600) + (if (to.length > 600) "…" else "") + "\n\n")
+         val why = Links.suspect(to)
++        val look = HarmfulSites.on(this)
++        AlertDialog.Builder(this).setTitle(if (why.isEmpty()) R.string.etesian_link_q else R.string.etesian_link_careful).setMessage(words(to, why, if (look) getString(R.string.etesian_link_looking) else ""))
++            .setPositiveButton(R.string.etesian_link_open) { _, _ ->
++                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(to)).addCategory(Intent.CATEGORY_BROWSABLE)) }
++                catch (e: ActivityNotFoundException) { Toast.makeText(this, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show() }
++            }
++            .setNegativeButton(android.R.string.cancel, null)
++            .setNeutralButton(R.string.etesian_link_copy) { _, _ -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, to)) }
++            .setOnDismissListener { if (!isChangingConfigurations) finish() }
++            .show().let { d ->
++                d.window?.setHideOverlayWindows(true)
++                // the question is there before the answer, and without one it stays as it is
++                if (look) HarmfulSites.look(this, Links.site(to)) { f ->
++                    if (isDestroyed || !d.isShowing) return@look
++                    if (f.lists.isNotEmpty()) d.setTitle(R.string.etesian_link_harmful)
++                    d.setMessage(words(to, why, if (f.known && f.lists.isEmpty()) getString(R.string.etesian_link_not_listed) else "", f.lists))
++                }
++            }
++    }
++
++    /** What the question says: the site, the whole address, what is wrong with it, and what the lists say ([looked]: in passing). */
++    private fun words(to: String, why: List<Links.Reason>, looked: String, lists: List<String> = emptyList()) = SpannableStringBuilder().apply {
++        append(Links.site(to), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++        append("\n" + to.take(600) + (if (to.length > 600) "…" else "") + "\n\n")
++        if (lists.isNotEmpty()) append(getString(R.string.etesian_link_listed, lists.joinToString()), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n\n")
+         for (r in why) {
+             val says = when (r.why) {
+                 Links.Why.PRETENDS -> getString(R.string.etesian_link_pretends, r.name)
+@@ -39,18 +63,10 @@ class LinkActivity : AppCompatActivity() {
+                 Links.Why.NUMBER -> getString(R.string.etesian_link_number)
+                 Links.Why.HOME -> getString(R.string.etesian_link_home)
+             }
+-            words.append(says, StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n\n")
++            append(says, StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n\n")
+         }
+-        words.append(getString(R.string.etesian_link_text))
+-        AlertDialog.Builder(this).setTitle(if (why.isEmpty()) R.string.etesian_link_q else R.string.etesian_link_careful).setMessage(words)
+-            .setPositiveButton(R.string.etesian_link_open) { _, _ ->
+-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(to)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+-                catch (e: ActivityNotFoundException) { Toast.makeText(this, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show() }
+-            }
+-            .setNegativeButton(android.R.string.cancel, null)
+-            .setNeutralButton(R.string.etesian_link_copy) { _, _ -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, to)) }
+-            .setOnDismissListener { if (!isChangingConfigurations) finish() }
+-            .show().window?.setHideOverlayWindows(true)
++        if (looked.isNotEmpty()) append(looked + "\n\n")
++        append(getString(R.string.etesian_link_text))
+     }
+ }
+ 
+diff --git a/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java b/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
+index 56dffc0..09e8fef 100644
+--- a/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
++++ b/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
+@@ -123,6 +123,15 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
+                         findPreference(getString(R.string.etesian_chat_accounts_key)));
+             }
+ 
++            // Etesian: the lists of harmful sites
++            final androidx.preference.TwoStatePreference lists =
++                    findPreference(getString(R.string.etesian_link_lists_key));
++            lists.setChecked(com.bompotis.etesian.messaging.ai.HarmfulSites.INSTANCE.on(getContext()));
++            lists.setOnPreferenceChangeListener((preference, on) -> {
++                com.bompotis.etesian.messaging.ai.HarmfulSites.INSTANCE.set(getContext(), (Boolean) on);
++                return true;
++            });
++
+             final PreferenceScreen advancedScreen = findPreference(
+                     getString(R.string.advanced_pref_key));
+             final boolean topLevel = getActivity().getIntent().getBooleanExtra(

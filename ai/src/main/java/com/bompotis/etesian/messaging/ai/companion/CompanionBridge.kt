@@ -40,6 +40,19 @@ class CompanionBridge : CcBridge {
         }
     }
 
+    override fun rest(ctx: Context, method: String, path: String, body: String?, done: (Int, String?) -> Unit) {
+        val c = Companion(ctx.applicationContext)
+        val main = Handler(Looper.getMainLooper())
+        var finished = false
+        fun finish(status: Int, b: String?) {
+            if (finished) return
+            finished = true; main.removeCallbacksAndMessages(null); c.unbind(); done(status, b)
+        }
+        if (!c.bind()) return finish(0, null)
+        main.postDelayed({ finish(0, null) }, TIMEOUT_MS)
+        c.rest(method, path, body) { status, b, err -> finish(if (err == null) status else 0, b) }
+    }
+
     override fun open(ctx: Context, method: String, path: String, body: String?, call: Call): CcResponse {
         val c = Companion(ctx.applicationContext)
         val main = Handler(Looper.getMainLooper())
