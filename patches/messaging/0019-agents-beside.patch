@@ -846,10 +846,10 @@ index 5cf1ec3..0b72ad9 100644
      <item android:id="@+id/etesian_chat_keys" android:title="@string/etesian_chat_keys" />
      <item android:id="@+id/etesian_chat_delete" android:title="@string/etesian_ai_delete" />
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index a905e94..844a745 100644
+index a905e94..27d4040 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -806,13 +806,33 @@
+@@ -806,13 +806,36 @@
      <string name="etesian_group_go_on">Go on</string>
      <string name="etesian_agent_clear_also">Also delete the messages</string>
      <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
@@ -881,13 +881,16 @@ index a905e94..844a745 100644
 +    <string name="etesian_beside_whom_text">It begins like a message to an agent, so nothing was sent. Agents are only asked in their own text field.</string>
 +    <string name="etesian_beside_whom_people">Send to <xliff:g id="name">%1$s</xliff:g></string>
 +    <string name="etesian_beside_whom_all">Send to everyone here</string>
++    <string name="etesian_held">Nothing was sent</string>
++    <string name="etesian_held_to">Nothing was sent to <xliff:g id="name">%1$s</xliff:g></string>
++    <string name="etesian_held_text">It begins like a message to an agent. Tap to open the conversation: your words are in the text field.</string>
 +    <string name="etesian_beside_agents">Agents</string>
 +    <string name="etesian_beside_row">Agents in this conversation</string>
 +    <string name="etesian_beside_row_text">Only you see them and what they write</string>
      <string name="etesian_hint_dismiss">Dismiss</string>
      <string name="etesian_hint_replies">Replies to choose from</string>
      <string name="etesian_hint_looked">Looked up: <xliff:g id="what">%1$s</xliff:g></string>
-@@ -825,10 +845,10 @@
+@@ -825,10 +848,10 @@
      <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
      <string name="etesian_hint_no_app">No app on this phone opens that</string>
      <string name="etesian_summarise">Summarise unread messages</string>
@@ -926,6 +929,39 @@ index 5188d76..e46dde8 100644
                  dbWrapper.delete(DatabaseHelper.CONVERSATIONS_TABLE,
                          ConversationColumns._ID + "=?", new String[]{conversationId});
                  LogUtil.i(TAG,
+diff --git a/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java b/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java
+index 63bab7a..d3b631e 100644
+--- a/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java
++++ b/src/com/android/messaging/datamodel/NoConfirmationSmsSendService.java
+@@ -28,9 +28,11 @@ import com.android.messaging.datamodel.action.InsertNewMessageAction;
+ import com.android.messaging.datamodel.action.UpdateMessageNotificationAction;
+ import com.android.messaging.datamodel.data.MessageData;
+ import com.android.messaging.datamodel.data.ParticipantData;
++import com.android.messaging.etesian.beside.Held;
+ import com.android.messaging.ui.UIIntents;
+ import com.android.messaging.ui.conversationlist.ConversationListActivity;
+ import com.android.messaging.util.LogUtil;
++import com.android.messaging.util.PendingIntentConstants;
+ import com.android.messaging.util.UriUtil;
+ 
+ /**
+@@ -95,6 +97,16 @@ public class NoConfirmationSmsSendService extends IntentService {
+             // TODO: it's possible that a long message would require sending it via mms,
+             // but we're not testing for that here and we're sending the message as an sms.
+ 
++            // Etesian: nothing that was meant for an agent goes to the people; Held tells the user
++            if (TextUtils.isEmpty(conversationId) ? Held.outside(this, subId, recipients, message)
++                    : Held.reply(this, conversationId, message,
++                            PendingIntentConstants.SMS_NOTIFICATION_ID,
++                            BugleNotifications.buildNotificationTag(
++                                    PendingIntentConstants.SMS_NOTIFICATION_ID, conversationId, true),
++                            BugleNotifications.buildNotificationTag(
++                                    PendingIntentConstants.SMS_NOTIFICATION_ID, conversationId))) {
++                return;
++            }
+             if (TextUtils.isEmpty(conversationId)) {
+                 // Etesian: another app's, such as the dialer's answer to a call
+                 InsertNewMessageAction.insertBesideDraft(subId, recipients, message, subject);
 diff --git a/src/com/android/messaging/datamodel/action/DeleteConversationAction.java b/src/com/android/messaging/datamodel/action/DeleteConversationAction.java
 index 68fec54..8bb9d13 100644
 --- a/src/com/android/messaging/datamodel/action/DeleteConversationAction.java
@@ -1330,20 +1366,76 @@ index e3e310f..587dbe5 100644
                          if (News.wanted()) { news.getOrPut(cv.id) { was?.seq ?: (cv.seq - 1) }; fetch(cv.conn, cv.peer) }
                      }
                      else if (cv.unread == 0) cancelNotification(cv.conn, cv.peer)
+diff --git a/src/com/android/messaging/etesian/CompanionSms.kt b/src/com/android/messaging/etesian/CompanionSms.kt
+index 891dc11..e7d7421 100644
+--- a/src/com/android/messaging/etesian/CompanionSms.kt
++++ b/src/com/android/messaging/etesian/CompanionSms.kt
+@@ -27,6 +27,7 @@ import com.android.messaging.datamodel.action.InsertNewMessageAction
+ import com.android.messaging.datamodel.action.MarkAsReadAction
+ import com.android.messaging.datamodel.action.SyncMessagesAction
+ import com.android.messaging.datamodel.data.ParticipantData
++import com.android.messaging.etesian.beside.Held
+ import com.android.messaging.util.PhoneUtils
+ import com.bompotis.etesian.companion.client.Companion
+ import com.bompotis.etesian.companion.client.Frame
+@@ -50,6 +51,9 @@ object CompanionSms {
+     private var observer: ContentObserver? = null
+     private var syncing = false
+     private var again = false
++    /** Queued texts that begin like one for an agent beside that conversation: they are not sent, and reported as failed. */
++    private val refused = LinkedHashSet<Long>()
++    private const val FOR_AGENT = "not sent: it begins like a message to an agent"
+     private var restoring = false // nothing is uploaded until the restore knows what Cloud Companion has
+ 
+     fun start(ctx: Context) {
+@@ -139,7 +143,7 @@ object CompanionSms {
+                 msgs.filter { it["unread"] == true }.forEach { unread += it["id"] as String }
+                 readNow.forEach { unread -= it.toString() }
+                 e.putStringSet("unread", unread)
+-                acks.forEach { e.remove("out.${it.first}") }
++                acks.forEach { e.remove("out.${it.first}"); refused -= it.first }
+                 e.apply()
+                 f.frames("pending").forEach(::queued)
+                 if (again || msgs.size == BATCH) { again = false; sync() }
+@@ -172,6 +176,7 @@ object CompanionSms {
+         if (p.contains("out.$out")) return                                 // already sent (or being sent)
+         val num = f.str("number"); val body = f.str("body")
+         if (num.isEmpty() || body.isEmpty()) return
++        if (!Held.mayGo(app, ParticipantData.DEFAULT_SELF_SUB_ID, num, body)) { refused += out; schedule(); return }
+         Log.w(TAG, "sending queued text $out")
+         p.edit().putString("out.$out", "$num\n${System.currentTimeMillis()}\n$body").apply()
+         send(num, body)
+@@ -208,6 +213,7 @@ object CompanionSms {
+                     "error" to if (st == "failed") "the phone could not send it" else null)
+             }
+         }
++        refused.forEach { out += it to mapOf("out_id" to it, "id" to "", "status" to "failed", "error" to FOR_AGENT) }
+         return out
+     }
+ 
+@@ -216,6 +222,7 @@ object CompanionSms {
+         val num = args["number"] as? String ?: ""; val body = args["body"] as? String ?: ""
+         if (!mine()) return false to "Messaging is not the phone's SMS app"
+         if (num.isBlank() || body.isBlank()) return false to "a number and a text are needed"
++        if (!Held.mayGo(app, ParticipantData.DEFAULT_SELF_SUB_ID, num, body)) return false to FOR_AGENT
+         send(num, body)
+         return true to null
+     }
 diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
-index c396312..53c182e 100644
+index c396312..d16fc41 100644
 --- a/src/com/android/messaging/etesian/OwnChats.kt
 +++ b/src/com/android/messaging/etesian/OwnChats.kt
-@@ -19,6 +19,8 @@ import androidx.appcompat.app.AlertDialog
+@@ -19,6 +19,9 @@ import androidx.appcompat.app.AlertDialog
  import com.android.messaging.R
  import com.android.messaging.datamodel.MessagingContentProvider
  import com.android.messaging.etesian.search.SearchApi
++import com.android.messaging.etesian.beside.Held
 +import com.android.messaging.etesian.beside.Talking
 +import com.bompotis.etesian.messaging.ai.AiSettingsFragment
  import com.android.messaging.etesian.send.Drafts
  import com.android.messaging.etesian.send.News
  import com.android.messaging.etesian.send.Summaries
-@@ -49,6 +51,9 @@ object OwnChats : ChatSource, Chat.App {
+@@ -49,6 +52,9 @@ object OwnChats : ChatSource, Chat.App {
      /** The account and the contact of a conversation's id. */
      fun key(id: String) = accountOf(id) to peerOf(id)
  
@@ -1353,7 +1445,7 @@ index c396312..53c182e 100644
      /** With the application: the accounts sign in, where there are any. */
      fun start(a: Application) { Chat.start(a, this); if (Chat.available) { app = a; Chat.listen(::changed) } }
  
-@@ -58,6 +63,7 @@ object OwnChats : ChatSource, Chat.App {
+@@ -58,6 +64,7 @@ object OwnChats : ChatSource, Chat.App {
          shownRows = current(ctx)
          val there = Chat.engine().all().map { it.account.id }
          Drafts.forget { it.startsWith(PREFIX) && accountOf(it) !in there }
@@ -1361,7 +1453,15 @@ index c396312..53c182e 100644
          runCatching { MessagingContentProvider.notifyConversationListChanged() }
      }
  
-@@ -182,15 +188,17 @@ class OwnThread(ctx: Context, val account: Long, val peer: String) : ChatThread
+@@ -95,6 +102,7 @@ object OwnChats : ChatSource, Chat.App {
+ 
+     // ---- what the library asks of Messaging ----
+ 
++    override fun held(account: Long, peer: String, text: String, tag: String, number: Int) = Held.reply(checkNotNull(app), id(account, peer), text, number, tag)
+     override fun arrived(account: Long, message: Long) = News.own(account, message)
+     override fun conversation(ctx: Context, account: Long, peer: String): Intent = ChatActivity.own(ctx, account, peer)
+     override fun accounts(ctx: Context): Intent = Intent(ctx, ChatAccountsActivity::class.java)
+@@ -182,15 +190,17 @@ class OwnThread(ctx: Context, val account: Long, val peer: String) : ChatThread
  
      override val menu get() = R.menu.etesian_own_chat_menu
      override fun prepare(menu: Menu) {
@@ -1452,10 +1552,10 @@ index 17cf295..c893aa2 100644
          else conversation.toLong().let { it in texts(Crowd(PhoneBook.now(ctx)), people, it) }
 diff --git a/src/com/android/messaging/etesian/beside/AgentBar.kt b/src/com/android/messaging/etesian/beside/AgentBar.kt
 new file mode 100644
-index 0000000..3b2596c
+index 0000000..a0030ae
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/AgentBar.kt
-@@ -0,0 +1,408 @@
+@@ -0,0 +1,412 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1563,6 +1663,8 @@ index 0000000..3b2596c
 +    /** What was left is put back once it is known who is there; unless something else came first. */
 +    private var restore = false
 +    private var outside = false
++    /** What the app itself put into the people's field: a draft, or what could not be sent from a notification. It moves nowhere by itself, as nobody writes it now: Send asks. */
++    private var put = ""
 +    /** The user said that this is for the people. */
 +    private var said: String? = null
 +    private var question: ChatEngine.Ask? = null
@@ -1591,7 +1693,8 @@ index 0000000..3b2596c
 +    /** The conversation, the field for its people, what stands around that field, and where the rows go. */
 +    fun bind(conversation: String, people: EditText, composer: View, list: BesideList) {
 +        this.conversation = conversation; this.people = people; this.composer = composer; this.list = list
-+        people.addTextChangedListener(typed(::begun))
++        put = people.text?.toString().orEmpty()
++        people.addTextChangedListener(typed { if ((people as? PlainTextEditText)?.isPutting == true) put = people.text?.toString().orEmpty(); begun() })
 +        rows = BesideRows(context, conversation, ::shown)
 +        val l = (activity as? LifecycleOwner)?.lifecycle ?: return
 +        l.addObserver(this)
@@ -1694,7 +1797,8 @@ index 0000000..3b2596c
 +        val s = state; val f = people
 +        if (s == null || f == null || asking != null || s.members.isEmpty()) return offer()
 +        val all = f.text ?: return
-+        // as far as the cursor: what stands behind it was there before. Put there by the app, the cursor is at the beginning
++        Addressed(s.names).to(put, over = true)?.let { p -> if (Addressed(s.names).to(all, over = true)?.name == p.name) return offer() else put = "" }
++        // as far as the cursor: what stands behind it was there before
 +        val end = f.selectionStart.coerceIn(0, all.length)
 +        val to = Addressed(s.names).to(all.subSequence(0, end)) ?: return offer()
 +        val m = s.members.firstOrNull { it.name.trim().equals(to.name, true) } ?: return offer()
@@ -2347,12 +2451,116 @@ index 0000000..14b6691
 +        override fun onInitializeAccessibilityNodeInfo(v: View, i: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(v, i); i.className = Button::class.java.name }
 +    }
 +}
+diff --git a/src/com/android/messaging/etesian/beside/Held.kt b/src/com/android/messaging/etesian/beside/Held.kt
+new file mode 100644
+index 0000000..a899c29
+--- /dev/null
++++ b/src/com/android/messaging/etesian/beside/Held.kt
+@@ -0,0 +1,98 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian.beside
++
++import android.app.Notification
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.net.Uri
++import android.util.Log
++import com.android.messaging.R
++import com.android.messaging.datamodel.MessagingContentProvider
++import com.android.messaging.datamodel.data.ParticipantData
++import com.android.messaging.etesian.OwnChats
++import com.android.messaging.etesian.send.Drafts
++import com.android.messaging.etesian.send.News
++import com.android.messaging.ui.UIIntents
++import com.bompotis.etesian.messaging.ai.Addressed
++import com.bompotis.etesian.messaging.ai.AgentStore
++import com.bompotis.etesian.messaging.ai.Ai
++import com.bompotis.etesian.messaging.ai.Beside
++
++/**
++ * Etesian: what the user wrote to people where there is no text field, and nobody to ask whom it is for ([AgentBar] does
++ * that): Reply in a notification, on a watch and in a car as well, an answer to a call, another device of theirs. The
++ * same rule holds there: one that is for an agent, or could be, goes to nobody. It is put in the text field for the
++ * people, where Send asks, and a notification says so. Never on the main thread.
++ */
++object Held {
++    private const val TAG = "EtesianHeld"
++    /** Notification.FLAG_LIFETIME_EXTENDED_BY_DIRECT_REPLY, which is no public name. */
++    private const val KEPT = 0x00010000
++
++    /** Who can be meant in the conversation [key]; null: one that is not known. What can't be looked up is thrown. */
++    private fun names(ctx: Context, key: String?): Addressed {
++        val talk = key?.let { checkNotNull(Ai.talks).talk(it) }
++        val here = talk?.let { Beside.members(ctx, it) }.orEmpty()
++        return Addressed(here.map { it.name }, AgentStore.all(ctx).filter { a -> here.none { it.agent.id == a.id } }.map { it.name })
++    }
++
++    /** An answer to [conversation] in its notification, which has one of [tags] and the number [id]. True: it was held back, and nothing is sent. */
++    @JvmStatic fun reply(ctx: Context, conversation: String, text: String, id: Int, vararg tags: String): Boolean {
++        if (Addressed.mayGo(text) { names(ctx, Talking.keyOf(conversation)) }) return false
++        hold(ctx, conversation, text, News.open(ctx, conversation), id, *tags)
++        return true
++    }
++
++    /**
++     * Whether [text], from elsewhere, may go to these [numbers]. It is asked only where agents are beside their
++     * conversation: anywhere else an "@" is just that. [there] is given the conversation.
++     */
++    @JvmStatic fun mayGo(ctx: Context, sub: Int, numbers: String, text: String, there: (String) -> Unit = {}): Boolean = Addressed.mayGo(text) {
++        val key = Talking.key(numbers.split(',').map { ParticipantData.getFromRawPhoneBySimLocale(it, sub).normalizedDestination.orEmpty() })
++        val id = Talking.conversation(key)
++        if (id != null) there(id)
++        if (id != null && checkNotNull(Ai.talks).talk(key)?.let { Beside.members(ctx, it) }.orEmpty().isNotEmpty()) names(ctx, key) else Addressed(emptyList())
++    }
++
++    /** A text another app has the user send to [numbers], as the dialer when they can't take a call. True: it was held back. */
++    @JvmStatic fun outside(ctx: Context, sub: Int, numbers: String, text: String): Boolean {
++        var id: String? = null
++        if (mayGo(ctx, sub, numbers, text) { id = it }) return false
++        val open = id?.let { News.open(ctx, it) } ?: UIIntents.get().getLaunchConversationActivityIntent(ctx).setAction(Intent.ACTION_SENDTO)
++            .setData(Uri.fromParts("smsto", numbers, null)).putExtra("sms_body", text)
++        hold(ctx, id, text, open, numbers.hashCode())
++        return true
++    }
++
++    private fun hold(ctx: Context, conversation: String?, text: String, open: Intent, id: Int, vararg tags: String) {
++        var name = ""
++        if (conversation != null) runCatching {
++            Drafts.before(conversation, text)
++            MessagingContentProvider.notifyConversationListChanged()
++            Talking.keyOf(conversation)?.let { AskDrafts.back(it); name = Ai.talks?.talk(it)?.name.orEmpty() }
++        }.onFailure { Log.w(TAG, "not in the text field: ${it.javaClass.simpleName}") }
++        tell(ctx, conversation, name, text, open, id, tags)
++    }
++
++    /**
++     * In the notification that was answered, or Android waits for that forever; what else it has stays, as the messages
++     * are neither read nor answered. The words are in it as well.
++     */
++    private fun tell(ctx: Context, conversation: String?, name: String, text: String, open: Intent, id: Int, tags: Array<out String>) {
++        val nm = ctx.getSystemService(NotificationManager::class.java)
++        val old = nm.activeNotifications.filter { it.id == id }.let { l -> tags.firstNotNullOfOrNull { t -> l.firstOrNull { it.tag == t } } }
++        val b = if (old != null) Notification.Builder.recoverBuilder(ctx, old.notification)
++            else Notification.Builder(ctx, OwnChats.channel(ctx)).setSmallIcon(R.drawable.ic_sms_light).setCategory(Notification.CATEGORY_MESSAGE).setAutoCancel(true)
++                .setContentIntent(PendingIntent.getActivity(ctx, id, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
++        val why = ctx.getString(R.string.etesian_held_text)
++        val n = b.setContentTitle(if (name.isEmpty()) ctx.getString(R.string.etesian_held) else ctx.getString(R.string.etesian_held_to, name)).setContentText(why)
++            .setStyle(Notification.BigTextStyle().bigText("$why\n\n$text")).setRemoteInputHistory(null).setOnlyAlertOnce(true).setWhen(System.currentTimeMillis()).setShowWhen(true).build()
++        n.flags = n.flags and KEPT.inv()
++        if (old != null) nm.notify(old.tag, id, n) else nm.notify(News.HELD, (conversation ?: "").hashCode(), n)
++    }
++}
 diff --git a/src/com/android/messaging/etesian/beside/Talking.kt b/src/com/android/messaging/etesian/beside/Talking.kt
 new file mode 100644
-index 0000000..76cfd67
+index 0000000..1bb6268
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/Talking.kt
-@@ -0,0 +1,137 @@
+@@ -0,0 +1,140 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -2454,10 +2662,13 @@ index 0000000..76cfd67
 +        /** The numbers of a conversation of texts by its [key]; null for a chat. */
 +        @JvmStatic fun numbers(key: String): List<String>? = if (key.startsWith(SMS)) key.removePrefix(SMS).split('\n') else null
 +
++        /** What the conversation of texts with these [numbers] is known by, each as Messaging has it for a participant. */
++        fun key(numbers: List<String>): String = SMS + numbers.distinct().sorted().joinToString("\n")
++
 +        /** What a conversation is known by; null when it is not there, or an agent's own. Never on the main thread. */
 +        @JvmStatic fun keyOf(conversation: String): String? = when (Chats.of(conversation)) {
 +            null -> if (conversation.startsWith(SMS)) conversation else DataModel.get().database.rawQuery("SELECT p.normalized_destination FROM conversation_participants cp JOIN participants p ON p._id=cp.participant_id WHERE cp.conversation_id=?",
-+                arrayOf(conversation)).use { c -> buildList { while (c.moveToNext()) add(c.getString(0).orEmpty()) } }.takeIf { l -> l.any { it.isNotEmpty() } }?.let { SMS + it.distinct().sorted().joinToString("\n") }
++                arrayOf(conversation)).use { c -> buildList { while (c.moveToNext()) add(c.getString(0).orEmpty()) } }.takeIf { l -> l.any { it.isNotEmpty() } }?.let(::key)
 +            AiChats -> null
 +            else -> conversation
 +        }
@@ -2491,7 +2702,7 @@ index 0000000..76cfd67
 +    }
 +}
 diff --git a/src/com/android/messaging/etesian/send/Drafts.kt b/src/com/android/messaging/etesian/send/Drafts.kt
-index 5e95bff..d94434b 100644
+index 5e95bff..5259452 100644
 --- a/src/com/android/messaging/etesian/send/Drafts.kt
 +++ b/src/com/android/messaging/etesian/send/Drafts.kt
 @@ -15,12 +15,13 @@ import com.android.messaging.datamodel.action.WriteDraftMessageAction
@@ -2519,6 +2730,34 @@ index 5e95bff..d94434b 100644
  
      /** What the user left in the chat [id]. True when that is something else than before. */
      fun keep(id: String, text: String): Boolean {
+@@ -87,6 +88,26 @@ object Drafts {
+         val db = DataModel.get().database
+         val self = ConversationListItemData.getExistingConversation(db, id)?.selfId ?: return
+         if (BugleDatabaseOperations.readDraftMessageData(db, id, self)?.hasContent() == true) return
+-        WriteDraftMessageAction.writeDraftMessage(id, MessageData.createDraftSmsMessage(id, self, text))
++        write(id, MessageData.createDraftSmsMessage(id, self, text))
+     }
++
++    /**
++     * Puts [text], which could not be sent, before what stands in the conversation's text field: first, as its beginning
++     * is what Send looks at. What was there stays, pictures too; put there twice it is there once. Never on the main thread.
++     */
++    @Synchronized fun before(id: String, text: String) {
++        fun both(old: String) = if (old.isBlank() || old.startsWith(text)) old.ifBlank { text } else "$text\n$old"
++        if (Chats.isChat(id)) { keep(id, both(of(id))); return }
++        val db = DataModel.get().database
++        val self = ConversationListItemData.getExistingConversation(db, id)?.selfId ?: return
++        val old = BugleDatabaseOperations.readDraftMessageData(db, id, self)
++        val words = both(old?.messageText.orEmpty()); val things = old?.parts?.filter { it.isAttachment }.orEmpty()
++        write(id, if (things.isEmpty() && old?.mmsSubject.isNullOrEmpty()) MessageData.createDraftSmsMessage(id, self, words)
++            else MessageData.createDraftMmsMessage(id, self, words, old?.mmsSubject).also { m -> things.forEach(m::addPart) })
++    }
++
++    private val elsewhere = java.util.Collections.synchronizedSet(HashSet<String>())
++    private fun write(id: String, m: MessageData) { elsewhere += id; WriteDraftMessageAction.writeDraftMessage(id, m) }
++    /** Whether the draft of a conversation of texts was written here since this was last asked: a screen that still has the one from before reads it again. */
++    @JvmStatic fun changed(id: String?): Boolean = elsewhere.remove(id)
+ }
 diff --git a/src/com/android/messaging/etesian/send/HintPickActivity.kt b/src/com/android/messaging/etesian/send/HintPickActivity.kt
 index ff41cab..32164ec 100644
 --- a/src/com/android/messaging/etesian/send/HintPickActivity.kt
@@ -2740,7 +2979,7 @@ index 741c65a..1d90f96 100644
  
  /** A hint in words, and what its buttons open. */
 diff --git a/src/com/android/messaging/etesian/send/News.kt b/src/com/android/messaging/etesian/send/News.kt
-index b3cf056..ebf4973 100644
+index b3cf056..ae81f6c 100644
 --- a/src/com/android/messaging/etesian/send/News.kt
 +++ b/src/com/android/messaging/etesian/send/News.kt
 @@ -20,11 +20,14 @@ import android.util.Log
@@ -2779,7 +3018,13 @@ index b3cf056..ebf4973 100644
   * They wait in memory for a job of Android's ([NewsJob]), which holds the phone awake for as long as the model is
   * asked and no longer; what comes meanwhile is taken together after it.
   */
-@@ -61,7 +66,8 @@ object News : Desk {
+@@ -57,11 +62,14 @@ object News : Desk {
+     private const val FRESH_MS = 15 * 60_000L
+     private const val MOST = 20
+     private const val CHANNEL = "etesian_assistant"
++    /** A text of the user's was not sent ([com.android.messaging.etesian.beside.Held]): that is done with as the others are, once the conversation is seen. */
++    const val HELD = "$TAG:held"
+     private const val JOB = 1003
  
      private class Waiting(val name: String, val network: String, val kind: Capability, val text: String, val at: Long,
                            val message: String, val address: String, val time: Long)
@@ -2789,7 +3034,7 @@ index b3cf056..ebf4973 100644
      /** The job was asked for and has not ended. */
      private var working = false
      @Volatile private var app: Context? = null
-@@ -69,13 +75,13 @@ object News : Desk {
+@@ -69,13 +77,13 @@ object News : Desk {
      fun start(ctx: Context) { app = ctx.applicationContext ?: ctx }
  
      /** Whether anybody is there for what arrives. */
@@ -2806,7 +3051,7 @@ index b3cf056..ebf4973 100644
          if (!wanted() || m.messageText.isNullOrBlank()) return
          DataModel.get().database.rawQuery("SELECT p.blocked, c.name, p.normalized_destination FROM participants p JOIN conversations c ON c._id=?1 WHERE p._id=?2",
              arrayOf(conversation, m.participantId)).use { c ->
-@@ -89,7 +95,7 @@ object News : Desk {
+@@ -89,7 +97,7 @@ object News : Desk {
      fun own(account: Long, message: Long) {
          val db = Chat.engine().db
          val m = db.message(message) ?: return
@@ -2815,7 +3060,7 @@ index b3cf056..ebf4973 100644
          if (!wanted() || m.text.isBlank()) return
          if (db.accounts().any { it.address == m.peer }) return
          val c = db.conv(account, m.peer) ?: return
-@@ -110,40 +116,46 @@ object News : Desk {
+@@ -110,40 +118,46 @@ object News : Desk {
          val ctx = app ?: return
          if (l.isEmpty()) return
          if (AppCalls.wanted()) l.forEach { AppCalls.tell(id, it.message, it.kind, it.time, it.name, it.address, it.text) }
@@ -2875,7 +3120,7 @@ index b3cf056..ebf4973 100644
  
      /** Until nothing waits. False when [call] was stopped, or the model could not be reached: what is left is tried again. */
      internal fun work(ctx: Context, call: Call): Boolean {
-@@ -156,7 +168,7 @@ object News : Desk {
+@@ -156,7 +170,7 @@ object News : Desk {
                  id to waiting.remove(id)!!
              }
              val again = try {
@@ -2884,7 +3129,7 @@ index b3cf056..ebf4973 100644
                  false
              } catch (e: AiException) {
                  Log.w(TAG, "the model could not be asked: ${e.code}"); true
-@@ -188,32 +200,34 @@ object News : Desk {
+@@ -188,32 +202,34 @@ object News : Desk {
          return if (Chats.of(id) === OwnChats) Chat.io.submit(read).get() else read()
      }
  
@@ -3052,10 +3297,10 @@ index d200425..da2bbbe 100644
                  open(if (!there) null else (Chats.intent(this, id) ?: UIIntents.get().getIntentForConversationActivity(this, id, null))
                      .putExtra(BugleActionBarActivity.EXTRA_WRITE, write))
 diff --git a/src/com/android/messaging/ui/PlainTextEditText.java b/src/com/android/messaging/ui/PlainTextEditText.java
-index 2b02df2..df22a7f 100644
+index 2b02df2..6ff9679 100644
 --- a/src/com/android/messaging/ui/PlainTextEditText.java
 +++ b/src/com/android/messaging/ui/PlainTextEditText.java
-@@ -54,6 +54,64 @@ public class PlainTextEditText extends EditText {
+@@ -54,6 +54,79 @@ public class PlainTextEditText extends EditText {
          return super.onPrivateIMECommand(action, data);
      }
  
@@ -3064,6 +3309,21 @@ index 2b02df2..df22a7f 100644
 +     * for an agent never stay in the field for the people. Null: this field is the one that is there.
 +     */
 +    private java.util.function.Consumer<CharSequence> mLate;
++
++    // no value here: the constructor of the view calls setText before it would be given
++    private boolean mPutting;
++
++    /** Etesian: whether the change that is told of now is the app's, and not of somebody who writes. */
++    public boolean isPutting() {
++        return mPutting;
++    }
++
++    @Override
++    public void setText(final CharSequence text, final BufferType type) {
++        mPutting = true;
++        super.setText(text, type);
++        mPutting = false;
++    }
 +
 +    public void setLate(final java.util.function.Consumer<CharSequence> late) {
 +        mLate = late;
@@ -3153,7 +3413,7 @@ index 7366b91..7683dd1 100644
          }
          final ConversationMessageView messageView = (ConversationMessageView) vh.itemView;
 diff --git a/src/com/android/messaging/ui/conversation/ConversationFragment.java b/src/com/android/messaging/ui/conversation/ConversationFragment.java
-index 72fdbc8..5a78746 100644
+index 72fdbc8..6037bb3 100644
 --- a/src/com/android/messaging/ui/conversation/ConversationFragment.java
 +++ b/src/com/android/messaging/ui/conversation/ConversationFragment.java
 @@ -146,7 +146,8 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
@@ -3202,7 +3462,16 @@ index 72fdbc8..5a78746 100644
  
          return view;
      }
-@@ -708,6 +715,8 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+@@ -705,9 +712,17 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+         super.onResume();
+ 
+         if (mIncomingDraft == null) {
++            // Etesian: what a notification has put there meanwhile is read, and not written over
++            if (com.android.messaging.etesian.send.Drafts.changed(mConversationId)) {
++                mClearLocalDraft = true;
++                mComposeMessageView.<TextView>findViewById(R.id.compose_message_text).setText("");
++                mComposeMessageView.<TextView>findViewById(R.id.compose_subject_text).setText("");
++            }
              mComposeMessageView.requestDraftMessage(mClearLocalDraft);
          } else {
              mComposeMessageView.setDraftMessage(mIncomingDraft);
@@ -3211,7 +3480,7 @@ index 72fdbc8..5a78746 100644
              mIncomingDraft = null;
          }
          mClearLocalDraft = false;
-@@ -813,7 +822,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+@@ -813,7 +828,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
          menu.findItem(R.id.action_archive).setVisible(!isArchived);
          menu.findItem(R.id.action_unarchive).setVisible(isArchived);
  
@@ -3220,7 +3489,7 @@ index 72fdbc8..5a78746 100644
          menu.findItem(R.id.etesian_summarise)
                  .setVisible(com.android.messaging.etesian.AiChats.INSTANCE.shown())
                  .setEnabled(com.android.messaging.etesian.send.Summaries.any(mConversationId));
-@@ -942,7 +951,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+@@ -942,7 +957,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                  LogUtil.v(LogUtil.BUGLE_TAG, "onConversationMessagesCursorUpdated " +
                          " scrollToPos: " + scrollToPos +
                          " cursorCount: " + cursor.getCount());

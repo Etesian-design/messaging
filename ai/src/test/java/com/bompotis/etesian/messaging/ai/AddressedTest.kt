@@ -25,6 +25,16 @@ class AddressedTest {
             assertEquals(t, For.DOUBT, here.whose(t))
     }
 
+    /** Reply in a notification, an answer to a call: nobody can be asked there. */
+    @Test fun whereThereIsNoTextFieldInDoubtNothingGoes() {
+        for (t in listOf("@News editor what is this", "\u200f@news: what", "@Nws editor hi", "@Ne", "@", "@Travel helper hi")) assertEquals(t, false, Addressed.mayGo(t) { here })
+        for (t in listOf("@anna are you coming?", "Ask @News editor too", "On my way")) assertEquals(t, true, Addressed.mayGo(t) { here })
+        // who is there can't be looked up: what begins with "@" stays, all else goes and nothing is looked up for it
+        for (e in listOf(IllegalStateException(), NoClassDefFoundError())) { assertEquals(false, Addressed.mayGo("@anna hi") { throw e }); assertEquals(true, Addressed.mayGo("Can't talk now") { throw e }) }
+        // an agent only elsewhere, or none at all
+        assertEquals(false, Addressed.mayGo("@Travel helper hi") { Addressed(emptyList(), listOf("Travel helper")) }); assertEquals(true, Addressed.mayGo("@Travel helper hi") { Addressed(emptyList()) })
+    }
+
     @Test fun theLongestNameAndWhatIsLeft() {
         fun to(t: String, over: Boolean = false) = here.to(t, over)?.let { it.name to it.text }
         assertEquals("News editor" to "what, is it?", to("@News editor, what, is it?")); assertEquals("News" to "what", to("@news what"))

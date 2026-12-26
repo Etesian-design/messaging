@@ -16,6 +16,11 @@ class Addressed(names: Collection<String>, elsewhere: Collection<String> = empty
         private fun clean(l: Collection<String>) = l.map { same(it).trim() }.filter { it.isNotEmpty() }.sortedByDescending { it.length }
         /** Whether [text] begins as one for an agent does. */
         fun begins(text: CharSequence) = rest(text) != null
+        /**
+         * Whether a text written where nobody can be asked, such as Reply in a notification, may go to the people. [who]: the
+         * names there and elsewhere, looked up only for one that begins with "@"; when they can't be, it is in doubt.
+         */
+        fun mayGo(text: CharSequence, who: () -> Addressed): Boolean = !begins(text) || runCatching { who().whose(text) == For.PEOPLE }.getOrDefault(false)
         /** Spaces, and what nobody sees, such as the marks for the direction of the writing. */
         private fun unseen(c: Char) = c.isWhitespace() || c == '\u00a0' || c.category == CharCategory.FORMAT || c.category == CharCategory.CONTROL
         /** What follows the "@" at the beginning; null without one. */

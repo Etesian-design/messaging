@@ -51,7 +51,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - To ask it, write "@" first in the text field and choose its name. The text field changes: "To News editor, only you
   see it", and the button says "Ask". ✕ goes back to the people, and so does deleting in the empty field. What you began to
   write to them stays there all the while. What looks like a question to an agent is never sent to the people without
-  asking you first. "@" and a name further on in a message is just text to the people.
+  asking you first. When you write it as a reply in a notification, nothing is sent: the notification says so, and your
+  words wait in the text field of that conversation. "@" and a name further on in a message is just text to the people.
 - It can suggest replies: a tap puts one into the text field for the people, and you send it. It never writes to the
   people in that conversation when you ask it something.
 - Such an agent can also tell you more about a message when it arrives, off until you turn it on there or on the agent's

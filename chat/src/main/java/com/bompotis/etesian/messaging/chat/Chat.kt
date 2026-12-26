@@ -32,6 +32,11 @@ object Chat {
         fun channel(ctx: Context): String
         /** The message with this number came in, in a conversation that is not on the screen. Never on the main thread. */
         fun arrived(account: Long, message: Long) {}
+        /**
+         * Whether [text], the user's answer to [peer] in the notification with this [tag] and [number], is not to be sent. The app
+         * has then told the user, in that notification, and kept the words. Never on the main thread.
+         */
+        fun held(account: Long, peer: String, text: String, tag: String, number: Int): Boolean = false
         val icon: Int
     }
 

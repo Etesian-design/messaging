@@ -60,6 +60,9 @@ internal object ChatNotifier {
         main.postDelayed({ nm.cancel(TAG, n) }, 300)
     }
 
+    /** Whether the app holds back what was answered in place: nothing is sent, and the messages are not read. */
+    fun held(account: Long, peer: String, text: String) = Chat.host.held(account, peer, text, TAG, number(account, peer))
+
     /** Answered in place: it goes once Android has shown the answer in it. */
     fun answered(ctx: Context, account: Long, peer: String) { main.postDelayed({ cancel(ctx, account, peer) }, 1500) }
 
