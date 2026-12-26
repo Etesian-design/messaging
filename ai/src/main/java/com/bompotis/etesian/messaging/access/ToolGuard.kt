@@ -1,5 +1,6 @@
 package com.bompotis.etesian.messaging.access
 
+import com.bompotis.etesian.messaging.ai.Features
 import com.bompotis.etesian.messaging.ai.Give
 import com.bompotis.etesian.messaging.ai.Message
 import com.bompotis.etesian.messaging.ai.Offers
@@ -24,7 +25,9 @@ data class ToolQuestion(val call: ToolCall, val spec: ToolSpec, val caps: Set<Ca
                         /** The other agents of a group whose words the one who wants it was given. */
                         val after: Set<String> = emptySet(),
                         /** What the user gave ([com.bompotis.etesian.messaging.ai.Thing]) that it has read of, by name. */
-                        val files: List<String> = emptyList())
+                        val files: List<String> = emptyList(),
+                        /** The apps it has read something of, by name ([com.bompotis.etesian.messaging.ai.FeatureBox]). */
+                        val apps: List<String> = emptyList())
 
 /** The user's answer to a [ToolQuestion]. [ALWAYS]: yes, and from now on without asking for this agent. */
 enum class Reply { NO, YES, ALWAYS }
@@ -67,7 +70,7 @@ class Gave(val had: (String) -> Boolean?, val ask: (Map<String, String>) -> Bool
  * In a [group] what other agents wrote is given on as a tool's result is: only what this agent may read itself. After it,
  * and in a turn that one of them wanted, everything that acts or sends is asked about, whatever the rule: a text that made
  * one agent do something must not make another do more. Messages to people are asked about in any case. So it is once it
- * has read what the user gave ([Gave]).
+ * has read what the user gave ([Gave]), or something of an app ([com.bompotis.etesian.messaging.ai.FeatureBox]).
  */
 class ToolGuard(
     private val gate: Gate,
@@ -110,8 +113,10 @@ class ToolGuard(
     private var outside = false
     /** The other agents whose words this one was given. */
     private val others = LinkedHashSet<String>()
-    /** What the user gave that this one has read of, by id: names. */
+    /** What the user gave that this one has read of, and the apps, by id: names. */
     private val files = LinkedHashMap<String, String>()
+    private val gave get() = files.filterKeys { !Features.isApp(it) }.values.toList()
+    private val apps get() = files.filterKeys { Features.isApp(it) }.values.toList()
     /** What it writes may be somebody else's doing: whatever acts is asked about, also where the rule is to allow. */
     private val strict get() = beside != null || files.isNotEmpty() || group != null && (group.by.isNotEmpty() || others.isNotEmpty())
     /** Something found earlier was left out of what this model was sent. */
@@ -142,13 +147,13 @@ class ToolGuard(
             val n = need(call, spec) ?: return refuse(spec, "Not allowed: the user's settings in Messaging do not let this model do that")
             val open = n.ask - yes
             if (open.isEmpty()) {
-                if (n.scope.any { it in Capability.MESSAGES || it == Capability.PHONE }) read = true
+                if (n.scope.any { it in Capability.MESSAGES || it == Capability.PHONE || it == Capability.FEATURES }) read = true
                 if (n.scope.any { it in Capability.MESSAGES }) messages = true
                 if (n.scope.any { it !in Capability.MESSAGES && it != Capability.LEAVE }) outside = true
                 used(n.scope, true)
                 return Decision.Go(scope(n.scope))
             }
-            when (ask(ToolQuestion(call, spec, open, scope(open).whose, after = others.toSet(), files = files.values.toList(), always = spec.capability in SEARCHES && beside == null && group?.by.isNullOrEmpty() && open.all { gate.rule(agent, it) == Rule.ASK } &&
+            when (ask(ToolQuestion(call, spec, open, scope(open).whose, after = others.toSet(), files = gave, apps = apps, always = spec.capability in SEARCHES && beside == null && group?.by.isNullOrEmpty() && open.all { gate.rule(agent, it) == Rule.ASK } &&
                 (app == null || open.none { it.apps && gate.now(app, it) != Rule.ALLOW })))) {
                 Reply.NO -> return refuse(spec, "The user did not allow this")
                 Reply.YES -> yes = yes + open
@@ -177,7 +182,7 @@ class ToolGuard(
             val free = !yes && rule == Rule.ALLOW && app == null && group == null && why.isEmpty()
             val go = if (yes) { sends?.add(to.conversation); true } else free && sends?.free(to.conversation) == true
             if (go) { used(setOf(Capability.SEND), true); return Decision.Go(Scope(setOf(Capability.SEND), to = to)) }
-            val q = ToolQuestion(call, spec, setOf(Capability.SEND), emptyMap(), always = false, to = to, cautions = if (free) setOf(Caution.MANY) else why, after = others.toSet(), files = files.values.toList())
+            val q = ToolQuestion(call, spec, setOf(Capability.SEND), emptyMap(), always = false, to = to, cautions = if (free) setOf(Caution.MANY) else why, after = others.toSet(), files = gave, apps = apps)
             if (ask(q) == Reply.NO) return refuse(spec, "The user did not allow this message")
             yes = true
         }
@@ -207,6 +212,8 @@ class ToolGuard(
                 val scope = setOf(c) + if (with) messages else emptySet()
                 Need(scope, asks(scope))
             }
+            // it reads or prepares, and gives nothing on: what was read before is no reason to ask
+            Capability.FEATURES -> if (rule(c) == Rule.DENY) null else Need(setOf(c), asks(setOf(c)))
             Capability.MCP -> when (rule(c)) {
                 Rule.DENY -> null
                 Rule.ALLOW -> Need(setOf(c), if (strict) setOf(c) else emptySet())

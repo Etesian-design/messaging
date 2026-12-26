@@ -35,9 +35,9 @@ class GateTest {
             assertEquals(c.name, Rule.DENY, gate.rule(foreign, c))
             assertEquals(c.name, Rule.DENY, gate.rule(null, c))
             assertEquals(c.name, Rule.ALLOW, gate.rule(Self, c))
-            assertEquals(c.name, if (!c.models || c == Capability.ENCRYPTED || c == Capability.NEWS) Rule.DENY else Rule.ASK, gate.rule(cloud, c))
+            assertEquals(c.name, if (!c.models || c == Capability.ENCRYPTED || c == Capability.NEWS) Rule.DENY else if (c == Capability.FEATURES) Rule.ALLOW else Rule.ASK, gate.rule(cloud, c))
         }
-        assertEquals(setOf(Capability.TEXTS, Capability.CHATS, Capability.PHONE), Capability.entries.filter { gate.rule(local, it) == Rule.ALLOW }.toSet())
+        assertEquals(setOf(Capability.TEXTS, Capability.CHATS, Capability.PHONE, Capability.FEATURES), Capability.entries.filter { gate.rule(local, it) == Rule.ALLOW }.toSet())
         assertEquals(Rule.DENY, gate.rule(local, Capability.ENCRYPTED))
     }
 

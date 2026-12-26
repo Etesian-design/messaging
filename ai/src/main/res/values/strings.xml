@@ -264,6 +264,7 @@
     <string name="access_start_ai">Write to your agents in Messaging</string>
     <string name="access_ai_chats">Search your conversations with agents</string>
     <string name="access_phone">Search your phone with Etesian Glance</string>
+    <string name="access_features">Use what the apps in the AI workspace offer</string>
     <string name="access_mcp">Use your MCP servers</string>
     <string name="access_leave">Open links, the dialer, new texts and emails</string>
     <string name="access_of">%1$s: %2$s</string>
@@ -295,6 +296,7 @@
     <string name="access_only_this">Through Messaging it gets only what you choose here.</string>
     <string name="access_conversations_note">Names and times, of the people chosen for each kind of message. The latest words show only for kinds it may search</string>
     <string name="access_phone_note">Notifications are searched only if it may also search every kind of message</string>
+    <string name="access_features_note">Only apps you put there, and only in the workspace. They read, or prepare something that you open yourself</string>
     <string name="access_mcp_ask_note">Asks before a tool that changes something, and before every tool once messages were read in the chat</string>
     <string name="access_mcp_allow_note">Doesn\'t ask, also after messages were read in the conversation: what it writes to a server may hold some of them. It does ask once the agent has read what you gave it</string>
     <string name="access_leave_note">Texts and emails are only written: you send them</string>
@@ -331,6 +333,7 @@
     <string name="access_q_hand_read">%1$s used this before writing it: %2$s</string>
     <string name="access_q_hand_for">Your answer holds for the same messages in this group, until you clear it.</string>
     <string name="access_q_read">It has read what you gave: %1$s</string>
+    <string name="access_q_read_app">It has read your %1$s</string>
     <plurals name="access_q_give">
         <item quantity="one">Give %1$s what you gave here before?</item>
         <item quantity="other">Give %1$s the %2$d things you gave here before?</item>

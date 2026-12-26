@@ -43,6 +43,8 @@ enum class Capability(val id: String, val apps: Boolean, val models: Boolean) {
     AI_CHATS("ai_chats", true, false),
     /** Search the rest of the phone through Etesian Glance. */
     PHONE("phone", false, true),
+    /** Use what other apps offer ([com.bompotis.etesian.messaging.ai.FeatureBox]), of those the user put into the AI workspace, and only there. */
+    FEATURES("smart_features", false, true),
     /** Call the tools of the user's MCP servers. */
     MCP("mcp", false, true),
     /** Open results, links, the dialer, a new text or email (written, never sent). */
@@ -125,6 +127,8 @@ data class AgentSubject(val id: String, override val stamp: String, val onPhone:
     fun there(by: String) = has(by) || by.startsWith(PREFIX) && by.substringAfter('@', "").let { it.isNotEmpty() && it == stamp }
 
     override fun default(c: Capability) = when {
+        // that the user put an app into the workspace is the yes
+        c == Capability.FEATURES -> Rule.ALLOW
         c == Capability.ENCRYPTED || c == Capability.NEWS -> Rule.DENY
         // nothing leaves the phone
         onPhone && (c == Capability.TEXTS || c == Capability.CHATS || c == Capability.PHONE) -> Rule.ALLOW

@@ -18,9 +18,11 @@ data class McpServer(val id: String, val label: String, val url: String, val ena
     val prefix: String get() = Mcp.slug(label).ifEmpty { "mcp_$id" }
 }
 
-/** A tool an MCP server offers, as it listed it. */
-/** [readOnly]: the server says it changes nothing (annotations.readOnlyHint): it may run unasked while no message was read. */
-data class McpTool(val name: String, val description: String, val schema: JSONObject, val readOnly: Boolean = false)
+/**
+ * A tool as an MCP server, or an app ([FeatureBox]), listed it. [readOnly]: it is said to change nothing
+ * (annotations.readOnlyHint): a server's may run unasked while no message was read. [meta]: its "_meta".
+ */
+data class McpTool(val name: String, val description: String, val schema: JSONObject, val readOnly: Boolean = false, val title: String = "", val meta: JSONObject? = null)
 
 /**
  * A client for one MCP server over Streamable HTTP (spec 2025-06-18): JSON-RPC messages POSTed to its address; an
@@ -48,6 +50,23 @@ class Mcp(private val server: McpServer) {
                 }
             }.joinToString("\n").ifEmpty { result.optJSONObject("structuredContent")?.toString() ?: "" }
         }
+
+        /** The tools a result of tools/list holds. */
+        fun tools(result: JSONObject): List<McpTool> = (result.optJSONArray("tools") ?: JSONArray()).let { a ->
+            (0 until a.length()).mapNotNull { i ->
+                val t = a.optJSONObject(i) ?: return@mapNotNull null
+                val name = t.optString("name").ifEmpty { return@mapNotNull null }
+                val title = t.optString("title")
+                McpTool(name, t.optString("description").ifEmpty { title }, t.optJSONObject("inputSchema") ?: JSONObject().put("type", "object"),
+                    t.optJSONObject("annotations")?.optBoolean("readOnlyHint") == true, title, t.optJSONObject("_meta"))
+            }
+        }
+
+        /** The page that follows a result of a list; null: that was all. */
+        fun next(result: JSONObject): String? = result.optString("nextCursor").takeIf { it.isNotEmpty() && !result.isNull("nextCursor") }
+
+        /** What a result of tools/call gives the model. */
+        fun result(r: JSONObject) = ToolResult(text(r).ifEmpty { "(no output)" }, r.optBoolean("isError"))
     }
 
     private var session: String? = null
@@ -66,23 +85,13 @@ class Mcp(private val server: McpServer) {
         var cursor: String? = null
         do {
             val r = request("tools/list", JSONObject().apply { cursor?.let { put("cursor", it) } })
-            val a = r.optJSONArray("tools") ?: JSONArray()
-            for (i in 0 until a.length()) {
-                val t = a.optJSONObject(i) ?: continue
-                val name = t.optString("name").ifEmpty { continue }
-                out += McpTool(name, t.optString("description").ifEmpty { t.optString("title") },
-                    t.optJSONObject("inputSchema") ?: JSONObject().put("type", "object"),
-                    t.optJSONObject("annotations")?.optBoolean("readOnlyHint") == true)
-            }
-            cursor = r.optString("nextCursor").takeIf { it.isNotEmpty() && !r.isNull("nextCursor") }
+            out += tools(r)
+            cursor = next(r)
         } while (cursor != null && out.size < 500)
         return out
     }
 
-    fun call(name: String, args: JSONObject): ToolResult {
-        val r = request("tools/call", JSONObject().put("name", name).put("arguments", args))
-        return ToolResult(text(r).ifEmpty { "(no output)" }, r.optBoolean("isError"))
-    }
+    fun call(name: String, args: JSONObject): ToolResult = result(request("tools/call", JSONObject().put("name", name).put("arguments", args)))
 
     /** Ends the session (a DELETE, as the spec asks); failures do not matter. */
     fun close() {

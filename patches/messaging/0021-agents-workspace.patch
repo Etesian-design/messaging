@@ -1,0 +1,200 @@
+diff --git a/res/layout/etesian_act.xml b/res/layout/etesian_act.xml
+new file mode 100644
+index 0000000..b0bd3d3
+--- /dev/null
++++ b/res/layout/etesian_act.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: under an agent's answer: something an app prepared for the user (etesian/send/HintWords). -->
++<Button xmlns:android="http://schemas.android.com/apk/res/android"
++    style="?android:attr/borderlessButtonStyle"
++    android:layout_width="wrap_content"
++    android:layout_height="wrap_content"
++    android:layout_marginTop="6dp"
++    android:background="@drawable/etesian_give_chip"
++    android:gravity="start|center_vertical"
++    android:minHeight="48dp"
++    android:paddingStart="12dp"
++    android:paddingEnd="12dp"
++    android:paddingTop="6dp"
++    android:paddingBottom="6dp"
++    android:textAllCaps="false"
++    android:textColor="#FF191919"
++    android:textSize="15sp" />
+diff --git a/res/layout/etesian_chat_message.xml b/res/layout/etesian_chat_message.xml
+index 07b618b..54a8d65 100644
+--- a/res/layout/etesian_chat_message.xml
++++ b/res/layout/etesian_chat_message.xml
+@@ -66,6 +66,14 @@
+             android:orientation="vertical"
+             android:visibility="gone" />
+ 
++        <!-- under an agent's answer: what an app prepared -->
++        <LinearLayout
++            android:id="@+id/message_acts"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:orientation="vertical"
++            android:visibility="gone" />
++
+         <TextView
+             android:id="@+id/message_status"
+             style="@style/ConversationMessageStatus"
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index b0fc5e2..48c3554 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -874,6 +874,8 @@
+     <string name="etesian_hint_place">Show on the map: <xliff:g id="address">%1$s</xliff:g></string>
+     <string name="etesian_hint_number">Dial <xliff:g id="number">%1$s</xliff:g></string>
+     <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
++    <string name="etesian_hint_open"><xliff:g id="what">%1$s</xliff:g>\nOpens <xliff:g id="app">%2$s</xliff:g></string>
++    <string name="etesian_hint_app_gone"><xliff:g id="app">%1$s</xliff:g> can\'t open that any more</string>
+     <string name="etesian_hint_no_app">No app on this phone opens that</string>
+     <string name="etesian_summarise">Summarise unread messages</string>
+     <string name="etesian_summary_title">Summary by <xliff:g id="agent">%1$s</xliff:g>. Only you see this.</string>
+diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
+index e785701..fef3a25 100644
+--- a/src/com/android/messaging/etesian/AgentThread.kt
++++ b/src/com/android/messaging/etesian/AgentThread.kt
+@@ -57,7 +57,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+                 "note" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, text, st.created)
+                 "tool" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, if (r[4] != 0) text + " · " + ctx.getString(R.string.etesian_ai_tool_failed) else text, st.created, detail = r[3] as String)
+                 "user" -> ChatThread.Line(st.id, ChatThread.Side.OUT, text, st.created, things = ToolJson.things(st.message))
+-                else -> ChatThread.Line(st.id, ChatThread.Side.IN, text, st.created, by, html = r[6] as String)
++                else -> ChatThread.Line(st.id, ChatThread.Side.IN, text, st.created, by, html = r[6] as String, acts = ToolJson.hint(st.message)?.acts.orEmpty())
+             }
+         }
+     }
+@@ -140,7 +140,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+             asked?.takeIf { st.answers != it.id }?.let { why(it); asked = null }
+             mark(st.at)
+             val line = line(st, names) ?: continue
+-            if (line.side != ChatThread.Side.IN || line.text.isNotEmpty() || busy && st.answers == 0L && !group) lines += line
++            if (line.side != ChatThread.Side.IN || line.text.isNotEmpty() || line.acts.isNotEmpty() || busy && st.answers == 0L && !group) lines += line
+             else if (!group && ChatEngine.live(st.id) != null) lines += ChatThread.Line(st.id, line.side, app.getString(R.string.etesian_ai_writing), line.time, line.sender, dim = true)
+             if (ToolJson.app(st.message) != null) asked = st
+         }
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+index 03f2505..bf05c0f 100644
+--- a/src/com/android/messaging/etesian/ChatActivity.kt
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -54,6 +54,7 @@ import com.android.messaging.etesian.give.GiveDrop
+ import com.android.messaging.etesian.give.GiveRow
+ import com.android.messaging.etesian.give.Given
+ import com.android.messaging.etesian.send.HintView
++import com.android.messaging.etesian.send.HintWords
+ import com.android.messaging.etesian.send.News
+ import com.android.messaging.etesian.send.Summaries
+ import com.android.messaging.ui.BugleActionBarActivity
+@@ -552,6 +553,7 @@ class ChatActivity : BugleActionBarActivity() {
+         private var all: List<BesideRow> = emptyList()
+         private var rows: List<BesideRow> = emptyList()
+         private var placed = Placing.NONE
++        private val words = HintWords(this@ChatActivity)
+         private val taps = BesideView.Taps(changed = { notifyDataSetChanged() }, reply = { findViewById<AgentBar>(R.id.etesian_agent_bar).reply(it) })
+         private fun place() {
+             // those from before the oldest message here come with the messages before it
+@@ -653,8 +655,16 @@ class ChatActivity : BugleActionBarActivity() {
+                 else if (m.html.isEmpty()) m.text.ifEmpty { if (incoming && now.busy) getString(R.string.etesian_ai_writing) else "" }
+                 else Html.fromHtml(m.html, Html.FROM_HTML_MODE_COMPACT).trimEnd()
+             if (m.html.isNotEmpty()) body.movementMethod = LinkMovementMethod.getInstance()
+-            body.visibility = if (body.text.isEmpty() && m.things.isNotEmpty()) View.GONE else View.VISIBLE
++            body.visibility = if (body.text.isEmpty() && (m.things.isNotEmpty() || m.acts.isNotEmpty())) View.GONE else View.VISIBLE
+             Given.fill(v.findViewById(R.id.message_given), m.things, getColor(R.color.message_text_color_outgoing))
++            v.findViewById<LinearLayout>(R.id.message_acts).apply {
++                visibility = if (m.acts.isEmpty()) View.GONE else View.VISIBLE
++                if (tag != m.acts) {
++                    tag = m.acts
++                    removeAllViews()
++                    m.acts.forEach { a -> addView((LayoutInflater.from(context).inflate(R.layout.etesian_act, this, false) as Button).apply { text = words.act(a); maxWidth = body.maxWidth; setOnClickListener { words.open(a) } }) }
++                }
++            }
+             body.setTypeface(null, if (m.dim) Typeface.ITALIC else Typeface.NORMAL)
+             body.setTextColor(getColor(if (incoming) R.color.message_text_color_incoming else R.color.message_text_color_outgoing))
+             body.setLinkTextColor(body.textColors)
+diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
+index fb90182..7b21fa3 100644
+--- a/src/com/android/messaging/etesian/ChatThread.kt
++++ b/src/com/android/messaging/etesian/ChatThread.kt
+@@ -9,6 +9,7 @@ import android.view.Menu
+ import android.view.MenuItem
+ import com.android.messaging.R
+ import com.bompotis.etesian.messaging.access.Reply
++import com.bompotis.etesian.messaging.ai.Act
+ import com.bompotis.etesian.messaging.ai.AiSettingsFragment
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.Thing
+@@ -22,11 +23,11 @@ interface ChatThread {
+      * [encrypted]: end-to-end encrypted, or written in a conversation that is. [by]: who wrote it for the user, in words
+      * ("By News editor"); empty when they did themselves. [html]: the words as simple HTML, where they are more than
+      * text. [detail]: what a tap opens to show: more of a NOTE, or the whole of a message whose [text] says only what it is.
+-     * [plain]: addresses in it are no links. [things]: what the user gave to the agents with it.
++     * [plain]: addresses in it are no links. [things]: what the user gave to the agents with it. [acts]: what is offered under it.
+      */
+     class Line(val id: Long, val side: Side, val text: String, val time: Long, val sender: String = "", val after: String = "",
+                val sending: Boolean = false, val failed: Boolean = false, val dim: Boolean = false,
+-               val encrypted: Boolean = false, val by: String = "", val html: String = "", val detail: String = "", val plain: Boolean = false, val things: List<Thing> = emptyList())
++               val encrypted: Boolean = false, val by: String = "", val html: String = "", val detail: String = "", val plain: Boolean = false, val things: List<Thing> = emptyList(), val acts: List<Act> = emptyList())
+ 
+     /**
+      * The conversation as last read. [more]: there are older lines. [badge]: a word at the end of the title bar, grey
+diff --git a/src/com/android/messaging/etesian/send/Hints.kt b/src/com/android/messaging/etesian/send/Hints.kt
+index 1d90f96..bd34580 100644
+--- a/src/com/android/messaging/etesian/send/Hints.kt
++++ b/src/com/android/messaging/etesian/send/Hints.kt
+@@ -8,6 +8,8 @@ import android.content.ActivityNotFoundException
+ import android.content.Context
+ import android.content.Intent
+ import android.net.Uri
++import android.os.Handler
++import android.os.Looper
+ import android.provider.CalendarContract
+ import android.text.format.DateUtils
+ import android.util.Log
+@@ -23,11 +25,13 @@ import com.bompotis.etesian.messaging.ai.Ai
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.Hint
+ import com.bompotis.etesian.messaging.ai.Look
++import com.bompotis.etesian.messaging.ai.PhoneFeatures
+ import com.bompotis.etesian.messaging.ai.ToolJson
+ import java.time.LocalDate
+ import java.time.ZoneOffset
+ import java.util.Formatter
+ import java.util.concurrent.CopyOnWriteArraySet
++import kotlin.concurrent.thread
+ 
+ /**
+  * Etesian: what a summary the user asked for says changes while it is written ([Summaries]). And what an agent had said
+@@ -88,11 +92,13 @@ class HintWords(private val ctx: Context) {
+         is Act.Place -> ctx.getString(R.string.etesian_hint_place, a.address)
+         is Act.Number -> ctx.getString(R.string.etesian_hint_number, a.number)
+         is Act.Link -> ctx.getString(R.string.etesian_hint_link, a.url)
++        is Act.Open -> ctx.getString(R.string.etesian_hint_open, a.label, a.app)
+     }
+ 
+     /** Opens it in the app it belongs to, filled in: the user saves the event, or calls. */
+     fun open(a: Act) {
+         val i = when (a) {
++            is Act.Open -> return opened(a)
+             is Act.Event -> Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, a.title)
+                 .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, a.start).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, a.end)
+                 .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, a.wholeDay).putExtra(CalendarContract.Events.EVENT_LOCATION, a.place)
+@@ -102,4 +108,13 @@ class HintWords(private val ctx: Context) {
+         }
+         try { ctx.startActivity(i) } catch (e: ActivityNotFoundException) { Toast.makeText(ctx, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show() }
+     }
++
++    /** Only in the app that prepared it, which is looked at again now. */
++    private fun opened(a: Act.Open) {
++        val app = ctx.applicationContext
++        thread(name = "etesian-open") {
++            if (runCatching { ctx.startActivity(PhoneFeatures.intent(app, a)!!) }.isFailure)
++                Handler(Looper.getMainLooper()).post { Toast.makeText(app, app.getString(R.string.etesian_hint_app_gone, a.app), Toast.LENGTH_LONG).show() }
++        }
++    }
+ }

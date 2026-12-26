@@ -26,6 +26,7 @@ class AccessWords(private val ctx: Context) {
         Capability.START_AI -> R.string.access_start_ai
         Capability.AI_CHATS -> R.string.access_ai_chats
         Capability.PHONE -> R.string.access_phone
+        Capability.FEATURES -> R.string.access_features
         Capability.MCP -> R.string.access_mcp
         Capability.LEAVE -> R.string.access_leave
     })
@@ -37,6 +38,7 @@ class AccessWords(private val ctx: Context) {
         c == Capability.NEWS && r == Rule.ALLOW -> s(R.string.access_new_messages_note)
         c == Capability.CONVERSATIONS -> s(R.string.access_conversations_note)
         c == Capability.PHONE -> s(R.string.access_phone_note)
+        c == Capability.FEATURES -> s(R.string.access_features_note)
         c == Capability.MCP && r == Rule.ASK -> s(R.string.access_mcp_ask_note)
         c == Capability.MCP && r == Rule.ALLOW -> s(R.string.access_mcp_allow_note)
         c == Capability.LEAVE -> s(R.string.access_leave_note)
@@ -160,7 +162,8 @@ class AccessWords(private val ctx: Context) {
     fun ask(q: ToolQuestion, b: Backend, origin: AppSubject?, recipient: String?, line: String, name: String = "", by: String = ""): ChatEngine.Ask {
         val who = listOfNotNull(if (name.isEmpty()) null else if (by.isEmpty()) name else s(R.string.access_q_asked_by, name, by),
             (q.after - by).takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_after, it.joinToString(", ")) },
-            q.files.takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_read, names(it)) })
+            q.files.takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_read, names(it)) },
+            q.apps.takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_read_app, it.joinToString(", ")) })
         if (q.to != null) return ChatEngine.Ask(s(R.string.access_q_send, q.to.name), (who + address(q.to) + cautions(q.cautions) +
             listOfNotNull(origin?.let { s(R.string.access_q_started, app(it)) })).joinToString("\n"), false, Sending.text(q.call.args().optString("text")))
         val search = q.spec.capability == Capability.TEXTS || q.spec.capability == Capability.PHONE
