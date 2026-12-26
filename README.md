@@ -26,6 +26,14 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   line marks the place, and a tap on it shows the summary. All messages stay. "Compact now" in the menu does it at once,
   and the agent's page can turn it off. "Clear" makes the agent forget what was said, and deletes the messages too if
   you want.
+- Several agents and you can be in one conversation: "New group" in the "Agents" tab of the "To:" screen, or "Add an
+  agent" on an agent's page. The agent you name in your message answers, and "@" offers the names; when you name nobody
+  each one is asked in turn, and says nothing if it has nothing to add. An agent can ask another one there by its name.
+  After 6 messages of theirs without one of yours they wait, until you write or tap "Go on"; "Stop" ends it at any time.
+  You can write while one of them answers. People can't be in these groups yet.
+- In a group each agent keeps to what you allowed it. Where one has read your messages, another gets what it then wrote
+  only if it may read those messages too, or you say so when asked. When one agent asks another for something, nothing is
+  sent, opened or used on your servers before your yes, and the question says who wanted it.
 - An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the
   answers stand in a conversation of the app, the agent and you, such as "Glance, News editor". It makes no sound. You
   can read there all that the app sent, and write there yourself; the app does not get to read that.

@@ -128,6 +128,26 @@ messages counts as what it was made from. In a chat that an app started the user
 A message to an emergency number or a group always fails. A chat that is encrypted gets it encrypted. The user sees in the
 conversation that the message is by the app; the person who gets it does not.
 
+## Groups of agents
+
+The user can put several of their agents in one conversation. No app is told of these groups: no list, search or call has
+them, and no app can write there.
+
+The rules stay those of each agent. What one agent writes carries marks of all it was given for it: which kinds of messages,
+whose, and whether a search of the phone, an MCP server or anything else from outside was among it. Before another agent gets
+those words, they pass its own rules as if it had read the messages itself:
+
+- **Allow** for the kind and the people: it gets them. **Ask each time**: the user is asked once, and the answer holds for the same
+  messages in this group until it is cleared. **Don't allow**: they are left out, and a line in the group says so.
+- An encrypted chat, a search of the phone and an MCP server count as well: words written after one of them are left out for an agent that may
+  not use it.
+- The marks go on with every answer and with every summary, so a third agent gets nothing by way of the second.
+
+Words of another agent are given to a model as quoted material with its name, never as the user's. While an agent has any of
+them, or was asked by another one, the user is asked before it sends, opens or calls anything on an MCP server, also where that is
+**Allow**, and the question names the agent that wanted it. In a group every message to a person is shown first, no agent replies to
+people by itself, and nothing runs there when a message arrives.
+
 ## Agents and new messages
 
 This part is for the user's own agents, not for apps. On an agent's page, "When a message arrives" is off to begin with. Once

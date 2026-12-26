@@ -22,6 +22,7 @@ there too.
 - **An app gets the answers to its own requests and nothing else** of that conversation. What the user writes there, and
   what the agent answers them, is not found by the app's search either.
 - When the user writes there, the agent gets the conversation, the newest requests of the app included.
+- Groups of several agents are the user's own: no call, search or link tells an app of one.
 - **It is quiet.** What an app asks makes no sound, no notification and no unread mark, and does not bring an archived
   conversation back.
 - The user can clear, archive or delete it. The next request then goes on in it, or begins a new one.
