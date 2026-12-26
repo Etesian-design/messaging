@@ -149,16 +149,35 @@ them, or was asked by another one, the user is asked before it sends, opens or c
 **Allow**, and the question names the agent that wanted it. In a group every message to a person is shown first, no agent replies to
 people by itself, and nothing runs there when a message arrives.
 
+## Agents beside a conversation
+
+The user can add agents to a conversation with people. Adding one is a yes to a question: this agent, at the place it runs, may
+read this conversation, 30 messages each time it is asked. That yes is for this conversation and changes no rule above.
+
+- **Don't allow** for that kind of message, or people the agent may not read, comes first: it can't be added until the user
+  changes that. Encrypted chats are the one exception to what holds from the start: the user can add an agent there after being
+  told that it gets the messages without the encryption, unless they chose **Don't allow** themselves.
+- A conversation that becomes encrypted later is no longer read until the user says yes again.
+- No agent can be where the number is blocked, or belongs to a service or an emergency service.
+- What the people write is given to the agent as quoted material and never as the user's words. Pictures and files are only named.
+  Everything that sends, opens or calls something on an MCP server is asked about there, also where it is **Allow**, and a
+  message to the people of that conversation can't be sent by the agent at all: it can only suggest one.
+- What the user and the agents write there belongs to the user. No network sends it, it is not among the phone's messages, and
+  the search for messages does not find it. An app that may search the agents' conversations finds it by the rules it has for the
+  messages the agent had read, and is not told whose conversation it is.
+- Deleting the conversation deletes it as well.
+
 ## Agents and new messages
 
-This part is for the user's own agents, not for apps. On an agent's page, "When a message arrives" is off to begin with. Once
-it is on, the agent gets the new messages of the contacts the user named, each time they write to the user alone, and
-nothing else: no older message, no other conversation. It also needs the right to search messages of that kind, and for
-encrypted chats that has to be **Allow**.
+This part is for the user's own agents, not for apps. "When a message arrives" is on an agent's page and among the agents of a
+conversation, and off to begin with. Once it is on, the agent gets the new messages of the contacts the user named, each time
+they write to the user alone, and nothing else: no older message, no other conversation. It also needs the right to search
+messages of that kind. For encrypted chats that has to be **Allow**, or the user has let the agent read that conversation. Several
+agents can do this for one person; only one of them can reply by itself.
 
 | What the agent can do | |
 |---|---|
-| Say something | A sentence or two and up to 3 replies. Shown to the user alone, in the conversation and in a notification. A reply that is tapped goes into an empty text field; the user sends it |
+| Say something | A sentence or two and up to 3 replies. Shown to the user alone, below the message and in a notification. A reply that is tapped goes into an empty text field; the user sends it |
 | Offer something | An event, a place, a number or a link, 3 at most. A number and a link must stand in the message or in what was found. A tap opens the calendar, the map, the dialer or the browser, filled in |
 | Look something up | Only what the user switched on for this: Wikipedia, the calendar (7 days at most), and single tools of their MCP servers that the server marks as reading only (`readOnlyHint`) |
 | Reply by itself | Only to contacts the user named one by one for that, and only when it has read nothing but the message |

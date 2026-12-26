@@ -1,7 +1,7 @@
-# Searching the phone for the assistant
+# Searching the phone for agents
 
-The assistant in Etesian Messaging can search the user's messages and its own chats by itself. With Etesian Glance
-installed it can also search what Glance finds: apps, shortcuts, contacts, notifications, settings, files, news.
+The agents in Etesian Messaging can search the user's messages and their own conversations by themselves. With Etesian Glance
+installed they can also search what Glance finds: apps, shortcuts, contacts, notifications, settings, files, news.
 Glance offers that through a content provider; Messaging only asks. Glance gives no more than its own search shows the
 user: each section only while it is switched on in Glance's settings and allowed. Without Glance, the model is not
 offered the `search_phone` tool at all.

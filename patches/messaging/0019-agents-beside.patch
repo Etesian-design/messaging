@@ -3027,6 +3027,28 @@ index 42f331f..ac6153f 100644
      @JvmStatic fun by(ctx: Context, store: String, id: Long, check: String): String {
          val m = marks[store to id]?.takeIf { it.check == check } ?: return ""
          return if (m.by.isEmpty()) ctx.getString(R.string.etesian_by_assistant) else ctx.getString(R.string.etesian_by_app, m.by)
+diff --git a/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt b/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt
+index d200425..da2bbbe 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetOpenActivity.kt
+@@ -9,6 +9,8 @@ import android.content.Intent
+ import android.os.Bundle
+ import android.util.Log
+ import com.android.messaging.etesian.Chats
++import com.android.messaging.etesian.beside.AskDrafts
++import com.android.messaging.etesian.beside.Talking
+ import com.android.messaging.ui.BugleActionBarActivity
+ import com.android.messaging.ui.UIIntents
+ 
+@@ -27,6 +29,8 @@ class WidgetOpenActivity : Activity() {
+         // the widget may be older than what is there: a conversation that is gone opens the list
+         Thread {
+             val there = WidgetData.kind(this, id) != null
++            // to the people: an agent's text field may have been left there
++            if (there && write) runCatching { Talking.keyOf(id)?.let { AskDrafts.back(it) } }
+             runOnUiThread {
+                 open(if (!there) null else (Chats.intent(this, id) ?: UIIntents.get().getIntentForConversationActivity(this, id, null))
+                     .putExtra(BugleActionBarActivity.EXTRA_WRITE, write))
 diff --git a/src/com/android/messaging/ui/PlainTextEditText.java b/src/com/android/messaging/ui/PlainTextEditText.java
 index 2b02df2..df22a7f 100644
 --- a/src/com/android/messaging/ui/PlainTextEditText.java
