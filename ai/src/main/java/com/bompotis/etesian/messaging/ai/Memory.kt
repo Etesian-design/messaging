@@ -38,16 +38,32 @@ object Memory {
     /** The messages that count, as the model gets them, and the summary in front of them, if there is one. */
     class Given(val summary: Point?, val messages: List<Stored>) {
         /** In an order every model understands: each answer after its request, and no request of an app's in the middle of what the user asked. */
-        fun all(): List<Message> = summary?.let { summed(it) }.orEmpty() + buildList {
-            val answers = messages.filter { it.answers > 0 }.associateBy { it.answers }
+        fun all(): List<Message> = summary?.let { summed(it) }.orEmpty() + whole(buildList {
+            val answers = messages.filter { it.answers > 0 }.groupBy { it.answers }
             val apart = ArrayList<Message>()
             for (m in messages) when {
-                asked(m) -> { apart += m.message; answers[m.id]?.let { apart += it.message } }
+                asked(m) -> { apart += m.message; answers[m.id]?.mapTo(apart) { it.message } }
                 m.answers > 0 -> {}
                 else -> { if (m.message.role == Message.USER) { addAll(apart); apart.clear() }; add(m.message) }
             }
             addAll(apart)
+        })
+    }
+
+    /** Without the calls that never got their result (the phone was switched off in the middle): no service takes those. */
+    private fun whole(messages: List<Message>): List<Message> {
+        val out = ArrayList<Message>()
+        var i = 0
+        while (i < messages.size) {
+            val m = messages[i++]
+            val calls = if (m.role == Message.ASSISTANT) ToolJson.calls(m).map { it.id } else emptyList()
+            if (calls.isEmpty()) { out += m; continue }
+            val results = messages.drop(i).takeWhile { it.role == Message.TOOL }
+            i += results.size
+            if (results.mapNotNull { ToolJson.of(it)?.first?.id }.toSet().containsAll(calls)) { out += m; out += results }
+            else if (m.content.isNotEmpty()) out += m.copy(extra = ToolJson.by("", ToolJson.by(m)))
         }
+        return out
     }
 
     private fun asked(m: Stored) = ToolJson.app(m.message) != null

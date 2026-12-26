@@ -354,9 +354,10 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
     fun users(key: String): Set<Long> = readableDatabase.rawQuery("SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat JOIN members a ON a.chat = c.id " +
         "WHERE c.kind = 'app' AND a.who = ? AND m.answers = 0 AND m.sender <> a.who", arrayOf(key)).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
 
-    /** A message, which also brings the conversation back from the archive. */
-    fun add(chat: Long, m: Message, sender: String, now: Long = System.currentTimeMillis()): Long = write { db ->
-        val id = insert(db, chat, m, sender, 0, now)
+    /** A message, which also brings the conversation back from the archive; not one of what an app asked ([answers]). */
+    fun add(chat: Long, m: Message, sender: String, answers: Long = 0, now: Long = System.currentTimeMillis()): Long = write { db ->
+        val id = insert(db, chat, m, sender, answers, now)
+        if (answers > 0) return@write id
         db.execSQL("UPDATE chats SET updated = ?, archived = 0, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?",
             arrayOf<Any>(now, if (m.role == Message.USER) title(m.content) else "", chat))
         id

@@ -15,7 +15,10 @@ there too.
 - **What an app sends is never hidden.** Give a long request a `title` of a few words ("Summarise 8 stories"): the bubble shows
   that, and the whole text at a tap. Without a title the text itself is shown.
 - **Each request stands alone.** The model gets that one text with what the user wrote the agent is for, no earlier
-  messages and no tools. Send all it needs to know, each time.
+  messages and no tools. Send all it needs to know, each time. Only a request that opens the conversation in front of the
+  user (`AI_CHAT` with a `prompt`, from an app holding the permission) is answered with the agent's tools: it can look
+  something up in the user's messages, as far as the user lets both the agent and the app, and what is to be asked about
+  is asked there.
 - **An app gets the answers to its own requests and nothing else** of that conversation. What the user writes there, and
   what the agent answers them, is not found by the app's search either.
 - When the user writes there, the agent gets the conversation, the newest requests of the app included.
@@ -119,7 +122,8 @@ one call's result has.
 
 Query `content://<authority>/chats/search?q=<text>&limit=<n>` (limit 1 to 50, 8 when left out). Every word must be in
 one message, as the start of a word; one row a conversation, the one changed last first. What was
-written after an agent had read messages there is found only by an app that may search those messages itself.
+written after an agent had read messages there, the answers to the app's own requests included, is found only by an app
+that may search those messages itself.
 
 | Column | |
 |---|---|
@@ -146,7 +150,7 @@ Or build the intent: action `com.bompotis.etesian.messaging.AI_CHAT`, the packag
 |---|---|
 | `chat` (long) | The conversation to open; when left out, the one of the user and the agent |
 | `message` (long) | Scroll to this message |
-| `prompt` (string) | Without `chat`. A request of the app's, as with `ask`: it goes into the conversation of the app and the agent, which opens |
+| `prompt` (string) | Without `chat`. A request of the app's, as with `ask`: it goes into the conversation of the app and the agent, which opens. The agent may use its tools for it |
 | `title` (string) | With `prompt`: a few words for the bubble |
 | `backend` (string) | The agent's id, when there is no `chat` |
 

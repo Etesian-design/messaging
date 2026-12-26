@@ -53,7 +53,12 @@ object ChatEngine {
         @Volatile var replyId = 0L
         val answer = StringBuilder()
         /** What waits for the turn to end. */
-        @Volatile var then: (() -> Unit)? = null
+        private val after = ArrayDeque<() -> Unit>()
+        private var over = false
+        /** [f] is run when the turn is over; false when it is already. */
+        @Synchronized fun then(f: () -> Unit): Boolean { if (!over) after += f; return !over }
+        /** To be run once the turn is no longer among [turns]. */
+        @Synchronized fun end(): List<() -> Unit> { over = true; return after.toList() }
     }
 
     /** The answer to a request of an app's, which has nothing to do with the turns: any number of them can be written at once. */
@@ -157,14 +162,17 @@ object ChatEngine {
         private val store = ChatStore.of(app)
         private val place = b.subject().destination
         val chat = conversation(app, a, by)
-        private val extra = ToolJson.asked(Access.words(app).app(by), title)
+        val extra = ToolJson.asked(Access.words(app).app(by), title)
         private val ids = store.ask(chat, Message(Message.USER, text, extra), by.key, Message(Message.ASSISTANT, ""), a.id)
         val request get() = ids.first
-        private val reply get() = ids.second
+        val reply get() = ids.second
         private val now = Asked(chat, call).also { asked[ids.second] = it }
         private var savedAt = 0L
         private var toldAt = 0L
         init { tell(chat) { it.state(chat) } }
+
+        /** From here on a turn of the conversation's writes it ([run]). */
+        fun begins(turn: Turn) { turn.replyId = reply; asked.remove(reply) }
 
         override fun text(piece: String) {
             val all = synchronized(now.text) { now.text.append(piece); now.text.toString() }
@@ -186,10 +194,12 @@ object ChatEngine {
 
     /**
      * What the app [by] asks an agent ([agent], [model]: see [AgentStore.find]) for the user to read in their conversation:
-     * the app gets no answer. As with every request of an app's the model is given nothing else, and no tools. Returns the
-     * conversation and the message, or null when there is nothing to ask or nobody who could answer.
+     * the app gets no answer. As with every request of an app's the model is given nothing else. [tools]: the conversation
+     * is open in front of the user, so the agent may use its tools, as far as the rules of both let it; it answers when
+     * nothing else goes on there. Returns the conversation and the message, or null when there is nothing to ask or
+     * nobody who could answer.
      */
-    fun ask(ctx: Context, by: AppSubject, text: String, title: String = "", agent: String? = null, model: String? = null): Pair<Long, Long>? {
+    fun ask(ctx: Context, by: AppSubject, text: String, title: String = "", agent: String? = null, model: String? = null, tools: Boolean = false): Pair<Long, Long>? {
         val app = ctx.applicationContext
         Ai.init(app)
         val prompt = text.trim()
@@ -199,7 +209,18 @@ object ChatEngine {
         val call = Call()
         // deleted this moment
         val k = runCatching { Asking(app, a, b, by, prompt, title, call) }.getOrNull() ?: return null
-        io.execute {
+        if (tools && b.tools) {
+            val turn = Turn(call)
+            fun begin() {
+                val running = turns.putIfAbsent(k.chat, turn)
+                if (running != null) { if (!running.then(::begin)) begin(); return }
+                k.begins(turn)
+                lastStatus.remove(k.chat)
+                tell(k.chat) { it.state(k.chat) }
+                io.execute { run(app, k.chat, a, b, turn, by, to = Stored(k.request, k.chat, Message(Message.USER, prompt, k.extra), 0, by.key)) }
+            }
+            begin()
+        } else io.execute {
             var failure: String? = null
             try { Client.chat(Ai.config(app).withKey(b), listOf(Message(Message.USER, prompt)), b.model, call) {
                 if (Access.gate.now(by, Capability.START_AI) == Rule.DENY) { failure = Answers.NOT_ALLOWED; call.cancel() } else k.text(it)
@@ -265,11 +286,9 @@ object ChatEngine {
         val app = ctx.applicationContext
         val running = turns[chat]
         if (running != null) {
-            running.then = { clear(app, chat, messages) }
-            stop(chat)
-            // it ended in between
-            if (turns[chat] !== running) running.then?.let { running.then = null; it() }
-            return
+            if (running.then { clear(app, chat, messages) }) { stop(chat); return }
+            // it ends this moment
+            return clear(app, chat, messages)
         }
         val store = ChatStore.of(app)
         val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return
@@ -291,8 +310,12 @@ object ChatEngine {
         if (turns.putIfAbsent(chat, turn) == null) io.execute { run(app, chat, a, b, turn, Access.origin(app, c.origin)) }
     }
 
-    /** One turn: the agent answers what stands last. [compact]: the older part is summed up first, or, without [answer], that is all. */
-    private fun run(app: Context, chat: Long, a: Agent, service: Backend, turn: Turn, origin: AppSubject?, compact: Boolean = false, answer: Boolean = true) {
+    /**
+     * One turn: the agent answers what stands last, or, by itself and with nothing said before, [to], which the app
+     * [origin] asked; that answer's message is there already. [compact]: the older part is summed up first, or, without
+     * [answer], that is all.
+     */
+    private fun run(app: Context, chat: Long, a: Agent, service: Backend, turn: Turn, origin: AppSubject?, compact: Boolean = false, answer: Boolean = true, to: Stored? = null) {
         val store = ChatStore.of(app)
         val b = Ai.config(app).withKey(service)
         val c = turn.call
@@ -301,11 +324,12 @@ object ChatEngine {
         var toldAt = 0L
         fun newReply() {
             synchronized(turn.answer) { turn.answer.setLength(0) }
-            val rid = store.add(chat, Message(Message.ASSISTANT, ""), Who.agent(a.id))
+            val rid = store.add(chat, Message(Message.ASSISTANT, ""), Who.agent(a.id), to?.id ?: 0)
             turn.replyId = rid
             tell(chat) { it.added(Stored(rid, chat, Message(Message.ASSISTANT, ""), System.currentTimeMillis(), Who.agent(a.id))) }
         }
-        if (answer && runCatching { newReply() }.isFailure) { turns.remove(chat); return } // deleted this moment
+        fun end() { turns.remove(chat); turn.end().forEach { it() } }
+        if (answer && to == null && runCatching { newReply() }.isFailure) return end() // deleted this moment
         val who = b.subject()
         val mcp = McpToolbox(if (b.tools && Access.gate.rule(who, Capability.MCP) != Rule.DENY) Ai.config(app).mcpReady() else emptyList())
         c.alsoCancel += { mcp.cancel() }
@@ -335,7 +359,7 @@ object ChatEngine {
             person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends)
 
         // ---- room ----
-        fun given() = store.points(chat).let { p -> Memory.given(store.remembered(chat, p), p, answering = answer) }
+        fun given() = if (to != null) Memory.Given(null, listOf(to.copy(message = Message(Message.USER, to.message.content)))) else store.points(chat).let { p -> Memory.given(store.remembered(chat, p), p, answering = answer) }
         /** Sums up what is older than about [keep] tokens. False when there is less than [least] of it; throws when no summary comes of it. */
         fun shorten(keep: Int, room: Int, least: Int = 0): Boolean {
             val g = given()
@@ -354,6 +378,7 @@ object ChatEngine {
         }
         fun failed(e: AiException) { if (!c.cancelled) notes += app.getString(R.string.ai_compact_failed, e.message.orEmpty()) }
         var tried = compact
+        var refused = false
         fun fit(messages: List<Message>, tools: List<ToolSpec>, refused: AiException?): List<Message>? {
             if (refused != null) {
                 // some of the answer may be there already
@@ -386,6 +411,8 @@ object ChatEngine {
 
         val loop = ToolLoop(b, b.model, toolbox, c, object : ToolLoop.Listener {
             override fun text(piece: String) {
+                // the user took the leave to ask away meanwhile
+                if (to != null && origin != null && Access.gate.now(origin, Capability.START_AI) == Rule.DENY) { refused = true; c.cancel(); return }
                 val now = synchronized(turn.answer) { turn.answer.append(piece); turn.answer.toString() }
                 val rid = turn.replyId
                 val t = System.currentTimeMillis()
@@ -404,7 +431,7 @@ object ChatEngine {
             override fun running(call: ToolCall, line: String) { turn.status = "$line…"; tell(chat) { it.state(chat) } }
             override fun result(call: ToolCall, line: String, result: ToolResult): Message {
                 val tm = ToolJson.result(call, result, line, who.destination)
-                val tid = store.add(chat, tm, Who.agent(a.id))
+                val tid = store.add(chat, tm, Who.agent(a.id), to?.id ?: 0)
                 turn.status = ""
                 tell(chat) { it.added(Stored(tid, chat, tm, System.currentTimeMillis(), Who.agent(a.id))); it.state(chat) }
                 return tm
@@ -435,19 +462,26 @@ object ChatEngine {
             if (keep.message.content.isEmpty()) store.setContent(lastId, left)
             if (keep.message.extra.isEmpty()) store.setExtra(lastId, ToolJson.by("", who.destination))
         }
-        val said = (listOfNotNull(if (!summed && result.isFailure) app.getString(R.string.ai_compact_failed, result.exceptionOrNull()?.message.orEmpty())
+        if (to != null) {
+            // it stands below what the app asked, for good
+            val why = if (refused) Answers.NOT_ALLOWED else if (c.cancelled) app.getString(R.string.ai_stopped) else result.exceptionOrNull()?.message
+                ?: app.getString(R.string.ai_no_answer).takeIf { left.isEmpty() }
+            if (why != null) store.setExtra(to.id, ToolJson.failed(to.message.extra, why))
+        }
+        val said = if (to != null) notes.joinToString("\n") else (listOfNotNull(if (!summed && result.isFailure) app.getString(R.string.ai_compact_failed, result.exceptionOrNull()?.message.orEmpty())
             else if (full) app.getString(R.string.ai_full, a.name) else result.exceptionOrNull()?.message ?: if (c.cancelled) app.getString(R.string.ai_stopped) else null) + notes)
             .joinToString("\n")
         if (said.isNotEmpty()) lastStatus[chat] = said
         turn.pending?.second?.complete(Reply.NO)
         if (full) waiting += chat
         turns.remove(chat)
+        val after = turn.end()
         tell(chat) {
             if (gone) it.removed(chat, lastId) else if (left.isNotEmpty()) it.changed(chat, lastId, left, null)
             it.state(chat)
         }
-        if (answer && !c.cancelled) onNews?.invoke(chat, false)
-        turn.then?.let { turn.then = null; it() }
+        if (answer && to == null && !c.cancelled) onNews?.invoke(chat, false)
+        after.forEach { it() }
     }
 
     /** Deletes a chat (its turn stopped first). The agent stays, and begins anew with the next message. */

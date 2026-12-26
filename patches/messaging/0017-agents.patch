@@ -984,10 +984,10 @@ index 0000000..22109a6
 +}
 diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
 new file mode 100644
-index 0000000..59e8b96
+index 0000000..ee0ac4a
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/AgentThread.kt
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,215 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1013,6 +1013,7 @@ index 0000000..59e8b96
 +import com.bompotis.etesian.messaging.ai.ChatRows
 +import com.bompotis.etesian.messaging.ai.ChatStore
 +import com.bompotis.etesian.messaging.ai.Local
++import com.bompotis.etesian.messaging.ai.Message
 +import com.bompotis.etesian.messaging.ai.Point
 +import com.bompotis.etesian.messaging.ai.Stored
 +import com.bompotis.etesian.messaging.ai.ToolJson
@@ -1096,7 +1097,7 @@ index 0000000..59e8b96
 +        } }
 +        points.sortWith(compareBy({ it.upto }, { it.id }))
 +        fun why(st: Stored) {
-+            val answer = l.firstOrNull { it.answers == st.id }
++            val answer = l.lastOrNull { it.answers == st.id && it.message.role == Message.ASSISTANT }
 +            // an answer says where it was written once it is over: this one never was (the phone was switched off)
 +            val lost = answer == null || answer.message.extra.isEmpty() && ChatEngine.live(answer.id) == null
 +            val words = ToolJson.failed(st.message) ?: if (lost) app.getString(com.bompotis.etesian.messaging.ai.R.string.ai_stopped) else return
@@ -2003,7 +2004,7 @@ index 6f4ed57..f8f3d25 100644
  
      override fun onOptionsItemSelected(item: MenuItem): Boolean {
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index c289203..74b6381 100644
+index c289203..9cfa735 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
 @@ -1,19 +1,25 @@
@@ -2164,7 +2165,7 @@ index c289203..74b6381 100644
 +        val named = intent.getStringExtra(AGENT)
 +        io.execute {
 +            val by = AppSubject.fromJson(intent.getStringExtra(ORIGIN).orEmpty())
-+            val id = if (prompt != null) by?.let { ChatEngine.ask(app, it, prompt, intent.getStringExtra(TITLE).orEmpty(), named)?.first }
++            val id = if (prompt != null) by?.let { ChatEngine.ask(app, it, prompt, intent.getStringExtra(TITLE).orEmpty(), named, tools = !it.foreign)?.first }
 +                else AgentStore.find(app, named, null)?.let { ChatStore.of(app).conversation(it.id) }
 +            runOnUiThread {
 +                if (isFinishing) return@runOnUiThread
@@ -3109,7 +3110,7 @@ index 809a364..0727d01 100644
          };
  
 diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
-index 5c5e7c4..34fea11 100644
+index 636058d..34fea11 100644
 --- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
 +++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
 @@ -96,6 +96,8 @@ public class ConversationListFragment extends Fragment implements ConversationLi
@@ -3121,7 +3122,7 @@ index 5c5e7c4..34fea11 100644
      private String mSearchText = "";
  
      // Saved Instance State Data - only for temporal data which is nice to maintain but not
-@@ -294,11 +296,10 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+@@ -294,9 +296,8 @@ public class ConversationListFragment extends Fragment implements ConversationLi
              final Cursor cursor) {
          mListBinding.ensureBound(data);
          final boolean firstLoad = mUnfilteredCursor == null;
@@ -3133,8 +3134,6 @@ index 5c5e7c4..34fea11 100644
          applySearchFilter();
          updateEmptyListUi(mUnfilteredCursor == null || mUnfilteredCursor.getCount() == 0);
          if (mListState != null && cursor != null && firstLoad) {
-             mRecyclerView.getLayoutManager().onRestoreInstanceState(mListState);
-         } else if (cursor != null && firstLoad && mSearchAdapter != null) {
 @@ -315,8 +316,12 @@ public class ConversationListFragment extends Fragment implements ConversationLi
  
      /** Shows the conversations matching the search text (all of them when it is empty). */

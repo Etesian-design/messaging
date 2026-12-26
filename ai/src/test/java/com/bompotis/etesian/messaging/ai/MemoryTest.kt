@@ -107,6 +107,25 @@ class MemoryTest {
         }
     }
 
+    @Test fun whatAnAppAskedIsGivenWithTheStepsOfItsAnswer() {
+        val r = kept(Message.USER, "when is it?", ToolJson.asked("Glance", "")).copy(sender = "app:g")
+        val call = ToolCall("c1", PhoneTools.SEARCH_MESSAGES, "{}")
+        val steps = listOf(kept(Message.ASSISTANT, "", ToolJson.calls(listOf(call))), found(cloud, Capability.TEXTS).let { it.copy(message = it.message.copy(extra = it.message.extra.replace("\"1\"", "\"c1\""))) }, answer("on Friday")).map { it.copy(answers = r.id) }
+        val l = Memory.given(listOf(user("hi"), answer("hello"), r) + steps + user("and where?"), emptyList(), answering = true).all()
+        assertEquals(listOf(Message.USER, Message.ASSISTANT, Message.USER, Message.ASSISTANT, Message.TOOL, Message.ASSISTANT, Message.USER), l.map { it.role })
+        assertEquals(setOf(Capability.TEXTS), ToolJson.reads(l[4])); assertEquals("on Friday", l[5].content)
+    }
+
+    @Test fun aCallThatNeverGotItsResultIsNotGiven() {
+        val calls = ToolJson.calls(listOf(ToolCall("c1", "a", "{}"), ToolCall("c2", "b", "{}")))
+        val one = kept(Message.TOOL, "x", ToolJson.result(ToolCall("c1", "a", "{}"), ToolResult("x")).extra)
+        val two = kept(Message.TOOL, "y", ToolJson.result(ToolCall("c2", "b", "{}"), ToolResult("y")).extra)
+        fun roles(vararg m: Stored) = Memory.given(m.toList(), emptyList()).all().joinToString("") { it.role.take(1) }
+        val q = user("a"); val c = kept(Message.ASSISTANT, "", calls); val next = user("b")
+        assertEquals("uattu", roles(q, c, one, two, next)); assertEquals("uu", roles(q, c, one, next)); assertEquals("uu", roles(q, c, next))
+        assertEquals("uau", roles(q, kept(Message.ASSISTANT, "Let me look", calls), next))
+    }
+
     @Test fun ofManyRequestsTheNewestGoAlongAndFewOfThemWhole() {
         val long = "word ".repeat(1800)
         val l = listOf(user("first")) + answer("one") + (1..60).flatMap { app("$it $long", "answer $it", "Summarise $it") } + user("and now?")
