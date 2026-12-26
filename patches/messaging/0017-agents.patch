@@ -2003,7 +2003,7 @@ index 6f4ed57..f8f3d25 100644
  
      override fun onOptionsItemSelected(item: MenuItem): Boolean {
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index c289203..b3f9673 100644
+index c289203..74b6381 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
 @@ -1,19 +1,25 @@
@@ -2082,8 +2082,12 @@ index c289203..b3f9673 100644
          private fun to(ctx: Context) = Intent(ctx, ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
      }
  
-@@ -85,6 +111,14 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -83,8 +109,18 @@ class ChatActivity : BugleActionBarActivity() {
+     private val reload = Runnable { load() }
+     private val io = Executors.newSingleThreadExecutor()
      private var page: ChatThread.Page? = null
++    /** The last line when the user sent something from further up: the list goes to the end until there is a new one. */
++    private var sentAfter: Long? = null
      private var limit = PAGE
      private var resumed = false
 +    /** The message to begin at, until it was. */
@@ -2097,7 +2101,7 @@ index c289203..b3f9673 100644
      private var stripHosted = false // the Etesian keyboard shows the strip itself, one line above its keys
  
      override fun followsEtesianBackground() = true
-@@ -92,10 +126,11 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -92,10 +128,11 @@ class ChatActivity : BugleActionBarActivity() {
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
          val conn = intent.getStringExtra(CONN)
@@ -2111,7 +2115,7 @@ index c289203..b3f9673 100644
          setContentView(R.layout.etesian_chat_activity)
          list = findViewById(R.id.chat_messages)
          list.adapter = adapter
-@@ -107,8 +142,11 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -107,8 +144,11 @@ class ChatActivity : BugleActionBarActivity() {
          text = findViewById(R.id.compose_message_text)
          strip = findViewById(R.id.n9_ime_strip)
          send = findViewById(R.id.send_message_button)
@@ -2125,7 +2129,7 @@ index c289203..b3f9673 100644
          findViewById<View>(R.id.n9_emoticon).setOnClickListener { emoticon() }
          text.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { sendNow(); true } else false }
          text.setPrivateImeCommandListener { action, _ ->
-@@ -122,11 +160,12 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -122,11 +162,12 @@ class ChatActivity : BugleActionBarActivity() {
          text.addTextChangedListener(object : TextWatcher {
              override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
              override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2140,7 +2144,7 @@ index c289203..b3f9673 100644
              conn != null -> with(CompanionThread(conn, peer))
              peer.isNotEmpty() -> with(OwnThread(this, account, peer))
              else -> newChat()
-@@ -136,6 +175,32 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -136,6 +177,32 @@ class ChatActivity : BugleActionBarActivity() {
      override fun onSaveInstanceState(out: Bundle) {
          super.onSaveInstanceState(out)
          (thread as? OwnThread)?.let { out.putString(PEER, it.peer); out.putLong(ACCOUNT, it.account) }
@@ -2173,7 +2177,7 @@ index c289203..b3f9673 100644
      }
  
      private fun with(t: ChatThread) {
-@@ -145,7 +210,9 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -145,7 +212,9 @@ class ChatActivity : BugleActionBarActivity() {
          findViewById<ImageView>(R.id.n9_service_icon).apply {
              setImageResource(t.icon)
              contentDescription = t.service; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -2183,7 +2187,7 @@ index c289203..b3f9673 100644
          restore()
          findViewById<HintView>(R.id.etesian_hint).bind(t.id, text)
          if (resumed) { t.show(true, reload); load() }
-@@ -232,21 +299,81 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -232,21 +301,86 @@ class ChatActivity : BugleActionBarActivity() {
      private fun load() {
          val t = thread ?: return
          if (io.isShutdown) return
@@ -2200,11 +2204,16 @@ index c289203..b3f9673 100644
              runOnUiThread {
 +                loading = false
                  if (isFinishing || io.isShutdown) return@runOnUiThread
-+                if (p.gone) return@runOnUiThread leave()
++                if (p.gone) {
++                    // opened from another app, a notification or a widget that knew it
++                    if (page == null) Toast.makeText(this, R.string.conversation_deleted, Toast.LENGTH_LONG).show()
++                    return@runOnUiThread leave()
++                }
 +                limit = maxOf(limit, n)
                  page = p
                  adapter.set(p.lines)
 +                if (at > 0) { p.lines.indexOfFirst { it.id == at }.takeIf { it >= 0 }?.let { list.setSelection(it) }; at = 0 }
++                if (sentAfter != null && sentAfter != p.lines.lastOrNull()?.id) { sentAfter = null; list.post { list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL } }
 +                now = p.now
 +                updateNow()
                  // answered, here or anywhere else: what was said about the messages before is done with
@@ -2267,7 +2276,7 @@ index c289203..b3f9673 100644
      // ---- the menu ----
  
      private fun updateToolbar() {
-@@ -279,14 +406,14 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -279,14 +413,16 @@ class ChatActivity : BugleActionBarActivity() {
          return true
      }
  
@@ -2281,11 +2290,13 @@ index c289203..b3f9673 100644
          text.setText("")
          keep()
 -        thread?.send(body)
-+        thread?.send(body) { runOnUiThread { if (!isFinishing && text.text.isNullOrBlank()) { text.setText(body); text.setSelection(body.length) }; load() } }
++        sentAfter = page?.lines?.lastOrNull()?.id ?: 0
++        list.transcriptMode = AbsListView.TRANSCRIPT_MODE_ALWAYS_SCROLL
++        thread?.send(body) { runOnUiThread { sentAfter = null; list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL; if (!isFinishing && text.text.isNullOrBlank()) { text.setText(body); text.setSelection(body.length) }; load() } }
      }
  
      // ---- what is written and not sent ----
-@@ -306,7 +433,9 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -306,7 +442,9 @@ class ChatActivity : BugleActionBarActivity() {
      private fun keep() {
          val t = thread ?: return
          kept = text.text?.toString().orEmpty()
@@ -2296,7 +2307,7 @@ index c289203..b3f9673 100644
      }
  
      /** The conversation was deleted, and what was written in it. */
-@@ -359,6 +488,17 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -359,6 +497,17 @@ class ChatActivity : BugleActionBarActivity() {
          override fun getItemId(p: Int) = list[p].id
          override fun hasStableIds() = true
  
@@ -2314,7 +2325,7 @@ index c289203..b3f9673 100644
          override fun getView(p: Int, convert: View?, parent: ViewGroup): View {
              val v = convert ?: LayoutInflater.from(parent.context).inflate(R.layout.etesian_chat_message, parent, false)
              val m = list[p]
-@@ -366,11 +506,14 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -366,11 +515,14 @@ class ChatActivity : BugleActionBarActivity() {
              note.visibility = if (m.side == ChatThread.Side.NOTE) View.VISIBLE else View.GONE
              v.findViewById<View>(R.id.chat_bubble).visibility = if (m.side == ChatThread.Side.NOTE) View.GONE else View.VISIBLE
              if (m.side == ChatThread.Side.NOTE) {
@@ -2331,7 +2342,7 @@ index c289203..b3f9673 100644
                  return v
              }
              val incoming = m.side == ChatThread.Side.IN
-@@ -388,23 +531,32 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -388,23 +540,32 @@ class ChatActivity : BugleActionBarActivity() {
              bubble.setPaddingRelative(side + if (onLeft) arrow else 0, bubble.paddingTop, side + if (onLeft) 0 else arrow, bubble.paddingBottom)
              (v as LinearLayout).gravity = if (onLeft) Gravity.START else Gravity.END
              // the sender's picture beside what they wrote (the letter tile of the list, or their own in a room)
@@ -2367,7 +2378,7 @@ index c289203..b3f9673 100644
              val status = v.findViewById<TextView>(R.id.message_status)
              val by = if (m.by.isEmpty()) "" else " | " + m.by
              when {
-@@ -418,7 +570,8 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -418,7 +579,8 @@ class ChatActivity : BugleActionBarActivity() {
                      status.setTextColor(getColor(if (incoming) R.color.timestamp_text_incoming else R.color.timestamp_text_outgoing))
                  }
              }
