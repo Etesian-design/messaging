@@ -86,10 +86,13 @@ class RoundTest {
 
     @Test fun whomTheUserNames() {
         fun n(t: String) = Round.named(t, names).joinToString("")
-        assertEquals("a", n("Travel helper, where to?")); assertEquals("a", n("where to, travel HELPER?")); assertEquals("ca", n("@News editor and @travel helper: go"))
-        assertEquals("c", n("News editor")); assertEquals("b", n("news?")); assertEquals("", n("newspaper, renews")); assertEquals("", n("travel, helper"))
+        assertEquals("a", n("Travel helper, where to?")); assertEquals("", n("where to, travel HELPER?")); assertEquals("a", n("where to, @travel HELPER?")); assertEquals("ca", n("@News editor and @travel helper: go"))
+        assertEquals("c", n("News editor")); assertEquals("b", n("News?")); assertEquals("", n("any news?")); assertEquals("b", n("Hi.\nnews: what is new?")); assertEquals("", n("today in the news, rain")); assertEquals("", n("newspaper, renews")); assertEquals("", n("travel, helper"))
         assertEquals("cb", n("News editor, then News, then News editor"))
-        assertEquals("x", Round.named("frag Müller!", mapOf("x" to "MÜLLER")).joinToString(""))
+        // a word that happens to be a name as well
+        fun cook(t: String) = Round.named(t, mapOf("x" to "Cook")).joinToString("")
+        assertEquals("", cook("What should I cook tonight?")); assertEquals("x", cook("What should I make, Cook?")); assertEquals("x", cook("cook, what now?")); assertEquals("x", cook("ask @cook"))
+        assertEquals("x", Round.named("frag @Müller!", mapOf("x" to "MÜLLER")).joinToString(""))
         assertEquals("x", Round.named("C++ help", mapOf("x" to "C++")).joinToString(""))
         assertEquals("", Round.named("hello", mapOf("x" to "")).joinToString(""))
     }

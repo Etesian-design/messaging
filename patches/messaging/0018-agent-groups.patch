@@ -47,6 +47,48 @@ index 0000000..f044a70
 +    android:singleLine="true"
 +    android:textAllCaps="false"
 +    android:textColor="@color/n9_blue" />
+diff --git a/res/layout/etesian_widget_received.xml b/res/layout/etesian_widget_received.xml
+index b1be456..1040f41 100644
+--- a/res/layout/etesian_widget_received.xml
++++ b/res/layout/etesian_widget_received.xml
+@@ -3,7 +3,7 @@
+     SPDX-FileCopyrightText: 2026 Etesian
+     SPDX-License-Identifier: Apache-2.0
+ -->
+-<!-- Etesian: a message received: on the right, in the bubble of the conversations (whose tail is on that side in every language). -->
++<!-- Etesian: a message received: on the right (on the left where several people write, WidgetViews), in the bubble of the conversations (whose tail is on that side in every language). -->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/widget_row"
+     android:layout_width="match_parent"
+@@ -16,6 +16,7 @@
+     android:paddingBottom="3dp">
+ 
+     <LinearLayout
++        android:id="@+id/widget_bubble"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+         android:background="@drawable/n9_bubble_incoming"
+diff --git a/res/layout/etesian_widget_sent.xml b/res/layout/etesian_widget_sent.xml
+index 3711f8f..925dbcb 100644
+--- a/res/layout/etesian_widget_sent.xml
++++ b/res/layout/etesian_widget_sent.xml
+@@ -3,7 +3,7 @@
+     SPDX-FileCopyrightText: 2026 Etesian
+     SPDX-License-Identifier: Apache-2.0
+ -->
+-<!-- Etesian: a message written here: on the left, in the bubble of the conversations (whose tail is on that side in every language). -->
++<!-- Etesian: a message written here: on the left (on the right where several people write, WidgetViews), in the bubble of the conversations (whose tail is on that side in every language). -->
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:id="@+id/widget_row"
+     android:layout_width="match_parent"
+@@ -16,6 +16,7 @@
+     android:paddingBottom="3dp">
+ 
+     <LinearLayout
++        android:id="@+id/widget_bubble"
+         android:layout_width="wrap_content"
+         android:layout_height="wrap_content"
+         android:background="@drawable/n9_bubble_outgoing"
 diff --git a/res/values/strings.xml b/res/values/strings.xml
 index cc26a73..a905e94 100644
 --- a/res/values/strings.xml
@@ -386,7 +428,7 @@ index ee0ac4a..ee3ca1b 100644
              .setPositiveButton(R.string.etesian_agent_clear) { _, _ -> val all = also.isChecked; io.execute { ChatEngine.clear(app, chat, all) } }
              .setNegativeButton(android.R.string.cancel, null).show()
 diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
-index 7dfce58..8f55b11 100644
+index 7dfce58..24f6ba3 100644
 --- a/src/com/android/messaging/etesian/AiChats.kt
 +++ b/src/com/android/messaging/etesian/AiChats.kt
 @@ -6,6 +6,7 @@
@@ -468,10 +510,19 @@ index 7dfce58..8f55b11 100644
                  c.updated, s.unread, s.last.role == Message.USER && ToolJson.app(s.last) == null, ChatKind.CHAT,
 -                if (c.kind != Chat.APP || a == null) photo(ctx, a) else AvatarUriUtil.joinAvatarUriToGroup(listOf(picture(ctx, c), picture(ctx, a))).toString(), c.archived)
 +                if (c.kind == Chat.GROUP) here.take(4).map { picture(it) }.let { if (it.isEmpty()) "" else AvatarUriUtil.joinAvatarUriToGroup(it).toString() }
-+                else if (c.kind != Chat.APP || a == null) photo(ctx, a) else AvatarUriUtil.joinAvatarUriToGroup(listOf(picture(ctx, c), picture(ctx, a))).toString(), c.archived)
++                else if (c.kind != Chat.APP || a == null) photo(ctx, a) else AvatarUriUtil.joinAvatarUriToGroup(listOf(picture(ctx, c), picture(ctx, a))).toString(), c.archived, room = c.kind == Chat.APP || c.kind == Chat.GROUP)
          }
      }
  
+@@ -165,7 +192,7 @@ object AiChats : ChatSource {
+         val chat = chatOf(r.id)
+         val from = known[chat]?.takeIf { it.first == r.time }?.second
+             ?: (ChatRows.encryptedFrom(ChatStore.of(ctx).steps(chat)) ?: 0L).also { known[chat] = r.time to it }
+-        return if (from == 0L) r else ChatRow(r.id, r.name, r.avatar, r.last, r.time, r.unread, r.outgoing, ChatKind.ENCRYPTED, r.photo, r.archived)
++        return if (from == 0L) r else ChatRow(r.id, r.name, r.avatar, r.last, r.time, r.unread, r.outgoing, ChatKind.ENCRYPTED, r.photo, r.archived, r.room)
+     }
+     /** From which message on that is so in each chat (0: nowhere), with the time it was last written in: not read again until there is more. */
+     private val known = ConcurrentHashMap<Long, Pair<Long, Long>>()
 @@ -175,12 +202,14 @@ object AiChats : ChatSource {
          val store = ChatStore.of(ctx)
          val c = store.chat(chatOf(id)) ?: return null
@@ -606,8 +657,25 @@ index 87a906a..73f0111 100644
          }
          super.onMeasure(width, height)
      }
+diff --git a/src/com/android/messaging/etesian/ChatList.kt b/src/com/android/messaging/etesian/ChatList.kt
+index c4a15c0..98d6329 100644
+--- a/src/com/android/messaging/etesian/ChatList.kt
++++ b/src/com/android/messaging/etesian/ChatList.kt
+@@ -10,10 +10,10 @@ enum class ChatKind { TEXT, CHAT, ENCRYPTED }
+ /**
+  * A conversation that is not a text, as the conversation list shows it. [avatar]: the name its picture is made from.
+  * [kind]: what [last] was written in; ENCRYPTED also while the conversation is, whatever its last message was.
+- * [photo]: where its picture is, empty for the letter of [avatar].
++ * [photo]: where its picture is, empty for the letter of [avatar]. [room]: several people write in it.
+  */
+ class ChatRow(val id: String, val name: String, val avatar: String, val last: String, val time: Long, val unread: Boolean, val outgoing: Boolean, val kind: ChatKind,
+-              val photo: String = "", val archived: Boolean = false)
++              val photo: String = "", val archived: Boolean = false, val room: Boolean = false)
+ 
+ /**
+  * Etesian: how chats and texts become one list ([Chats] does it with Messaging's cursors). Everything here needs no
 diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
-index 78c1400..31d750d 100644
+index 78c1400..30c0cb5 100644
 --- a/src/com/android/messaging/etesian/ChatThread.kt
 +++ b/src/com/android/messaging/etesian/ChatThread.kt
 @@ -36,9 +36,10 @@ interface ChatThread {
@@ -633,6 +701,114 @@ index 78c1400..31d750d 100644
      /** The newest [limit] lines, oldest first. Never on the main thread. */
      fun read(limit: Int): Page
      /** [refused]: called when it can't be sent, so that the words are not lost. */
+@@ -92,7 +96,7 @@ class CompanionThread(private val conn: String, private val peer: String) : Chat
+     override val icon = CompanionChat.serviceIcon(conn)
+     override val service = CompanionChat.service(conn)
+     override val companion = true
+-    override val room = peer.startsWith("#") // an IRC channel
++    override val room = CompanionChat.room(peer)
+     override val name get() = CompanionChat.nameOf(conn, peer) ?: peer
+     @Volatile private var unread = 0
+     override fun avatar(who: String) = CompanionChat.id(conn, if (room) who else peer)
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index 9ba359c..e3e310f 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -353,7 +353,9 @@ object CompanionChat : ChatSource {
+ 
+     override fun resumed() = readAgain(false)
+ 
+-    private fun row(c: Conv) = ChatRow(c.id, c.name, c.name, c.last, c.ts * 1000, c.unread > 0, c.lastDir == "out", ChatKind.CHAT)
++    private fun row(c: Conv) = ChatRow(c.id, c.name, c.name, c.last, c.ts * 1000, c.unread > 0, c.lastDir == "out", ChatKind.CHAT, room = room(c.peer))
++    /** An IRC channel. */
++    fun room(peer: String) = peer.startsWith("#")
+     override fun rows(): List<ChatRow> = shownRows.takeIf { app?.let(::shown) == true }.orEmpty()
+ 
+     override fun label(id: String) = service(connOf(id))
+diff --git a/src/com/android/messaging/etesian/widget/WidgetData.kt b/src/com/android/messaging/etesian/widget/WidgetData.kt
+index 8551617..a188b9c 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetData.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetData.kt
+@@ -50,7 +50,7 @@ object WidgetData {
+     private fun row(r: ChatRow, label: String, c: Choice): WidgetRow {
+         val draft = Drafts.shown(r.id, r.time)
+         val state = if (draft.isEmpty()) WidgetRow.State.NONE else WidgetRow.State.DRAFT
+-        return WidgetRules.row(WidgetRow(r.id, r.name, label, Chats.picture(r.photo, r.avatar, r.id).toString(), Words.TEXT, "", r.time, r.unread, state),
++        return WidgetRules.row(WidgetRow(r.id, r.name, label, Chats.picture(r.photo, r.avatar, r.id).toString(), Words.TEXT, "", r.time, r.unread, state, r.room),
+             r.kind, draft.ifEmpty { r.last }, c)
+     }
+ 
+@@ -66,7 +66,7 @@ object WidgetData {
+                 val state = if (draft) WidgetRow.State.DRAFT else if (d.isFailedStatus) WidgetRow.State.FAILED else WidgetRow.State.NONE
+                 val text = (if (draft) d.draftSnippetText else d.snippetText).orEmpty()
+                     .ifEmpty { attached(ctx, if (draft) d.draftPreviewContentType else d.previewContentType) }
+-                out += WidgetRules.row(WidgetRow(d.conversationId, d.name.orEmpty(), "", d.icon, Words.TEXT, "", d.timestamp, !d.isRead, state), ChatKind.TEXT, text, c)
++                out += WidgetRules.row(WidgetRow(d.conversationId, d.name.orEmpty(), "", d.icon, Words.TEXT, "", d.timestamp, !d.isRead, state, d.isGroup), ChatKind.TEXT, text, c)
+             }
+             out
+         }.orEmpty()
+diff --git a/src/com/android/messaging/etesian/widget/WidgetRules.kt b/src/com/android/messaging/etesian/widget/WidgetRules.kt
+index 02073f8..d2c196c 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetRules.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetRules.kt
+@@ -15,9 +15,9 @@ data class Choice(val hide: Boolean = false, val encrypted: Boolean = false, val
+ /** What stands in the place of a message's words. */
+ enum class Words { TEXT, HIDDEN, ENCRYPTED }
+ 
+-/** One conversation as a widget shows it. [icon]: Messaging's own address of its picture. */
++/** One conversation as a widget shows it. [icon]: Messaging's own address of its picture. [room]: several people write in it. */
+ data class WidgetRow(val id: String, val name: String, val label: String, val icon: String?, val words: Words, val text: String,
+-                     val time: Long, val unread: Boolean, val state: State = State.NONE) {
++                     val time: Long, val unread: Boolean, val state: State = State.NONE, val room: Boolean = false) {
+     enum class State { NONE, DRAFT, FAILED }
+ }
+ 
+diff --git a/src/com/android/messaging/etesian/widget/WidgetViews.kt b/src/com/android/messaging/etesian/widget/WidgetViews.kt
+index d8ee42e..62bc814 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetViews.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetViews.kt
+@@ -19,6 +19,7 @@ import android.text.TextDirectionHeuristics
+ import android.text.style.StyleSpan
+ import android.util.LruCache
+ import android.util.SizeF
++import android.view.Gravity
+ import android.view.View
+ import android.widget.RemoteViews
+ import com.android.messaging.R
+@@ -109,7 +110,7 @@ class WidgetViews(private val ctx: Context, private val id: Int, style: EtesianB
+         v.setOnClickPendingIntent(R.id.widget_head, open("open", row.id, false))
+         v.setTextViewText(R.id.widget_empty, ctx.getString(R.string.etesian_widget_quiet))
+         v.setOnClickPendingIntent(R.id.widget_empty, open("open", row.id, false))
+-        val several = lines.filter { !it.mine }.map { it.sender }.distinct().size > 1
++        val several = row.room || lines.filter { !it.mine }.map { it.sender }.distinct().size > 1
+         list(v, lines.map { line(row, it, several) }, 2)
+         strip(v, row)
+         return v
+@@ -186,6 +187,7 @@ class WidgetViews(private val ctx: Context, private val id: Int, style: EtesianB
+ 
+     private fun line(r: WidgetRow, l: WidgetLine, several: Boolean): RemoteViews {
+         val v = RemoteViews(ctx.packageName, if (l.mine) R.layout.etesian_widget_sent else R.layout.etesian_widget_received)
++        side(v, l.mine, left = l.mine != r.room)
+         val words = words(l.words, l.text)
+         v.setTextViewText(R.id.widget_text, styled(words, if (l.words != Words.TEXT || l.dim) Typeface.ITALIC else Typeface.NORMAL))
+         if (!l.mine) {
+@@ -207,6 +209,16 @@ class WidgetViews(private val ctx: Context, private val id: Int, style: EtesianB
+         return v
+     }
+ 
++    /** As the conversation's screen: received on the right and sent on the left, where several people write the other way round. */
++    private fun side(v: RemoteViews, mine: Boolean, left: Boolean) {
++        fun px(dp: Int) = (dp * ctx.resources.displayMetrics.density).toInt()
++        v.setInt(R.id.widget_row, "setGravity", if (left) Gravity.LEFT else Gravity.RIGHT)
++        v.setViewPadding(R.id.widget_row, px(if (left) 12 else 36), px(3), px(if (left) 36 else 12), px(3))
++        v.setInt(R.id.widget_bubble, "setBackgroundResource", if (mine) { if (left) R.drawable.n9_bubble_outgoing else R.drawable.n9_bubble_outgoing_right }
++            else if (left) R.drawable.n9_bubble_incoming_left else R.drawable.n9_bubble_incoming)
++        v.setViewPadding(R.id.widget_bubble, px(if (left) 21 else 12), px(8), px(if (left) 12 else 21), px(8))
++    }
++
+     // ---- parts ----
+ 
+     private fun words(w: Words, text: String) = when (w) {
 diff --git a/src/com/android/messaging/ui/contact/ContactPickerFragment.java b/src/com/android/messaging/ui/contact/ContactPickerFragment.java
 index b00d3e8..71aaccf 100644
 --- a/src/com/android/messaging/ui/contact/ContactPickerFragment.java

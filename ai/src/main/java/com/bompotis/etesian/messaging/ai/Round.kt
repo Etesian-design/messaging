@@ -108,17 +108,22 @@ class Round(private var queue: List<Turn> = emptyList(), said: Int = 0, private 
 
         private fun at(text: String, m: Mention) = m.from > 0 && text[m.from - 1] == '@' && !(m.from > 1 && text[m.from - 2].isLetterOrDigit())
 
-        /** Whom the user names in [text], in that order. */
-        fun named(text: String, names: Map<String, String>): List<String> = mentions(text, names).map { it.agent }.distinct()
+        /** Whether a line of [text] begins with [m], and it is spoken to there: "News editor, …" or "News editor: …". */
+        private fun called(text: String, m: Mention) = text.substring(text.lastIndexOf('\n', m.from - 1) + 1, m.from).all { it.isWhitespace() || it in "*_>#-" } &&
+            text.substring(m.to).trimStart('*', '_').firstOrNull().let { it == ',' || it == ':' }
+
+        /**
+         * Whom the user names in [text], in that order: "@news editor" anywhere, "news editor, …" at the beginning of a line,
+         * or the name anywhere just as it is written. "What should I cook?" is not for the agent "Cook" alone.
+         */
+        fun named(text: String, names: Map<String, String>): List<String> =
+            mentions(text, names).filter { at(text, it) || called(text, it) || text.substring(it.from, it.to) == names[it.agent] }.map { it.agent }.distinct()
 
         /**
          * Whom an agent speaks to in [text]: "@News editor" anywhere, or "News editor, …" at the beginning of a line. One it
          * only speaks of is not asked.
          */
-        fun addressed(text: String, names: Map<String, String>): List<String> = mentions(text, names).filter { m ->
-            at(text, m) || (text.substring(text.lastIndexOf('\n', m.from - 1) + 1, m.from).all { it.isWhitespace() || it in "*_>#-" } &&
-                text.substring(m.to).trimStart('*', '_').firstOrNull().let { it == ',' || it == ':' })
-        }.map { it.agent }.distinct()
+        fun addressed(text: String, names: Map<String, String>): List<String> = mentions(text, names).filter { at(text, it) || called(text, it) }.map { it.agent }.distinct()
 
         // ---- nothing to say ----
 

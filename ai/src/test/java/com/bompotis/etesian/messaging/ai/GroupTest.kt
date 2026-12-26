@@ -180,6 +180,17 @@ class GroupTest {
         var s = ""; turn(news, seen = { s = it.joinToString { m -> m.content } }) { "ok" }; assertFalse(s.contains("my calendar"))
     }
 
+    @Test fun whatAServerSaidIsAskedAboutOnlyForAnotherPlace() {
+        gate.set(travel, mapOf(Capability.MCP to Rule.ALLOW)); page = "my calendar"
+        put(Message.USER, "DO web__fetch"); turn(travel) { "my calendar" }; put(Message.USER, "ok"); kept.removeAt(0); yes = false
+        fun given(a: AgentSubject): Boolean { var s = ""; val n = kept.size; turn(a, seen = { s = it.joinToString { m -> m.content } }) { "ok" }; while (kept.size > n) kept.removeAt(n); return s.contains("my calendar") }
+        hand = false; assertFalse(given(news)); assertFalse(given(news)); assertEquals(listOf(setOf(Capability.MCP)), hands)
+        // the agent beside it, at the same service, has nothing that this place did not have
+        assertTrue(given(AgentSubject("n", travel.stamp, false))); assertEquals(1, hands.size)
+        handed.clear(); hand = true; assertTrue(given(news)); assertEquals(2, hands.size)
+        gate.set(news, mapOf(Capability.MCP to Rule.ALLOW)); handed.clear(); assertTrue(given(news)); assertEquals(2, hands.size)
+    }
+
     @Test fun aTurnStandsTogetherAlsoWhenTheUserWroteInTheMiddle() {
         val q = put(Message.USER, "one"); val call = ToolCall("c", PhoneTools.DATETIME, "{}")
         val a = put(Message.ASSISTANT, "", ToolJson.marked(ToolJson.calls(listOf(call)), ToolJson.given(emptyList(), travel.destination)), Who.agent("t"))

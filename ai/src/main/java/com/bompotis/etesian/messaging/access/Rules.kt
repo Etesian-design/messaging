@@ -121,6 +121,8 @@ data class AgentSubject(val id: String, override val stamp: String, val onPhone:
     val destination get() = "$key@$stamp"
     /** Whether what is marked with [by] went to this agent, here. */
     fun has(by: String) = by == destination || (was.isNotEmpty() && by == was)
+    /** Whether what is marked with [by] was written where this agent runs, by whichever agent. */
+    fun there(by: String) = has(by) || by.startsWith(PREFIX) && by.substringAfter('@', "").let { it.isNotEmpty() && it == stamp }
 
     override fun default(c: Capability) = when {
         c == Capability.ENCRYPTED || c == Capability.NEWS -> Rule.DENY

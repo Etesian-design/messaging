@@ -42,7 +42,7 @@ interface Guard {
 /**
  * A turn of an agent in a group. [by]: the agent that wanted it, by name; empty when the user did. [hand]: whether what
  * another agent wrote ([Message], as [ToolJson.quoted]) may be given to this one, although it was made from these kinds of
- * messages, which this one has to ask for. [left]: told what was left out as not allowed.
+ * messages, or with a tool of an MCP server, which this one has to ask for. [left]: told what was left out as not allowed.
  */
 class InGroup(val by: String, val hand: (Message, Map<Capability, Set<String>?>) -> Boolean, val left: (Message, Map<Capability, Set<String>?>) -> Unit)
 
@@ -207,9 +207,9 @@ class ToolGuard(
             val name = if (group == null) null else ToolJson.agent(m)
             if (name != null) {
                 val what = found.associateWith { ToolJson.from(m, it) }
-                // a tool of an MCP server that only reads runs without a question, so what it read is given without one
                 val no = found.any { rule(it) == Rule.DENY || !among(m, it, whose(it), within) }
-                val ask = what.filterKeys { it != Capability.MCP && rule(it) == Rule.ASK }
+                // what a tool of an MCP server gave another agent at this one's own place, that place has already
+                val ask = what.filterKeys { rule(it) == Rule.ASK && (it != Capability.MCP || !agent.there(ToolJson.by(m))) }
                 if (no) group!!.left(m, what)
                 if (no || ask.isNotEmpty() && !group!!.hand(m, ask)) { left = true; return@map ToolJson.quotedNothing(m, JSONObject().put("agent", name).put("text", LEFT_OUT_OTHER).toString()) }
                 others += name

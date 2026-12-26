@@ -140,7 +140,8 @@ those words, they pass its own rules as if it had read the messages itself:
 - **Allow** for the kind and the people: it gets them. **Ask each time**: the user is asked once, and the answer holds for the same
   messages in this group until it is cleared. **Don't allow**: they are left out, and a line in the group says so.
 - An encrypted chat, a search of the phone and an MCP server count as well: words written after one of them are left out for an agent that may
-  not use it.
+  not use it. Where the agent has to ask before it uses MCP servers, the user is asked about such words too, unless both agents are at the
+  same AI service, which has them already.
 - The marks go on with every answer and with every summary, so a third agent gets nothing by way of the second.
 
 Words of another agent are given to a model as quoted material with its name, never as the user's. While an agent has any of
