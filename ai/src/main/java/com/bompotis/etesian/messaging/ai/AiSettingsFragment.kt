@@ -16,6 +16,7 @@ import com.bompotis.etesian.messaging.access.Access
 import com.bompotis.etesian.messaging.access.AccessFragment
 import com.bompotis.etesian.messaging.access.AppSubject
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Gate
 import com.bompotis.etesian.messaging.access.Place
 import com.bompotis.etesian.messaging.access.Rule
 import com.bompotis.etesian.messaging.access.subject
@@ -412,7 +413,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         h.members.forEach { m ->
             val b = AgentStore.on(c, m.agent)
             val g = screen.header(m.name)
-            g.row(m.name, if (b == null) s(R.string.ai_agent_no_service_note) else s(if (m.asks) R.string.ai_beside_asks else R.string.ai_beside_reads), key = "agent_${m.agent.id}", icon = Ai.host?.tile(c, m.agent.copy(name = m.name))) { open(agent(m.agent.id)) }
+            g.row(m.name, if (b == null) s(R.string.ai_agent_no_service_note) else s(if (!m.asks) R.string.ai_beside_reads else if (m.near != Gate.Near.MAY) R.string.ai_beside_not_let else if (m.news) R.string.ai_beside_asks else R.string.ai_beside_encrypted), key = "agent_${m.agent.id}", icon = Ai.host?.tile(c, m.agent.copy(name = m.name))) { open(agent(m.agent.id)) }
             if (b != null) {
                 val who = b.subject(); val words = Access.words(c)
                 if (m.asks) g.row(s(R.string.ai_beside_let), key = "let_${m.agent.id}") { BesideAsk.join(requireActivity(), key, m.agent.id) { if (isAdded) build() } }

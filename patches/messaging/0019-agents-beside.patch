@@ -321,10 +321,10 @@ index 0000000..77ae61a
 +</LinearLayout>
 diff --git a/res/layout/etesian_beside_row.xml b/res/layout/etesian_beside_row.xml
 new file mode 100644
-index 0000000..b5916bf
+index 0000000..5bf2f61
 --- /dev/null
 +++ b/res/layout/etesian_beside_row.xml
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,129 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!--
 +    SPDX-FileCopyrightText: 2026 Etesian
@@ -395,8 +395,11 @@ index 0000000..b5916bf
 +                    android:textStyle="bold" />
 +
 +                <TextView
++                    android:id="@+id/beside_only"
 +                    android:layout_width="match_parent"
 +                    android:layout_height="wrap_content"
++                    android:ellipsize="end"
++                    android:maxLines="1"
 +                    android:text="@string/etesian_beside_only_you"
 +                    android:textColor="@color/settings_list_text_secondary"
 +                    android:textSize="13sp" />
@@ -922,28 +925,28 @@ index 5188d76..e46dde8 100644
                          ConversationColumns._ID + "=?", new String[]{conversationId});
                  LogUtil.i(TAG,
 diff --git a/src/com/android/messaging/datamodel/action/DeleteConversationAction.java b/src/com/android/messaging/datamodel/action/DeleteConversationAction.java
-index 68fec54..e7e704a 100644
+index 68fec54..8bb9d13 100644
 --- a/src/com/android/messaging/datamodel/action/DeleteConversationAction.java
 +++ b/src/com/android/messaging/datamodel/action/DeleteConversationAction.java
-@@ -77,6 +77,8 @@ public class DeleteConversationAction extends Action implements Parcelable {
+@@ -77,15 +77,15 @@ public class DeleteConversationAction extends Action implements Parcelable {
          final long cutoffTimestamp = actionParameters.getLong(KEY_CUTOFF_TIMESTAMP);
  
          if (!TextUtils.isEmpty(conversationId)) {
 +            // Etesian: what agents wrote beside it goes with it
-+            com.android.messaging.etesian.beside.Talking.leaving(conversationId);
++            final String beside = com.android.messaging.etesian.beside.Talking.keyOf(conversationId);
              // First find the thread id for this conversation.
              final long threadId = BugleDatabaseOperations.getThreadId(db, conversationId);
  
-@@ -84,9 +86,6 @@ public class DeleteConversationAction extends Action implements Parcelable {
+             if (BugleDatabaseOperations.deleteConversation(db, conversationId, cutoffTimestamp)) {
                  LogUtil.i(TAG, "DeleteConversationAction: Deleted local conversation "
                          + conversationId);
- 
+-
 -                // Etesian: what the assistant said in it goes with it
 -                com.android.messaging.etesian.send.Hints.drop(conversationId);
--
++                com.android.messaging.etesian.beside.Talking.deleted(beside);
+ 
                  // Remove notifications if necessary
                  BugleNotifications.update(true /* silent */, null /* conversationId */,
-                         BugleNotifications.UPDATE_MESSAGES);
 diff --git a/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java b/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
 index e7e1d42..86f8611 100644
 --- a/src/com/android/messaging/datamodel/action/InsertNewMessageAction.java
@@ -1074,7 +1077,7 @@ index 24f6ba3..2a70518 100644
              // nothing is written in those any more: not again for every word of an answer elsewhere
              if (!ChatEngine.working()) earlier = read(a, earlier = true)
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index 33db836..4d83e3d 100644
+index 33db836..d1a6a45 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
 @@ -44,8 +44,13 @@ import androidx.appcompat.app.AlertDialog
@@ -1100,6 +1103,15 @@ index 33db836..4d83e3d 100644
  import com.bompotis.etesian.messaging.ai.ChatStore
  import com.bompotis.etesian.messaging.chat.Account
  import com.bompotis.etesian.messaging.chat.Chat
+@@ -138,7 +144,7 @@ class ChatActivity : BugleActionBarActivity() {
+         list.adapter = adapter
+         list.setOnScrollListener(object : AbsListView.OnScrollListener {
+             override fun onScrollStateChanged(l: AbsListView?, s: Int) {}
+-            override fun onScroll(l: AbsListView?, first: Int, n: Int, all: Int) { if (first == 0 && n < all && page?.more == true && limit <= all) { limit += PAGE; load() } }
++            override fun onScroll(l: AbsListView?, first: Int, n: Int, all: Int) { if (first == 0 && n < all && page?.more == true && limit <= (page?.lines?.size ?: 0)) { limit += PAGE; load() } }
+         })
+         to = findViewById(R.id.chat_to)
+         text = findViewById(R.id.compose_message_text)
 @@ -185,6 +191,12 @@ class ChatActivity : BugleActionBarActivity() {
          val chat = saved?.getLong(CHAT) ?: intent.getLongExtra(CHAT, 0)
          val prompt = intent.getStringExtra(PROMPT)
@@ -2056,10 +2068,10 @@ index 0000000..e5354df
 +}
 diff --git a/src/com/android/messaging/etesian/beside/BesideRows.kt b/src/com/android/messaging/etesian/beside/BesideRows.kt
 new file mode 100644
-index 0000000..4355df6
+index 0000000..87a56a0
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/BesideRows.kt
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,148 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -2193,7 +2205,8 @@ index 0000000..4355df6
 +            val row = BesideRow(POINT + p.id, BesideRow.Kind.NOTE, "", null, text, "", p.created, null, false, false, false, if (p.kind == Point.CLEAR) "" else p.summary)
 +            out.add(out.indexOfLast { it.time <= p.created } + 1, row)
 +        }
-+        return out
++        // the clock may have been put back in between
++        return out.sortedBy { it.time }
 +    }
 +
 +    /** What goes on there, as in a group of agents. */
@@ -2209,10 +2222,10 @@ index 0000000..4355df6
 +}
 diff --git a/src/com/android/messaging/etesian/beside/BesideView.kt b/src/com/android/messaging/etesian/beside/BesideView.kt
 new file mode 100644
-index 0000000..67357c5
+index 0000000..28e9965
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/BesideView.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,119 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -2238,6 +2251,7 @@ index 0000000..67357c5
 +import com.android.messaging.etesian.send.HintWords
 +import com.android.messaging.ui.ContactIconView
 +import com.bompotis.etesian.messaging.ai.ChatEngine
++import com.bompotis.etesian.messaging.ai.Markdown
 +import kotlin.concurrent.thread
 +
 +/**
@@ -2276,15 +2290,18 @@ index 0000000..67357c5
 +        val folded = r.folded && !open
 +        val body = findViewById<TextView>(R.id.beside_text)
 +        body.movementMethod = null
++        val under = findViewById<TextView>(R.id.beside_only)
 +        val said = when {
 +            r.writing -> context.getString(R.string.etesian_ai_writing)
-+            r.html.isEmpty() || folded -> r.text.ifEmpty { if (folded) r.hint?.acts?.firstOrNull()?.let { words.act(it) }.orEmpty() else "" }
++            folded -> Markdown.plain(r.text).ifEmpty { r.hint?.acts?.firstOrNull()?.let { words.act(it) }.orEmpty() }
++            r.html.isEmpty() -> r.text
 +            else -> Html.fromHtml(r.html, Html.FROM_HTML_MODE_COMPACT).trimEnd()
 +        }
 +        body.text = said
 +        if (r.html.isNotEmpty() && !folded) body.movementMethod = LinkMovementMethod.getInstance()
-+        body.visibility = if (said.isEmpty()) GONE else VISIBLE
-+        body.maxLines = if (folded) 1 else Int.MAX_VALUE
++        // one that is done with takes no more room than its head
++        if (folded) under.text = said else under.setText(R.string.etesian_beside_only_you)
++        body.visibility = if (said.isEmpty() || folded) GONE else VISIBLE
 +        body.setTypeface(null, if (r.writing) Typeface.ITALIC else Typeface.NORMAL)
 +        body.setLinkTextColor(body.textColors)
 +        val h = r.hint?.takeIf { !folded }
@@ -2301,12 +2318,12 @@ index 0000000..67357c5
 +        }
 +        findViewById<TextView>(R.id.beside_time).text = DateUtils.formatDateTime(context, r.time, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL)
 +        // a tap on the words' links stays with them
-+        if (r.folded) { panel.setOnClickListener { toggle() }; body.setOnClickListener(if (folded) OnClickListener { toggle() } else null) }
++        if (r.folded) { panel.setOnClickListener { toggle() }; body.setOnClickListener(null) }
 +        else { panel.setOnClickListener(null); body.setOnClickListener(null) }
-+        panel.isClickable = r.folded; body.isClickable = folded || r.html.isNotEmpty()
++        panel.isClickable = r.folded; body.isClickable = r.html.isNotEmpty()
 +        val more = OnLongClickListener { menu(r); true }
 +        panel.setOnLongClickListener(more); body.setOnLongClickListener(more)
-+        findViewById<View>(R.id.beside_head).contentDescription = listOf(findViewById<TextView>(R.id.beside_name).text, context.getString(R.string.etesian_beside_only_you)).joinToString(". ")
++        findViewById<View>(R.id.beside_head).contentDescription = listOfNotNull(findViewById<TextView>(R.id.beside_name).text, context.getString(R.string.etesian_beside_only_you), said.takeIf { folded }).joinToString(". ")
 +    }
 +
 +    private fun LinearLayout.button(layout: Int, words: String, tap: () -> Unit) =
@@ -2330,10 +2347,10 @@ index 0000000..67357c5
 +}
 diff --git a/src/com/android/messaging/etesian/beside/Talking.kt b/src/com/android/messaging/etesian/beside/Talking.kt
 new file mode 100644
-index 0000000..de3a89b
+index 0000000..76cfd67
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/Talking.kt
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,137 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -2359,6 +2376,8 @@ index 0000000..de3a89b
 +import com.bompotis.etesian.messaging.access.Chosen
 +import com.bompotis.etesian.messaging.access.People
 +import com.bompotis.etesian.messaging.ai.Beside
++import com.bompotis.etesian.messaging.ai.ChatEngine
++import com.bompotis.etesian.messaging.ai.ChatStore
 +import com.bompotis.etesian.messaging.ai.Spoken
 +import com.bompotis.etesian.messaging.ai.Talk
 +import com.bompotis.etesian.messaging.ai.Talks
@@ -2453,7 +2472,12 @@ index 0000000..de3a89b
 +        /** Those that [gone] names are deleted. */
 +        fun forget(gone: (String) -> Boolean) = io.execute { val app = Factory.get().applicationContext; runCatching { Beside.forget(app, gone); AskDrafts.forget(gone) }.onFailure { Log.w(TAG, "could not be deleted: ${it.javaClass.simpleName}") } }
 +
-+        /** The conversation of texts is about to be deleted. With another one of the same people left, as when two became one, nothing goes. */
++        /** The user has deleted the conversation of texts that was known by [key]. With a newer message it is still there, and the agents in it. */
++        @JvmStatic fun deleted(key: String?) { if (key != null) io.execute { runCatching {
++            if (conversation(key) == null) forget { it == key } else ChatStore.of(Factory.get().applicationContext).beside(key, false).takeIf { it > 0 }?.let { ChatEngine.clear(Factory.get().applicationContext, it, true) }
++        }.onFailure { Log.w(TAG, "could not be deleted: ${it.javaClass.simpleName}") } } }
++
++        /** Within a transaction: the empty conversation of texts is about to be deleted. With another one of the same people left, as when two became one, nothing goes. */
 +        @JvmStatic fun leaving(conversation: String) {
 +            val key = keyOf(conversation) ?: return
 +            io.execute { runCatching {
@@ -2714,7 +2738,7 @@ index 741c65a..1d90f96 100644
  
  /** A hint in words, and what its buttons open. */
 diff --git a/src/com/android/messaging/etesian/send/News.kt b/src/com/android/messaging/etesian/send/News.kt
-index b3cf056..ad6158f 100644
+index b3cf056..ebf4973 100644
 --- a/src/com/android/messaging/etesian/send/News.kt
 +++ b/src/com/android/messaging/etesian/send/News.kt
 @@ -20,11 +20,14 @@ import android.util.Log
@@ -2732,7 +2756,7 @@ index b3cf056..ad6158f 100644
  import com.android.messaging.ui.UIIntents
  import com.bompotis.etesian.messaging.access.Access
  import com.bompotis.etesian.messaging.access.Capability
-@@ -37,6 +40,7 @@ import com.bompotis.etesian.messaging.ai.Arrival
+@@ -37,9 +40,11 @@ import com.bompotis.etesian.messaging.ai.Arrival
  import com.bompotis.etesian.messaging.ai.Arrivals
  import com.bompotis.etesian.messaging.ai.Backend
  import com.bompotis.etesian.messaging.ai.Call
@@ -2740,7 +2764,11 @@ index b3cf056..ad6158f 100644
  import com.bompotis.etesian.messaging.ai.Desk
  import com.bompotis.etesian.messaging.ai.Hint
  import com.bompotis.etesian.messaging.ai.McpToolbox
-@@ -47,7 +51,7 @@ import com.bompotis.etesian.messaging.chat.Chat
++import com.bompotis.etesian.messaging.ai.Markdown
+ import com.bompotis.etesian.messaging.ai.PhoneAgenda
+ import com.bompotis.etesian.messaging.ai.Sources
+ import com.bompotis.etesian.messaging.ai.Wikipedia
+@@ -47,7 +52,7 @@ import com.bompotis.etesian.messaging.chat.Chat
  import java.util.concurrent.CancellationException
  
  /**
@@ -2749,7 +2777,7 @@ index b3cf056..ad6158f 100644
   * They wait in memory for a job of Android's ([NewsJob]), which holds the phone awake for as long as the model is
   * asked and no longer; what comes meanwhile is taken together after it.
   */
-@@ -61,7 +65,8 @@ object News : Desk {
+@@ -61,7 +66,8 @@ object News : Desk {
  
      private class Waiting(val name: String, val network: String, val kind: Capability, val text: String, val at: Long,
                            val message: String, val address: String, val time: Long)
@@ -2759,7 +2787,7 @@ index b3cf056..ad6158f 100644
      /** The job was asked for and has not ended. */
      private var working = false
      @Volatile private var app: Context? = null
-@@ -69,13 +74,13 @@ object News : Desk {
+@@ -69,13 +75,13 @@ object News : Desk {
      fun start(ctx: Context) { app = ctx.applicationContext ?: ctx }
  
      /** Whether anybody is there for what arrives. */
@@ -2776,7 +2804,7 @@ index b3cf056..ad6158f 100644
          if (!wanted() || m.messageText.isNullOrBlank()) return
          DataModel.get().database.rawQuery("SELECT p.blocked, c.name, p.normalized_destination FROM participants p JOIN conversations c ON c._id=?1 WHERE p._id=?2",
              arrayOf(conversation, m.participantId)).use { c ->
-@@ -89,7 +94,7 @@ object News : Desk {
+@@ -89,7 +95,7 @@ object News : Desk {
      fun own(account: Long, message: Long) {
          val db = Chat.engine().db
          val m = db.message(message) ?: return
@@ -2785,7 +2813,7 @@ index b3cf056..ad6158f 100644
          if (!wanted() || m.text.isBlank()) return
          if (db.accounts().any { it.address == m.peer }) return
          val c = db.conv(account, m.peer) ?: return
-@@ -110,40 +115,46 @@ object News : Desk {
+@@ -110,40 +116,46 @@ object News : Desk {
          val ctx = app ?: return
          if (l.isEmpty()) return
          if (AppCalls.wanted()) l.forEach { AppCalls.tell(id, it.message, it.kind, it.time, it.name, it.address, it.text) }
@@ -2845,7 +2873,7 @@ index b3cf056..ad6158f 100644
  
      /** Until nothing waits. False when [call] was stopped, or the model could not be reached: what is left is tried again. */
      internal fun work(ctx: Context, call: Call): Boolean {
-@@ -156,7 +167,7 @@ object News : Desk {
+@@ -156,7 +168,7 @@ object News : Desk {
                  id to waiting.remove(id)!!
              }
              val again = try {
@@ -2854,7 +2882,7 @@ index b3cf056..ad6158f 100644
                  false
              } catch (e: AiException) {
                  Log.w(TAG, "the model could not be asked: ${e.code}"); true
-@@ -188,32 +199,33 @@ object News : Desk {
+@@ -188,32 +200,34 @@ object News : Desk {
          return if (Chats.of(id) === OwnChats) Chat.io.submit(read).get() else read()
      }
  
@@ -2867,10 +2895,12 @@ index b3cf056..ad6158f 100644
 +        ChatEngine.told(ctx, a.key, by.agent, h, extra)
          if (h.silent) return
          val w = HintWords(ctx)
++        val text = Markdown.plain(h.text)
          // a reply only goes into the text field: the user sends it there, where the events and places are as well
 -        notify(a, ctx.getString(R.string.etesian_news_note, a.name), h.text.ifEmpty { h.acts.firstOrNull()?.let { w.act(it) } ?: ctx.getString(R.string.etesian_hint_replies) },
-+        notify(a, by, ctx.getString(R.string.etesian_news_note, a.name), h.text.ifEmpty { h.acts.firstOrNull()?.let { w.act(it) } ?: ctx.getString(R.string.etesian_hint_replies) },
-             listOfNotNull(h.text.ifEmpty { null }, w.looked(h)).joinToString("\n"),
+-            listOfNotNull(h.text.ifEmpty { null }, w.looked(h)).joinToString("\n"),
++        notify(a, by, ctx.getString(R.string.etesian_news_note, a.name), text.ifEmpty { h.acts.firstOrNull()?.let { w.act(it) } ?: ctx.getString(R.string.etesian_hint_replies) },
++            listOfNotNull(text.ifEmpty { null }, w.looked(h)).joinToString("\n"),
              h.replies.mapIndexed { i, r -> Notification.Action.Builder(null, r, HintPickActivity.intent(ctx, a.conversation, r, i)).build() })
      }
  
@@ -2885,11 +2915,12 @@ index b3cf056..ad6158f 100644
          val nm = ctx.getSystemService(NotificationManager::class.java)
          nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.etesian_news_channel), NotificationManager.IMPORTANCE_LOW))
 -        nm.notify(TAG, a.conversation.hashCode(), Notification.Builder(ctx, CHANNEL)
+-            .setSmallIcon(R.drawable.ic_sms_light).setContentTitle(title).setContentText(line).setStyle(Notification.BigTextStyle().bigText(all.ifEmpty { line }))
+-            .setSubText(ctx.getString(R.string.etesian_by_assistant))
 +        val face = AgentStore.get(ctx, by.agent)?.let { Tile.read(ctx, AiChats.picture(ctx, it), (48 * ctx.resources.displayMetrics.density).toInt()) }
 +        nm.notify("$TAG:${by.agent}", a.conversation.hashCode(), Notification.Builder(ctx, CHANNEL)
-             .setSmallIcon(R.drawable.ic_sms_light).setContentTitle(title).setContentText(line).setStyle(Notification.BigTextStyle().bigText(all.ifEmpty { line }))
--            .setSubText(ctx.getString(R.string.etesian_by_assistant))
-+            .setSubText(by.label).setLargeIcon(face)
++            .setSmallIcon(R.drawable.ic_sms_light).setContentTitle(by.label).setContentText(line).setStyle(Notification.BigTextStyle().bigText(all.ifEmpty { line }))
++            .setSubText(title).setLargeIcon(face)
              .setContentIntent(PendingIntent.getActivity(ctx, a.conversation.hashCode(), open(ctx, a.conversation).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                  PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
              // on its own, not folded in with the app's other quiet ones: the replies are in it

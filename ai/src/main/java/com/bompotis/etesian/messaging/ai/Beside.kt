@@ -16,7 +16,7 @@ import com.bompotis.etesian.messaging.access.subject
  */
 object Beside {
     /** [asks]: it is there for new messages alone, and has to be let read the conversation before it can be asked. [news]: it acts on new messages here. */
-    class Member(val agent: Agent, val name: String, val asks: Boolean, val news: Boolean)
+    class Member(val agent: Agent, val name: String, val near: Gate.Near, val news: Boolean) { val asks get() = near != Gate.Near.HERE }
 
     /** Whether the agent can be asked there; NOT_THIS_KIND for one without a service as well. */
     fun near(ctx: Context, talk: Talk, agent: String): Gate.Near {
@@ -38,10 +38,10 @@ object Beside {
             val b = AgentStore.on(ctx, a)
             val yes = b != null && Access.gate.beside(b.subject(), talk.key) != null
             val news = b != null && news(talk, b)
-            if (yes || news || a.id in there && b == null) Triple(a, near(ctx, talk, a.id) != Gate.Near.HERE, news) else null
+            if (yes || news || a.id in there && b == null) Triple(a, near(ctx, talk, a.id), news) else null
         }
         val names = (if (chat == 0L) emptyMap() else ChatEngine.names(ctx, chat)).let { known -> Round.names(all.map { it.first.id to it.first.name }) + known }
-        return all.map { (a, asks, news) -> Member(a, names.getValue(a.id), asks, news) }
+        return all.map { (a, near, news) -> Member(a, names.getValue(a.id), near, news) }
     }
 
     /** The user let [agent] read the conversation, [encrypted] or not, from now on. False when that could not be kept. */

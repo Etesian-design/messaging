@@ -152,6 +152,8 @@
     <string name="ai_beside_note_several">Each can read what you and the others write to each other here.</string>
     <string name="ai_beside_closed">No agent can be here: the number is blocked, or it is a service\'s or an emergency number.</string>
     <string name="ai_beside_asks">Here for new messages only. You can\'t ask it anything yet.</string>
+    <string name="ai_beside_encrypted">This conversation is end-to-end encrypted now. The agent reads nothing more here until you let it.</string>
+    <string name="ai_beside_not_let">You don\'t let it read messages like these. It reads nothing here.</string>
     <string name="ai_beside_reads">Reads this conversation when you ask it something</string>
     <string name="ai_beside_let">Let it read this conversation</string>
     <string name="ai_beside_news_contact">Only for one person who is in your contacts</string>
