@@ -124,7 +124,8 @@ one call's result has.
 Query `content://<authority>/chats/search?q=<text>&limit=<n>` (limit 1 to 50, 8 when left out). Every word must be in
 one message, as the start of a word; one row a conversation, the one changed last first. What was
 written after an agent had read messages there, the answers to the app's own requests included, is found only by an app
-that may search those messages itself.
+that may search those messages itself. What was written after the user gave an agent a file, a picture or words there is found
+by no app until the user clears the conversation.
 
 | Column | |
 |---|---|

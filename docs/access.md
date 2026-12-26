@@ -167,6 +167,22 @@ read this conversation, 30 messages each time it is asked. That yes is for this 
   messages the agent had read, and is not told whose conversation it is.
 - Deleting the conversation deletes it as well.
 
+## Things the user gives an agent
+
+The user can give an agent files, pictures and words in a conversation, in a group or beside a conversation with people. Only the
+user can: no call takes a file, and a `prompt` stays text.
+
+- The agents of that conversation can read them, and no other agent. In a group an agent that was added later, or that now runs at
+  another place, gets neither the things nor what the others wrote after reading them until the user says so. Beside a
+  conversation with people only the agent that was asked has them.
+- Whatever stands in a file, and its name, was written by somebody else: it is given to the model as quoted material that allows
+  nothing. As after reading messages, the user is asked before the agent sends, opens or calls anything on an MCP server, also where
+  that is **Allow**, and the question names the file.
+- No app finds them. The names and contents are in no search, and what was written in a conversation after something was given
+  there is not found by any app until the user clears the conversation.
+- The files are Messaging's own copies. They are deleted with the message, the conversation or the agent, and when the conversation
+  is cleared, and are left out of backups.
+
 ## Agents and new messages
 
 This part is for the user's own agents, not for apps. "When a message arrives" is on an agent's page and among the agents of a

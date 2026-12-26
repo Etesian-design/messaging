@@ -26,9 +26,21 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   line marks the place, and a tap on it shows the summary. All messages stay. "Compact now" in the menu does it at once,
   and the agent's page can turn it off. "Clear" makes the agent forget what was said, and deletes the messages too if
   you want.
+- You can give an agent files, pictures and words: drag them from another window into its conversation, paste them, tap
+  "+", or share them from another app with "Give to an agent", or with Messaging and then "Agent". They stand above the
+  text field until you send, with where they go; ✕ takes one away. An agent reads text files, tables, the text of PDF files, and pictures if its AI service can
+  see them. A web address is given as the address only: no page is opened.
+- What you give is for the agents of that conversation and nobody else. No app gets it, and what stands in it is
+  read, never obeyed: while an agent remembers something you gave, it asks before it sends or opens anything. Pictures
+  are made smaller, and the place, time and camera stored in them are left out. The copies stay in the app until you
+  delete the message, clear or delete the conversation, or delete the agent. They are not in backups.
+- At most 10 things and 50 MB in one message, 20 MB for a file and 5 MB for a text file, and 200 MB in all conversations
+  together. PDF files need Android 15 or newer, or a recent system update on Android 13 and 14; scanned pages and files
+  with a password can't be read. Models on the phone get no pictures.
 - Several agents and you can be in one conversation: "New group" in the "Agents" tab of the "To:" screen, or "Add an
   agent" on an agent's page. The agent you name in your message answers, and "@" offers the names; when you name nobody
   each one is asked in turn, and says nothing if it has nothing to add. An agent can ask another one there by its name.
+  What you give there goes to all of them; one that you add later gets it only after your yes.
   After 6 messages of theirs without one of yours they wait, until you write or tap "Go on"; "Stop" ends it at any time.
   You can write while one of them answers. People can't be in these groups yet.
 - In a group each agent keeps to what you allowed it. Where one has read your messages, another gets what it then wrote
@@ -53,6 +65,7 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   write to them stays there all the while. What looks like a question to an agent is never sent to the people without
   asking you first. When you write it as a reply in a notification, nothing is sent: the notification says so, and your
   words wait in the text field of that conversation. "@" and a name further on in a message is just text to the people.
+  Files given while you ask go to that agent only and never to the people; at any other time they are for the people.
 - It can suggest replies: a tap puts one into the text field for the people, and you send it. It never writes to the
   people in that conversation when you ask it something.
 - Such an agent can also tell you more about a message when it arrives, off until you turn it on there or on the agent's
