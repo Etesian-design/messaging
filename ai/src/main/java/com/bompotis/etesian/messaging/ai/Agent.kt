@@ -25,6 +25,8 @@ data class Agent(val id: String, val name: String, val service: String, val mode
 object Who {
     const val USER = "user"
     fun agent(id: String) = AgentSubject.PREFIX + id
+    /** The agent's id; null when it is somebody else. */
+    fun agentOf(who: String): String? = if (who.startsWith(AgentSubject.PREFIX)) who.removePrefix(AgentSubject.PREFIX) else null
 }
 
 /**

@@ -57,6 +57,8 @@ object Ai {
         fun chat(ctx: Context, chat: Long): android.content.Intent
         /** The picture of the app in a conversation. */
         fun app(ctx: Context, chat: Chat): android.graphics.drawable.Drawable?
+        /** Opens what an agent may do. */
+        fun access(ctx: Context, agent: String): android.content.Intent
     }
     @Volatile var host: Host? = null
 
@@ -65,6 +67,9 @@ object Ai {
 
     /** Messaging's own way of sending, for the send_message tool: set by the app; null leaves the tool out. */
     @Volatile var outbox: com.bompotis.etesian.messaging.access.Outbox? = null
+
+    /** Messaging's conversations with people, for the agents beside them ([Beside]): set by the app; null: there can be none. */
+    @Volatile var talks: Talks? = null
 
     /** The search of the whole phone, for search_phone: Glance's ([GlancePhoneSearch]) unless a test set another. */
     @Volatile var phone: PhoneSearch? = null

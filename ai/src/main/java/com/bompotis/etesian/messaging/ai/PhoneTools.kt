@@ -62,6 +62,8 @@ class PhoneTools(
     phoneSearch: PhoneSearch? = null,
     private val outbox: Outbox? = null,
     private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
+    /** Who writes what is sent, as the user sees it with the message. */
+    private val by: String = "",
 ) : Toolbox {
 
     companion object {
@@ -187,7 +189,7 @@ class PhoneTools(
             // whom the user was shown, not whom the call would mean by now. A name in the answer, and why something
             // failed, can be words of the other side's
             SEND -> scope.to?.let { to ->
-                outbox!!.send(to, Sending.text(a.optString("text")))?.let { ToolResult(it, true) } ?: ToolResult("The message is on its way", own = true)
+                outbox!!.send(to, Sending.text(a.optString("text")), by)?.let { ToolResult(it, true) } ?: ToolResult("The message is on its way", own = true)
             } ?: ToolResult("Not allowed", true)
             EMAIL -> a.optString("to").trim().takeIf { it.isNotEmpty() }?.let { to ->
                 start(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_EMAIL, arrayOf(to))

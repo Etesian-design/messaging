@@ -24,6 +24,8 @@ object ChatRows {
      */
     fun row(st: Stored, live: String?): Array<Any?>? {
         val m = st.message
+        // beside a conversation with people an agent may only offer something
+        if (m.content.isEmpty() && live == null && ToolJson.hint(m) != null) return arrayOf(st.id, "assistant", "", "", 0, st.created, "")
         val tool = ToolJson.of(m)
         return when {
             tool != null -> arrayOf(st.id, "tool", ToolJson.line(m).ifEmpty { tool.first.name }, detail(tool.first.arguments, m.content),

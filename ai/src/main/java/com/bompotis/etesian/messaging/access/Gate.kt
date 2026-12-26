@@ -130,13 +130,14 @@ class Gate(
             e?.task?.takeIf { who is AgentSubject || e.stamp == who.stamp }.orEmpty(),
             // what was given to it at another place, and to answer people it no longer hears of, is gone
             e?.aids?.takeIf { e.stamp == who.stamp }?.let { a -> a.copy(alone = if (left[Capability.NEWS] != Rule.ALLOW) emptyList()
-                else a.alone.filter { it in whose[Capability.NEWS]?.chosen.orEmpty() }) } ?: Aids.NONE))))
+                else a.alone.filter { it in whose[Capability.NEWS]?.chosen.orEmpty() }) } ?: Aids.NONE,
+            e?.beside?.takeIf { e.stamp == who.stamp }.orEmpty()))))
     }
 
     /** "Remove all access": a no to everything [who] could be allowed. */
     @Synchronized fun denyAll(who: Subject, name: String = ""): Boolean {
         val r = rules() ?: return false
-        rules = r.copy(who = r.who.mapValues { (k, e) -> if (k == who.key) e.copy(aids = Aids.NONE) else e })
+        rules = r.copy(who = r.who.mapValues { (k, e) -> if (k == who.key) e.copy(aids = Aids.NONE, beside = emptyMap()) else e })
         return set(who, Capability.entries.filter { if (who is AgentSubject) it.models else it.apps }.associateWith { Rule.DENY }, name)
     }
 
@@ -161,15 +162,67 @@ class Gate(
         return write(r.copy(who = r.who + (who.key to e.copy(aids = change(e.aids)))))
     }
 
-    /** Lets [who] act on new messages, and no other agent any longer: two would answer the same person. */
-    @Synchronized fun setNews(who: AgentSubject, on: Boolean, name: String = ""): Boolean {
+    /** Lets [who] answer [to] by itself, or not any longer. No other agent does then: two would answer the same person. */
+    @Synchronized fun setAlone(who: AgentSubject, to: Chosen, on: Boolean): Boolean {
         val r = rules() ?: return false
-        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k.startsWith(AgentSubject.PREFIX)) e.copy(rules = e.rules - Capability.NEWS, aids = e.aids.copy(alone = emptyList())) else e })
-        return set(who, mapOf(Capability.NEWS to if (on) Rule.ALLOW else null), name)
+        if (on) rules = r.copy(who = r.who.mapValues { (k, e) -> if (k != who.key && k.startsWith(AgentSubject.PREFIX)) e.copy(aids = e.aids.copy(alone = e.aids.alone.filter { it.key != to.key })) else e })
+        return setAids(who) { a -> a.copy(alone = a.alone.filter { it.key != to.key } + if (on) listOf(to) else emptyList()) }
     }
 
-    /** The one agent that acts on new messages, as its subject's key; null when none does. */
-    @Synchronized fun news(): String? = rules()?.who?.entries?.firstOrNull { it.key.startsWith(AgentSubject.PREFIX) && it.value.rules[Capability.NEWS] == Rule.ALLOW }?.key
+    /** Lets [who] act on new messages, or not any longer. */
+    fun setNews(who: AgentSubject, on: Boolean, name: String = ""): Boolean = set(who, mapOf(Capability.NEWS to if (on) Rule.ALLOW else null), name)
+
+    /**
+     * The same for one contact, [of], as it is set beside a conversation with them. When it was off altogether it is on
+     * for this one alone, whoever was chosen before. The last one gone, it is off.
+     */
+    @Synchronized fun setNews(who: AgentSubject, of: Chosen, on: Boolean, name: String = ""): Boolean {
+        val was = if (rule(who, Capability.NEWS) == Rule.ALLOW) people(who, Capability.NEWS).chosen.filter { it.key != of.key } else emptyList()
+        val now = if (on) was + of else was
+        return set(who, mapOf(Capability.NEWS to if (now.isEmpty()) null else Rule.ALLOW), name, mapOf(Capability.NEWS to People(People.Kind.CHOSEN, now)))
+    }
+
+    /** The agents that act on new messages, by their subjects' keys, in the order they came. */
+    @Synchronized fun news(): List<String> = rules()?.who?.entries?.filter { it.key.startsWith(AgentSubject.PREFIX) && it.value.rules[Capability.NEWS] == Rule.ALLOW }?.map { it.key }.orEmpty()
+
+    // ---- beside a conversation with people ----
+
+    /**
+     * Whether the user let [who] read the conversation [key], where it runs now, and whether they said so knowing that it
+     * is encrypted; null when they did not.
+     */
+    @Synchronized fun beside(who: AgentSubject, key: String): Boolean? = rules()?.who?.get(who.key)?.takeIf { it.stamp == who.stamp }?.beside?.get(key)
+
+    /** [encrypted]: what [beside] says from now on; null takes it away. */
+    @Synchronized fun setBeside(who: AgentSubject, key: String, encrypted: Boolean?, name: String = ""): Boolean {
+        if (rules() == null) return false
+        // what was given to it at another place goes first
+        if (entries()[who.key]?.stamp != who.stamp && !set(who, emptyMap(), name)) return false
+        val r = rules()!!
+        val e = r.who.getValue(who.key)
+        return write(r.copy(who = r.who + (who.key to e.copy(beside = if (encrypted == null) e.beside - key else e.beside + (key to encrypted)))))
+    }
+
+    /** The conversations [gone] names are not there any more. */
+    @Synchronized fun forgetBeside(gone: (String) -> Boolean) {
+        val r = rules() ?: return
+        if (r.who.values.any { e -> e.beside.keys.any(gone) }) write(r.copy(who = r.who.mapValues { (_, e) -> e.copy(beside = e.beside.filterKeys { !gone(it) }) }))
+    }
+
+    /** Whether an agent can be beside a conversation: it [HERE] is; it [MAY], once the user says so; or what they said before is a no. */
+    enum class Near { HERE, MAY, NOT_THIS_KIND, NOT_THESE_PEOPLE }
+
+    /**
+     * [kind]: of its messages, ENCRYPTED when any of the last is; [within]: whether everyone in it is among some people. "Don't
+     * allow" goes before a yes for the conversation. For encrypted ones that is what holds until the user decides, and
+     * here they decide: so only a no they said themselves counts.
+     */
+    fun near(who: AgentSubject, key: String, kind: Capability, within: (List<People>) -> Boolean): Near = when {
+        (if (kind == Capability.ENCRYPTED) given(who, kind) else rule(who, kind)) == Rule.DENY || !readable() -> Near.NOT_THIS_KIND
+        !within(listOf(people(who, kind))) -> Near.NOT_THESE_PEOPLE
+        beside(who, key).let { it == true || it == false && kind != Capability.ENCRYPTED } -> Near.HERE
+        else -> Near.MAY
+    }
 
     /** Changes who has what as a whole ([com.bompotis.etesian.messaging.ai.Moving]). False, and nothing changed, when it could not be written. */
     @Synchronized fun move(change: (Map<String, Entry>) -> Map<String, Entry>): Boolean {

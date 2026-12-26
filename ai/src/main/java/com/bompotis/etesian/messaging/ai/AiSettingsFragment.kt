@@ -15,7 +15,10 @@ import androidx.preference.SwitchPreferenceCompat
 import com.bompotis.etesian.messaging.access.Access
 import com.bompotis.etesian.messaging.access.AccessFragment
 import com.bompotis.etesian.messaging.access.AppSubject
+import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Place
+import com.bompotis.etesian.messaging.access.Rule
+import com.bompotis.etesian.messaging.access.subject
 import java.util.concurrent.Executors
 
 /**
@@ -25,7 +28,8 @@ import java.util.concurrent.Executors
  * servers. The services are shown read-only when Etesian Settings manages them ([EtesianAiConfig]).
  *
  * One fragment per page ([page]: "ai", "ai_new", "ai_agent:<id>", "ai_earlier:<agent>", "ai_group:<chat>" (a conversation of an app, an
- * agent and the user, or a group of agents) and "ai_group_earlier:<chat>", "ai_add" and "ai_add:agent" (an
+ * agent and the user, or a group of agents) and "ai_group_earlier:<chat>", "ai_beside:<conversation>" (the agents
+ * beside one with people, by [Talk.key]), "ai_add" and "ai_add:agent" (an
  * agent with it), "ai_backend:<id>", "ai_mcp:<id>"); the host activity only shows it.
  */
 class AiSettingsFragment : PreferenceFragmentCompat() {
@@ -35,6 +39,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         const val NEW = "ai_new"
         fun agent(id: String) = "ai_agent:$id"
         fun group(chat: Long) = "ai_group:$chat"
+        fun beside(key: String) = "ai_beside:$key"
         fun page(id: String) = AiSettingsFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
 
         /** What Cloud Companion last said, by backend: shown on its page. */
@@ -50,9 +55,14 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         build()
     }
 
-    override fun onResume() { super.onResume(); ModelJob.listen(modelsChanged); build() }
+    override fun onResume() {
+        super.onResume(); ModelJob.listen(modelsChanged)
+        // a tap there lets an agent read: no other app's window lies over it
+        if (page.startsWith("ai_beside:")) activity?.window?.setHideOverlayWindows(true)
+        build()
+    }
 
-    override fun onPause() { super.onPause(); ModelJob.unlisten(modelsChanged) }
+    override fun onPause() { if (page.startsWith("ai_beside:")) activity?.window?.setHideOverlayWindows(false); super.onPause(); ModelJob.unlisten(modelsChanged) }
 
     override fun onDestroy() { super.onDestroy(); main.removeCallbacksAndMessages(null); io.shutdown() }
 
@@ -80,6 +90,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
             p.startsWith("ai_earlier:") -> earlier(screen, ChatStore.of(requireContext()).earlier(p.substringAfter(':')))
             p.startsWith("ai_group:") -> group(screen)
             p.startsWith("ai_group_earlier:") -> earlier(screen, chat()?.let { ChatStore.of(requireContext()).earlier(it) }.orEmpty())
+            p.startsWith("ai_beside:") -> beside(screen, p.substringAfter(':'))
             p.startsWith("ai_add") -> aiAdd(screen, agent = p.endsWith(":agent"))
             p.startsWith("ai_backend:") -> aiBackend(screen, p.substringAfter(':'))
             p.startsWith("ai_mcp:") -> aiMcp(screen, p.substringAfter(':'))
@@ -96,6 +107,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
             p.startsWith("ai_agent:") -> AgentStore.get(requireContext(), p.substringAfter(':'))?.name ?: s(R.string.ai_assistants)
             p.startsWith("ai_earlier:") || p.startsWith("ai_group_earlier:") -> s(R.string.ai_earlier)
             p.startsWith("ai_group:") -> chat()?.let { if (it.kind == Chat.GROUP) it.title.ifEmpty { ChatEngine.present(requireContext(), it.id).values.joinToString(", ").ifEmpty { s(R.string.ai_assistants) } } else it.name(AgentStore.get(requireContext(), it.agent)?.name.orEmpty()) } ?: s(R.string.ai_conversation)
+            p.startsWith("ai_beside:") -> talk?.name ?: s(R.string.ai_beside)
             p.startsWith("ai_add") -> s(R.string.ai_add)
             p.startsWith("ai_backend:") -> config.backend(p.substringAfter(':'))?.label ?: s(R.string.ai_assistants)
             p.startsWith("ai_mcp:") -> config.mcpServers().firstOrNull { it.id == p.substringAfter(':') }?.label ?: s(R.string.ai_mcp)
@@ -358,6 +370,101 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         }
         val others = AgentStore.all(c).filter { it.id !in present }
         if (others.isNotEmpty()) here.row(s(R.string.ai_agents_add), key = "add") { choose(others) { ids -> ids.forEach { ChatEngine.joins(c, chat.id, it) }; build() } }
+    }
+
+    // ---- beside a conversation with people ----
+
+    /** The conversation the page is about and who is beside it, as last read. */
+    private var talk: Talk? = null
+    private class Here(val members: List<Beside.Member>, val others: List<Agent>, val said: Boolean)
+    private var here: Here? = null
+    private var reading = false
+
+    /** Read in the background, then shown: Messaging's database is not for the main thread. [again]: once more after a change. */
+    private fun read(key: String) {
+        if (reading) return
+        reading = true
+        val app = requireContext().applicationContext
+        io.execute {
+            val t = Ai.talks?.talk(key)
+            val m = t?.let { Beside.members(app, it) }.orEmpty()
+            val now = Here(m, AgentStore.all(app).filter { a -> m.none { it.agent.id == a.id } }, ChatStore.of(app).let { s -> s.beside(key).let { it > 0 && s.newest(it) > 0 } })
+            main.post { reading = false; if (isAdded) { talk = t; here = now; shown = true; build(); shown = false } }
+        }
+    }
+    /** [build] shows what was just read, and does not read again. */
+    private var shown = false
+
+    private fun beside(screen: PreferenceGroup, key: String) {
+        if (!shown) read(key)
+        val c = requireContext()
+        val t = talk ?: return; val h = here ?: return
+        val app = c.applicationContext
+        /** Changes something away from the screen, and shows it. */
+        fun then(run: () -> Unit) { io.execute { run(); main.post { if (isAdded) build() } } }
+        if (t.closed) screen.note(s(R.string.ai_beside_closed))
+        else {
+            screen.note(s(R.string.ai_beside_note) + if (h.members.size > 1) " " + s(R.string.ai_beside_note_several) else "")
+            if (h.others.isNotEmpty()) screen.row(s(R.string.ai_agents_add), key = "add") {
+                menu(s(R.string.ai_agents_add), h.others.map { a -> a.name to { BesideAsk.join(requireActivity(), key, a.id) { if (isAdded) build() } } })
+            } else if (h.members.isEmpty()) screen.row(s(R.string.ai_agent_new), s(R.string.access_agents_none), key = "agent_new") { open(NEW) }
+        }
+        h.members.forEach { m ->
+            val b = AgentStore.on(c, m.agent)
+            val g = screen.header(m.name)
+            g.row(m.name, if (b == null) s(R.string.ai_agent_no_service_note) else s(if (m.asks) R.string.ai_beside_asks else R.string.ai_beside_reads), key = "agent_${m.agent.id}", icon = Ai.host?.tile(c, m.agent.copy(name = m.name))) { open(agent(m.agent.id)) }
+            if (b != null) {
+                val who = b.subject(); val words = Access.words(c)
+                if (m.asks) g.row(s(R.string.ai_beside_let), key = "let_${m.agent.id}") { BesideAsk.join(requireActivity(), key, m.agent.id) { if (isAdded) build() } }
+                val p = t.person
+                g.addPreference(SwitchPreferenceCompat(g.context).apply {
+                    this.key = "news_${m.agent.id}"; isPersistent = false; isSingleLineTitle = false; title = s(R.string.access_news_title); isChecked = m.news
+                    isEnabled = p != null || m.news
+                    summary = if (p == null) s(R.string.ai_beside_news_contact) else s(R.string.access_news_note)
+                    setOnPreferenceChangeListener { _, v ->
+                        fun set() = then {
+                            if (v == true && Access.gate.task(who).isBlank()) Access.gate.setTask(who, app.getString(R.string.access_news_task_first), b.label)
+                            Beside.setNews(t, b, v == true)
+                        }
+                        if (v == true) confirm(s(R.string.ai_beside_news_q_text, p!!.name) + " " + words.given(Place.of(b)), s(R.string.access_others_turn_on), s(R.string.access_news_q, m.name)) { set() } else set()
+                        false
+                    }
+                })
+                if (m.news && p != null) {
+                    g.field("task_${m.agent.id}", s(R.string.access_news_task), Access.gate.task(who), hint = s(R.string.access_news_task_none), lines = true) { v -> Access.gate.setTask(who, v, b.label) }
+                    g.row(s(R.string.access_aids), s(R.string.ai_beside_aids), key = "aids_${m.agent.id}") { access(AccessFragment.agent(m.agent.id)) }
+                    if (Access.gate.rule(who, Capability.SEND) != Rule.DENY) g.addPreference(SwitchPreferenceCompat(g.context).apply {
+                        this.key = "alone_${m.agent.id}"; isPersistent = false; isSingleLineTitle = false; title = s(R.string.access_alone_to, p.name); summary = s(R.string.access_alone_note)
+                        isChecked = Access.gate.aids(who).alone.any { it.key == p.key }
+                        setOnPreferenceChangeListener { _, v ->
+                            fun set() = then { Access.gate.setAlone(who, p, v == true) }
+                            if (v == true) confirm(s(R.string.access_alone_q_text, p.name), s(R.string.access_others_turn_on), s(R.string.access_alone_q, p.name)) { set() } else set()
+                            false
+                        }
+                    })
+                }
+            }
+            g.row(s(R.string.ai_beside_remove), key = "remove_${m.agent.id}") {
+                also(s(R.string.ai_beside_remove_q, m.name), if (m.news && t.person != null) s(R.string.ai_beside_remove_news, t.person.name) else s(R.string.ai_beside_remove_text), s(R.string.ai_beside_remove_also), s(R.string.access_remove)) { words -> then { Beside.leave(app, t, m.agent.id, words) } }
+            }
+        }
+        if (!h.said) return
+        val more = screen.header(s(R.string.ai_memory))
+        if (h.members.any { !it.asks }) more.row(s(R.string.ai_beside_compact), s(R.string.ai_beside_compact_summary), key = "compact") { io.execute { ChatEngine.compact(app, ChatStore.of(app).beside(key)) }; toast(s(R.string.ai_compacting)) }
+        more.row(s(R.string.ai_beside_clear), s(R.string.ai_beside_clear_summary), key = "clear") {
+            also(s(R.string.ai_beside_clear_q), s(R.string.ai_beside_clear_text), s(R.string.ai_beside_clear_also), s(R.string.ai_beside_clear)) { words -> then { ChatEngine.clear(app, ChatStore.of(app).beside(key), words) } }
+        }
+    }
+
+    /** A question with one more thing to tick. */
+    private fun also(title: String, text: String, more: String, yes: String, run: (Boolean) -> Unit) {
+        val b = AlertDialog.Builder(requireContext())
+        val tick = android.widget.CheckBox(b.context).apply { this.text = more }
+        val side = (20 * resources.displayMetrics.density).toInt()
+        b.setTitle(title).setMessage(text).setView(android.widget.FrameLayout(b.context).apply { setPadding(side, side / 2, side, 0); addView(tick) })
+            .setPositiveButton(yes) { _, _ -> run(tick.isChecked) }.setNegativeButton(android.R.string.cancel, null).show()
+            // the question's own colour, not the page's
+            .findViewById<android.widget.TextView>(android.R.id.message)?.let { tick.setTextColor(it.textColors) }
     }
 
     /** Whether the conversation makes notifications; [chat] 0: it has not begun yet. */

@@ -165,10 +165,11 @@ data class Aids(val lookUp: Boolean = false, val calendar: Boolean = false, val 
 /** What is kept about one subject: its [stamp] when the rules were given, how to show it, and the rules,
  * [people] whose messages, [task] what a model does with new ones, in the
  * user's words, or the component of an app that is told of them, [aids] what it may use for them.
- * [foreign]: another developer's app. */
+ * [foreign]: another developer's app. [beside]: the conversations with people the user let the agent read, one by one
+ * ([com.bompotis.etesian.messaging.ai.Talk.key]), and whether that was said for an encrypted one. */
 data class Entry(val stamp: String, val pkg: String = "", val name: String = "", val rules: Map<Capability, Rule> = emptyMap(),
                  val foreign: Boolean = false, val people: Map<Capability, People> = emptyMap(), val task: String = "",
-                 val aids: Aids = Aids.NONE)
+                 val aids: Aids = Aids.NONE, val beside: Map<String, Boolean> = emptyMap())
 
 /** Every decision of the user's, as kept on disk. [others]: other developers' apps may ask for access. */
 data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean = false) {
@@ -177,7 +178,7 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
             put(k, JSONObject().put("stamp", e.stamp).put("package", e.pkg).put("name", e.name).put("foreign", e.foreign).put("rules", JSONObject().apply {
                 e.rules.forEach { (c, r) -> put(c.id, r.id) }
             }).put("people", JSONObject().apply { e.people.forEach { (c, p) -> put(c.id, p.toJson()) } })
-                .apply { if (e.task.isNotEmpty()) put("task", e.task); if (e.aids != Aids.NONE) put("aids", e.aids.toJson()) })
+                .apply { if (e.task.isNotEmpty()) put("task", e.task); if (e.aids != Aids.NONE) put("aids", e.aids.toJson()); if (e.beside.isNotEmpty()) put("beside", JSONObject(e.beside)) })
         }
     }).toString()
 
@@ -195,7 +196,8 @@ data class Rules(val who: Map<String, Entry> = emptyMap(), val others: Boolean =
                 Entry(e.getString("stamp"), e.optString("package"), e.optString("name"),
                     r.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to Rule.of(r.getString(id)) } }.toMap(), e.getBoolean("foreign"),
                     e.getJSONObject("people").let { p -> p.keys().asSequence().mapNotNull { id -> Capability.of(id)?.let { it to People.fromJson(p.getJSONObject(id)) } }.toMap() }, e.optString("task"),
-                    e.optJSONObject("aids")?.let { Aids.fromJson(it) } ?: Aids.NONE)
+                    e.optJSONObject("aids")?.let { Aids.fromJson(it) } ?: Aids.NONE,
+                    e.optJSONObject("beside")?.let { b -> b.keys().asSequence().associateWith { b.getBoolean(it) } }.orEmpty())
             }, o.getBoolean("others"))
         }
     }

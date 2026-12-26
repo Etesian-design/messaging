@@ -90,7 +90,7 @@
     <string name="ai_local_try_ok">The model said: %1$s</string>
     <string name="ai_models_channel">Model downloads</string>
     <string name="ai_models_downloading">Downloading %1$s</string>
-    <string name="ai_agent_nameless">Assistant</string>
+    <string name="ai_agent_nameless">Agent</string>
     <string name="ai_agent_new">New agent</string>
     <string name="ai_agent_new_summary">With a purpose, a model and access of its own</string>
     <string name="ai_agent_new_note">Choose the AI service it runs on. You can change that later.</string>
@@ -107,7 +107,7 @@
     <string name="ai_agent_photo_bad">That picture can\'t be used</string>
     <string name="ai_agent_delete">Delete this agent</string>
     <string name="ai_agent_delete_q">Delete %1$s?</string>
-    <string name="ai_agent_delete_q_text">All its conversations are deleted too, and what you allowed it. What it wrote in groups stays there.</string>
+    <string name="ai_agent_delete_q_text">All its conversations are deleted too, and what you allowed it. What it wrote in groups, and to you beside your conversations with people, stays there.</string>
     <string name="ai_purpose">What it is for</string>
     <string name="ai_purpose_none">Nothing special. Say here what it should do, and how.</string>
     <string name="ai_runs">Runs on</string>
@@ -146,6 +146,37 @@
         <item quantity="one">%1$d chat that %2$s began before</item>
         <item quantity="other">%1$d chats that %2$s began before</item>
     </plurals>
+    <!-- agents beside a conversation with people, which the user alone sees -->
+    <string name="ai_beside">Agents in this conversation</string>
+    <string name="ai_beside_note">Only you see these agents and what they write. To ask one, write @ first in the text field and choose its name.</string>
+    <string name="ai_beside_note_several">Each can read what you and the others write to each other here.</string>
+    <string name="ai_beside_closed">No agent can be here: the number is blocked, or it is a service\'s or an emergency number.</string>
+    <string name="ai_beside_asks">Here for new messages only. You can\'t ask it anything yet.</string>
+    <string name="ai_beside_reads">Reads this conversation when you ask it something</string>
+    <string name="ai_beside_let">Let it read this conversation</string>
+    <string name="ai_beside_news_contact">Only for one person who is in your contacts</string>
+    <string name="ai_beside_news_q_text">It gets each message of %1$s as it arrives, whichever way %1$s writes to you, without asking you.</string>
+    <string name="ai_beside_aids">Wikipedia, your calendar and your servers. The same for everyone it does this for</string>
+    <string name="ai_beside_remove">Remove from this conversation</string>
+    <string name="ai_beside_remove_q">Remove %1$s?</string>
+    <string name="ai_beside_remove_text">It reads nothing more here.</string>
+    <string name="ai_beside_remove_news">It reads nothing more here, and does nothing any more when %1$s writes to you.</string>
+    <string name="ai_beside_remove_also">Also delete what you and it wrote here</string>
+    <string name="ai_beside_compact">Compact</string>
+    <string name="ai_beside_compact_summary">Sums up the older part of what you and the agents wrote here, for the agents</string>
+    <string name="ai_beside_clear">Clear</string>
+    <string name="ai_beside_clear_summary">The agents forget what you and they wrote here</string>
+    <string name="ai_beside_clear_q">Clear what the agents know?</string>
+    <string name="ai_beside_clear_text">They forget what you and they wrote here. The messages of the conversation itself are not touched.</string>
+    <string name="ai_beside_clear_also">Also delete what you and they wrote</string>
+    <string name="ai_beside_q">Add %1$s to this conversation?</string>
+    <string name="ai_beside_q_encrypted">This conversation is end-to-end encrypted. %1$s gets its messages without that protection.</string>
+    <string name="ai_beside_q_reads">%1$s can read this conversation from now on, and its last %2$d messages each time you ask it something.</string>
+    <string name="ai_beside_q_only_you">Only you see that %1$s is here and what it writes.</string>
+    <string name="ai_beside_no">%1$s can\'t be here</string>
+    <string name="ai_beside_no_kind">You chose “Don\'t allow” for “%1$s”. You can change that under What it may do.</string>
+    <string name="ai_beside_no_people">It may only read messages of: %1$s. You can change that under What it may do.</string>
+    <string name="ai_beside_changed">%1$s was not given this conversation: it has encrypted messages now. Add it again under People &amp; options if it may read them.</string>
     <string name="ai_default_summary">Answers when another app asks without naming an agent, and sums up unread messages</string>
     <string name="ai_local_none">No model on the phone yet: download one on the page of the service</string>
     <!-- a conversation with an agent -->
@@ -194,7 +225,7 @@
     <string name="access_news_to">Each message of the people you choose is sent to %1$s as it arrives, without asking you. Every one may cost money.</string>
     <string name="access_news_through">Each message of the people you choose is sent to %1$s, through %2$s, as it arrives, without asking you. Every one may cost money.</string>
     <string name="access_news_q">Let %1$s read new messages?</string>
-    <string name="access_news_q_text">You choose the people and say what it does with their messages. Only one agent does this at a time.</string>
+    <string name="access_news_q_text">You choose the people and say what it does with their messages.</string>
     <string name="access_news_whom">For messages of</string>
     <string name="access_news_people">When one of these contacts writes to you alone, the agent gets the message. Groups are left out.</string>
     <string name="access_news_task">What it should do</string>

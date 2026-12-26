@@ -8,6 +8,7 @@ import android.widget.Toast
 import com.bompotis.etesian.messaging.access.Access
 import com.bompotis.etesian.messaging.access.AppSubject
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.Gate
 import com.bompotis.etesian.messaging.access.InGroup
 import com.bompotis.etesian.messaging.access.Reply
 import com.bompotis.etesian.messaging.access.Rule
@@ -138,6 +139,8 @@ object ChatEngine {
         if (prompt.isEmpty()) return null
         val store = ChatStore.of(app)
         val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return null
+        // beside people it is always said to whom ([ask])
+        if (c.kind == Chat.BESIDE) return null
         if (c.kind == Chat.GROUP) return said(app, chat, prompt)
         if (busy(chat)) return null
         val a = AgentStore.get(app, c.agent) ?: return null
@@ -163,10 +166,62 @@ object ChatEngine {
         Round.names(l.map { m -> m.agent to (there[m.agent]?.name ?: m.name.ifEmpty { app.getString(R.string.ai_agent_nameless) }) })
     }
 
-    /** Who is in the group now: ids and names. */
+    /** Who is in the group now: ids and names. Beside a conversation with people: those that may read it, this moment. */
     fun present(app: Context, chat: Long): Map<String, String> {
-        val names = names(app, chat)
-        return ChatStore.of(app).members(chat).filter { !it.gone }.associate { it.agent to names.getValue(it.agent) }
+        val names = names(app, chat); val store = ChatStore.of(app)
+        val key = store.chat(chat)?.beside.orEmpty()
+        val talk = if (key.isEmpty()) null else Ai.talks?.talk(key) ?: return emptyMap()
+        return store.members(chat).filter { !it.gone && (talk == null || Beside.near(app, talk, it.agent) == Gate.Near.HERE) }.associate { it.agent to names.getValue(it.agent) }
+    }
+
+    /**
+     * What the user asks [agent] beside the conversation [key], and whoever else they name there with an "@". Null, and
+     * nothing kept or sent, when that one may not read the conversation, or can't answer.
+     */
+    fun ask(ctx: Context, key: String, agent: String, text: String): Long? {
+        val app = ctx.applicationContext
+        Ai.init(app)
+        val prompt = text.trim()
+        val talk = Ai.talks?.talk(key) ?: return null
+        if (prompt.isEmpty() || Beside.near(app, talk, agent) != Gate.Near.HERE || AgentStore.get(app, agent)?.let { AgentStore.on(app, it) } == null) return null
+        val store = ChatStore.of(app)
+        val chat = store.beside(key, make = true)
+        if (store.members(chat).none { it.agent == agent && !it.gone }) store.member(chat, agent, true)
+        val present = present(app, chat)
+        if (agent !in present) return null
+        tidy(store, chat, empty = true)
+        val said = Message(Message.USER, prompt, ToolJson.to(agent, talk.kind, key))
+        val id = store.add(chat, said, Who.USER)
+        lastStatus.remove(chat)
+        tell(chat) { it.added(Stored(id, chat, said, System.currentTimeMillis(), Who.USER)) }
+        round(app, chat) { it.wrote((listOf(agent) + Round.at(prompt, present)).distinct(), emptyList()) }
+        return chat
+    }
+
+    /** [agent] says [h] about messages that arrived in the conversation [key], for the user alone. [extra]: [ToolJson.arrived]. Returns the message. */
+    fun told(ctx: Context, key: String, agent: String, h: Hint, extra: String, at: Long = System.currentTimeMillis()): Long {
+        val app = ctx.applicationContext
+        val store = ChatStore.of(app)
+        val chat = store.beside(key, make = true)
+        if (store.members(chat).none { it.agent == agent && !it.gone }) store.member(chat, agent, true)
+        val m = Message(Message.ASSISTANT, h.text, extra)
+        val id = store.add(chat, m, Who.agent(agent), now = at)
+        tell(chat) { it.added(Stored(id, chat, m, at, Who.agent(agent))) }
+        return id
+    }
+
+    /** What [agent] wrote beside a conversation goes, and what the user wrote to it. */
+    fun deleteOf(ctx: Context, chat: Long, agent: String) { ChatStore.of(ctx).deleteOf(chat, agent); AgentStore.tidy(ctx); tell(chat) { it.points(chat); it.state(chat) } }
+
+    /** The user takes one message away there; an agent's with the steps that led to it. */
+    fun deleteMessage(ctx: Context, message: Long) {
+        val store = ChatStore.of(ctx)
+        val m = store.message(message) ?: return
+        // one that is being written is only stopped
+        if (live(message) != null) return stop(m.chat)
+        val turn = if (m.message.role != Message.ASSISTANT) emptyList() else store.messages(m.chat).filter { it.at == m.at && it.sender == m.sender }
+        val more = turn.any { it.id != m.id && it.message.role == Message.ASSISTANT && (it.message.content.isNotEmpty() || ToolJson.hint(it.message) != null) }
+        ((if (more) emptyList() else turn) + m).map { it.id }.distinct().forEach { id -> store.deleteMessage(id); tell(m.chat) { it.removed(m.chat, id) } }
     }
 
     /** What the user wrote to a group: also while somebody answers there. */
@@ -412,7 +467,7 @@ object ChatEngine {
         val app = ctx.applicationContext
         Ai.init(app)
         val c = ChatStore.of(app).chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return false
-        if (c.kind == Chat.GROUP) {
+        if (c.several) {
             if (busy(chat)) return false
             // each member's memory is its own
             round(app, chat, first = { turn ->
@@ -454,9 +509,9 @@ object ChatEngine {
         }
         val store = ChatStore.of(app)
         val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return
-        val waited = waiting.remove(chat) && !messages && c.kind != Chat.GROUP
+        val waited = waiting.remove(chat) && !messages && !c.several
         lastStatus.remove(chat)
-        if (c.kind == Chat.GROUP) { store.round(chat, ""); store.forget(chat) }
+        if (c.several) { store.round(chat, ""); store.forget(chat) }
         // what an app asks this moment would go on where nobody sees it
         if (messages) { halt(chat); store.empty(chat) }
         else {
@@ -481,8 +536,18 @@ object ChatEngine {
     private fun run(app: Context, chat: Long, a: Agent, service: Backend, turn: Turn, origin: AppSubject?, compact: Boolean = false, answer: Boolean = true, to: Stored? = null, seat: Seat? = null): String? {
         val store = ChatStore.of(app)
         val me = Who.agent(a.id)
-        val b = Ai.config(app).withKey(service).let { s -> if (seat == null) s else s.copy(systemPrompt = Memory.groupPrompt(a.purpose, seat.name,
-            seat.present.filterKeys { it != a.id }.map { (id, n) -> n to AgentStore.get(app, id)?.purpose.orEmpty() }, seat.next.must, seat.names[seat.next.by].orEmpty())) }
+        // beside a conversation with people: what it is given of it is as it stands now
+        val key = if (seat == null) "" else store.chat(chat)?.beside.orEmpty()
+        val talk = if (key.isEmpty()) null else Ai.talks?.talk(key) ?: return null
+        val b = Ai.config(app).withKey(service).let { s -> if (seat == null) s else {
+            val others = seat.present.filterKeys { it != a.id }.map { (id, n) -> n to AgentStore.get(app, id)?.purpose.orEmpty() }
+            val by = seat.names[seat.next.by].orEmpty()
+            s.copy(systemPrompt = if (talk == null) Memory.groupPrompt(a.purpose, seat.name, others, seat.next.must, by) else Memory.besidePrompt(a.purpose, seat.name, talk, others, seat.next.must, by, s.tools))
+        } }
+        val spoken = if (talk == null || !answer) emptyList() else Ai.talks!!.last(key, Talk.MESSAGES)
+        // one came encrypted since the user was asked
+        if (talk != null && spoken.any { it.encrypted } && Access.gate.beside(service.subject(), key) != true) { note(app, chat, a.id, app.getString(R.string.ai_beside_changed, seat!!.name)); return null }
+        val quote = talk?.let { Memory.talk(it, spoken, Rooms.careful(b) * 35 / 100) }
         val c = turn.call
         val notes = CopyOnWriteArrayList<String>()
         var savedAt = 0L
@@ -506,8 +571,9 @@ object ChatEngine {
                 runCatching { app.startActivity(Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { Toast.makeText(app, app.getString(R.string.ai_tool_no_app), Toast.LENGTH_SHORT).show() }
             }
-        }, messages = Ai.messages, phoneSearch = Ai.phone, outbox = Ai.outbox)
-        val toolbox = Toolboxes(listOf(phone, mcp))
+        }, messages = Ai.messages, phoneSearch = Ai.phone, outbox = Ai.outbox, by = b.label)
+        val offers = quote?.let { q -> Offers(StringBuilder(q.content).append('\n').append(store.messages(chat, 40).filter { it.message.role == Message.USER }.joinToString("\n") { it.message.content })) }
+        val toolbox = Toolboxes(listOfNotNull(offers, phone, mcp))
         fun ask(ask: Ask): Reply {
             val f = CompletableFuture<Reply>()
             c.alsoCancel += { f.complete(Reply.NO) }
@@ -537,11 +603,14 @@ object ChatEngine {
             ask = { q -> ask(words.ask(q, b, origin, toolbox.recipient(q.call), toolbox.describe(q.call), seat?.name.orEmpty(), by)) },
             within = { id, p -> Ai.messages?.within(id, p) == true },
             used = { caps, yes -> Access.history.add(who, a.name, caps, yes) },
-            person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends, group = group)
+            person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends, group = group,
+            beside = key.ifEmpty { null }, there = { to -> to.conversation.isNotEmpty() && Ai.talks?.key(to.conversation) == key })
 
         // ---- room ----
         fun given() = if (to != null) Memory.Given(null, listOf(to.copy(message = Message(Message.USER, to.message.content)))) else if (seat == null) store.points(chat).let { p -> Memory.given(store.remembered(chat, p), p, answering = answer) }
-            else store.points(chat).filter { it.agent.isEmpty() || it.agent == a.id }.let { p -> Memory.given(Memory.group(store.remembered(chat, p), me, seat.names.mapKeys { Who.agent(it.key) }), p) }
+            else store.points(chat).filter { it.agent.isEmpty() || it.agent == a.id }.let { p -> seat.names.mapKeys { Who.agent(it.key) }.let { n -> store.remembered(chat, p).let { l -> Memory.given(if (talk == null) Memory.group(l, me, n) else Memory.beside(l, me, n), p) } } }
+        /** The same as it is sent. */
+        fun sent() = given().all().let { if (quote == null) it else Memory.with(quote, it) }
         /** Sums up what is older than about [keep] tokens. False when there is less than [least] of it; throws when no summary comes of it. */
         fun shorten(keep: Int, room: Int, least: Int = 0): Boolean {
             val g = given()
@@ -554,7 +623,7 @@ object ChatEngine {
                 val may = guard.outgoing(all)
                 val text = Memory.sum(may, room) { Client.chat(b.copy(systemPrompt = Memory.INSTRUCTION, tools = false), it, b.model, c) }
                 if (c.cancelled) return false
-                store.add(Point(0, chat, g.messages[at - 1].at, Point.COMPACT, text, ToolJson.summary(all, may, who.destination, seat != null), agent = if (seat == null) "" else a.id))
+                store.add(Point(0, chat, g.messages[at - 1].at, Point.COMPACT, text, ToolJson.summary(all, may, who.destination, seat != null, talk != null), agent = if (seat == null) "" else a.id))
             } finally { turn.status = if (seat == null) "" else status }
             tell(chat) { it.points(chat); it.state(chat) }
             return true
@@ -570,7 +639,7 @@ object ChatEngine {
                 val old = Memory.cut(given().messages, 0) > 0
                 if (!a.compact && old && !compact) throw Full(refused.message.orEmpty())
                 val shorter = old && try { shorten(0, Rooms.ask(b, c) ?: Rooms.careful(b)) } catch (e: AiException) { failed(e); false }
-                val now = (if (shorter) given().all() else messages).let { Memory.shorter(it) }
+                val now = (if (shorter) sent() else messages).let { Memory.shorter(it) }
                 return now.takeIf { it != messages }
             }
             val size = Memory.tokens(b.systemPrompt, messages, tools)
@@ -587,7 +656,7 @@ object ChatEngine {
                 tried = true
                 // with little that is older, each message would sum up the one before
                 val least = if (size > (most ?: (careful * 9 / 10))) 0 else limit / 5
-                try { if (shorten(limit / 4, room ?: careful, least)) return given().all() } catch (e: AiException) { failed(e) }
+                try { if (shorten(limit / 4, room ?: careful, least)) return sent() } catch (e: AiException) { failed(e) }
             }
             return if (most != null && size > most) Memory.shorter(messages).takeIf { it != messages } else null
         }
@@ -645,7 +714,7 @@ object ChatEngine {
                 if (!done && !c.cancelled && !answer && seat == null) notes += app.getString(R.string.ai_compact_nothing)
                 summed = true
             }
-            if (answer && !c.cancelled) loop.run(given().all())
+            if (answer && !c.cancelled) loop.run(sent())
         }
         runCatching { toolbox.close() }
         if (guard.withheld && seat == null) notes += app.getString(R.string.access_withheld)
@@ -661,13 +730,19 @@ object ChatEngine {
                 if (keep != null && left.isEmpty() && ToolJson.calls(keep.message).isEmpty()) { store.deleteMessage(lastId); gone = true }
                 else if (keep != null && ToolJson.unfinished(keep.message)) { store.setContent(lastId, left); store.setExtra(lastId, marks) }
             }
+            // what it offers stands with its last words, or in a message of its own
+            val h = offers?.hint()?.takeIf { answer && !it.silent && store.chat(chat) != null }
+            if (h != null) {
+                if (!gone && left.isNotEmpty()) store.setExtra(lastId, ToolJson.hint(store.message(lastId)?.message?.extra.orEmpty(), h))
+                else Message(Message.ASSISTANT, "", ToolJson.hint(marks, h)).let { m -> val at = System.currentTimeMillis(); val id = store.add(chat, m, me, now = at, turn = first); tell(chat) { it.added(Stored(id, chat, m, at, me)) } }
+            }
             turn.replyId = 0
             val why = if (c.cancelled) null else if (full) app.getString(R.string.ai_group_full, seat.name) else result.exceptionOrNull()?.let { e ->
                 app.getString(if (answer) R.string.ai_group_failed else R.string.ai_group_not_compacted, seat.name, e.message ?: app.getString(R.string.ai_no_answer)) }
             (listOfNotNull(why) + notes.map { "${seat.name}: $it" }).forEach { note(app, chat, a.id, it, first) }
             if (guard.withheld && !handed!!.told()) { store.given(chat, a.id, handed.toJson()) ; note(app, chat, a.id, "${seat.name}: " + app.getString(R.string.access_withheld), first) }
             tell(chat) { if (gone) it.removed(chat, lastId) else it.changed(chat, lastId, left, null); it.state(chat) }
-            return left.ifEmpty { null }
+            return left.ifEmpty { if (h == null) null else " " }
         }
         if (keep != null && left.isEmpty() && keep.message.extra.isEmpty() && keep.message.content.isEmpty()) { store.deleteMessage(lastId); gone = true }
         else if (keep != null && left.isNotEmpty()) {

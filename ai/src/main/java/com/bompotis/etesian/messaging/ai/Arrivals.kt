@@ -24,16 +24,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** What has just come in from one person, in one conversation: [texts], oldest first. [kind]: ENCRYPTED when any of it was. */
-data class Arrival(val conversation: String, val name: String, val network: String, val kind: Capability, val texts: List<String>)
+data class Arrival(val conversation: String, val name: String, val network: String, val kind: Capability, val texts: List<String>,
+                   /** What the conversation is known by to the agents beside it ([Talk.key]). */
+                   val key: String = conversation)
 
 /** Where the result goes, and what is on the screen: Messaging itself. */
 interface Desk {
     /** The user is in the conversation now, or has written there since: nothing is done there. */
     fun busy(conversation: String): Boolean
-    /** Shows [h] to the user alone, in the conversation, and in a notification unless it is [Hint.silent]. */
-    fun show(a: Arrival, h: Hint)
-    /** Tells the user in a notification that [text] went to the person by itself. */
-    fun sent(a: Arrival, text: String)
+    /** Shows [h] to the user alone, in the conversation, as words of [by]'s, and in a notification unless it is [Hint.silent]. [extra]: what they were made from ([ToolJson.arrived]). */
+    fun show(a: Arrival, h: Hint, by: Backend, extra: String)
+    /** Tells the user in a notification that [text] of [by]'s went to the person by itself. */
+    fun sent(a: Arrival, text: String, by: Backend)
 }
 
 /**
@@ -61,15 +63,11 @@ class Arrivals(
 ) {
     companion object {
         const val SHOW = "show_user"
-        const val EVENT = "suggest_event"
-        const val PLACE = "suggest_place"
-        const val NUMBER = "suggest_number"
-        const val LINK = "suggest_link"
         const val LOOK_UP = "look_up"
         const val CALENDAR = "read_calendar"
         const val REPLY = "send_reply"
         private const val HOUR = 3600_000L
-        /** Two assistants that answer each other come to an end here, and a flood costs no more than this. */
+        /** All agents together: two that answer each other come to an end here, and a flood costs no more than this. */
         const val RUNS_HERE = 5
         const val RUNS_HOUR = 20
         const val RUNS_DAY = 60
@@ -85,18 +83,8 @@ class Arrivals(
         private fun tool(name: String, what: String, props: Map<String, Pair<String, String>>, required: List<String>) =
             ToolSpec(name, what, ToolSpec.schema(props, required), free = true)
 
-        private val show = ToolSpec(SHOW, "Show the user something beside the message. Only the user sees it. Call it once, after everything else.",
-            ToolSpec.schema(mapOf("text" to str("What the message is about, or what is worth knowing with it: a sentence or two, in the language of the message")), emptyList()).apply {
-                getJSONObject("properties").put("replies", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
-                    .put("description", "Up to ${Hint.REPLIES} short replies the user could send, each complete and different, in the language of the message"))
-            }, free = true)
-        private val suggestions = listOf(
-            tool(EVENT, "Offer the user an event to put into their calendar. They see it filled in and save it themselves.", mapOf("title" to str("Its title"),
-                "start" to str("When it starts, as 2027-01-31T20:00, or 2027-01-31 for a whole day"), "end" to str("When it ends, the same way; may be left out"),
-                "place" to str("Where; may be left out")), listOf("title", "start")),
-            tool(PLACE, "Offer the user to see an address or a place on the map.", mapOf("address" to str("The address, or the place's name and town")), listOf("address")),
-            tool(NUMBER, "Offer the user to call a number that stands in the message.", mapOf("number" to str("The number, as it is written there")), listOf("number")),
-            tool(LINK, "Offer the user to open a web address that stands in the message or was found.", mapOf("url" to str("The address, exactly as it is written there")), listOf("url")))
+        private val show = tool(SHOW, "Show the user something beside the message. Only the user sees it. Call it once, after everything else.",
+            mapOf("text" to str("What the message is about, or what is worth knowing with it: a sentence or two, in the language of the message")), emptyList()).run { with(Offers) { withReplies() } }
         private val lookUp = tool(LOOK_UP, "Look something public up on Wikipedia: a place, a work, an event, a word. Give only the words to look for, nothing about the user or the person.",
             mapOf("words" to str("The words to look for"), "language" to str("The language to look in, such as en; may be left out")), listOf("words"))
         private val calendar = tool(CALENDAR, "Read what is in the user's calendar on the days a message is about, $DAYS days at most. Nothing can be looked up after that, so look things up first.",
@@ -118,7 +106,8 @@ class Arrivals(
         if (gate.rule(who, Capability.NEWS) != Rule.ALLOW || gate.task(who).isBlank()) return false
         val read = gate.rule(who, a.kind)
         // there is nobody to ask: choosing the person is the yes for plain messages, encrypted ones need their own
-        if (if (a.kind == Capability.ENCRYPTED) read != Rule.ALLOW else read == Rule.DENY) return false
+        // (in general, or for this very conversation)
+        if (if (a.kind == Capability.ENCRYPTED) read != Rule.ALLOW && !(gate.beside(who, a.key) == true && gate.given(who, a.kind) != Rule.DENY) else read == Rule.DENY) return false
         return within(a.conversation, listOf(gate.people(who, Capability.NEWS), gate.people(who, a.kind)))
     }
 
@@ -136,7 +125,7 @@ class Arrivals(
         runs.add(a.conversation)
         used(who, setOf(Capability.NEWS))
         val call = Call()
-        val box = Box(who, a, call)
+        val box = Box(b, who, a, call)
         val stopped = { call.cancel() }
         stop.alsoCancel += stopped
         if (stop.cancelled) call.cancel()
@@ -165,16 +154,16 @@ class Arrivals(
         override fun outgoing(messages: List<Message>) = messages
     }
 
-    private inner class Box(private val who: AgentSubject, private val a: Arrival, private val call: Call) : Toolbox {
+    private inner class Box(private val b: Backend, private val who: AgentSubject, private val a: Arrival, private val call: Call) : Toolbox {
         private val aids = gate.aids(who)
         /** Not where the user forbade this model MCP altogether. */
         private val more = if (aids.tools.isEmpty() || gate.rule(who, Capability.MCP) == Rule.DENY) null else sources.tools(aids.tools)
         private val text = StringBuilder()
         private var replies = emptyList<String>()
-        private val acts = ArrayList<Act>()
         private val looked = ArrayList<Look>()
         /** Everything that was read beside the messages: a number or an address must stand in one of them to be offered. */
         private val read = StringBuilder(a.texts.joinToString("\n"))
+        private val offers = Offers(read) { now().zone }
         /** And what of it was found, not written by the person: an address in it may be opened. */
         private val found = StringBuilder()
         /** Where private things came from in this run. */
@@ -194,7 +183,7 @@ class Arrivals(
             if (aids.lookUp && sources.lookUp != null && !closed(PUBLIC)) add(lookUp)
             if (private.isEmpty()) addAll(more?.specs().orEmpty())
             if (aids.calendar && sources.agenda != null) add(calendar)
-            addAll(suggestions); add(show)
+            addAll(Offers.THINGS); add(show)
             if (aloneOk()) add(reply)
         }
         override fun specs() = specs
@@ -204,19 +193,12 @@ class Arrivals(
             return when (call.name) {
                 SHOW -> {
                     if (shown) return ToolResult("Not again for the same messages", true)
-                    val r = a.optJSONArray("replies")
-                    replies = (if (r != null) (0 until r.length()).map { r.optString(it) } else listOf(a.optString("replies"))).map { Sending.text(it) }
-                        .filter { it.isNotEmpty() && it.length <= Hint.MAX_REPLY }.distinct().take(Hint.REPLIES)
+                    replies = Offers.replies(a)
                     text.append(a.optString("text")); shown = Sending.text(text.toString()).isNotEmpty() || replies.isNotEmpty()
                     if (shown) ToolResult("The user sees it") else ToolResult("There is no text", true)
                 }
                 REPLY -> send(Sending.text(a.optString("text")))
-                EVENT -> offer(Hint.event(a, now().zone), "Give a title, and the start as 2027-01-31T20:00")
-                PLACE -> offer(a.line("address").takeIf { it.isNotEmpty() && it.length <= 200 }?.let { Act.Place(it) }, "Give the address")
-                NUMBER -> offer(a.line("number").takeIf { n -> NUMBERS.matches(n) && n.length <= 25 && digits(n).let { d -> d.length > 2 && NUMBERS.findAll(read).any { d in digits(it.value) } } }?.let { Act.Number(it) },
-                    "That number is not in the message")
-                LINK -> offer(a.line("url").takeIf { u -> u.length in 10..500 && Regex("https?://\\S+", RegexOption.IGNORE_CASE).matches(u) && stands(u, read) }?.let { Act.Link(it) },
-                    "That address is not in the message, nor was it found")
+                in Offers.THINGS.map { it.name } -> offers.run(call)
                 LOOK_UP -> lookUp(a.line("words"), a.optString("language").trim())
                 CALENDAR -> calendar(a.optString("from"), a.optString("to"))
                 else -> other(call)
@@ -224,15 +206,6 @@ class Arrivals(
         }
 
         private fun JSONObject.line(name: String) = Sending.text(optString(name)).replace('\n', ' ')
-        private fun digits(s: String) = s.filter { it.isDigit() }
-        /** As a whole, not the beginning of a longer address. */
-        private fun stands(url: String, where: CharSequence) = Regex("(?<![A-Za-z0-9.@-])" + Regex.escape(url) + "(?![A-Za-z0-9/?#=&%_~-]|\\.[A-Za-z0-9])").containsMatchIn(where)
-
-        private fun offer(what: Act?, not: String): ToolResult = when {
-            what == null -> ToolResult(not, true)
-            what !in acts && acts.size >= Hint.ACTS -> ToolResult("That is enough of them", true)
-            else -> { if (what !in acts) acts += what; ToolResult("The user is offered it") }
-        }
 
         // ---- what it reads ----
 
@@ -276,7 +249,7 @@ class Arrivals(
             if (!again()) return ToolResult("That is enough looking up", true)
             // an address can carry something out: only one that was found goes to a server that may open it, never one
             // the model made up, nor one out of the message
-            if (ADDRESSES.findAll(texts(call.args())).any { !stands(it.value.trimEnd('.', ',', ')', '"'), found) }) return ToolResult("Only addresses that were found can be given", true)
+            if (ADDRESSES.findAll(texts(call.args())).any { !Offers.stands(it.value.trimEnd('.', ',', ')', '"'), found) }) return ToolResult("Only addresses that were found can be given", true)
             // it may give the user's own notes or mail: from here on nothing goes anywhere else
             private += server
             val args = call.args()
@@ -307,10 +280,10 @@ class Arrivals(
             val words = text.take(Sending.MAX_TEXT)
             val to = (outbox.conversation(a.conversation) as? Whom.One)?.to
             if (to != null && still() && looked.isEmpty() && aloneOk() && Sending.cautions(to, read = true, answering = a.conversation).isEmpty() &&
-                sends.count(Sends.DAY, a.conversation) < SENT_HERE && sends.free(a.conversation) && outbox.send(to, words) == null) {
+                sends.count(Sends.DAY, a.conversation) < SENT_HERE && sends.free(a.conversation) && outbox.send(to, words, b.label) == null) {
                 gone = true
                 used(who, setOf(Capability.SEND))
-                desk.sent(a, words)
+                desk.sent(a, words, b)
                 return ToolResult("Sent")
             }
             if (words.length <= Hint.MAX_REPLY) { replies = (listOf(words) + replies).distinct().take(Hint.REPLIES); shown = true }
@@ -321,16 +294,20 @@ class Arrivals(
         fun show(said: String) {
             if (gone) return
             val words = Sending.text(text.toString().ifBlank { said }).let { if (it.length > Hint.MAX_TEXT) it.take(Hint.MAX_TEXT - 1) + "…" else it }
-            val h = Hint(words, replies, acts, looked)
+            val h = Hint(words, replies, offers.hint().acts, looked)
             if (h == Hint()) return
             // the user is told what was looked up also when the rest came too late
-            if (still()) desk.show(a, h) else if (looked.isNotEmpty()) desk.show(a, Hint(looked = looked))
+            fun show(h: Hint) = desk.show(a, h, b, ToolJson.arrived(buildMap {
+                put(a.kind, setOf(a.key))
+                if (looked.any { it.kind == Look.Kind.CALENDAR }) put(Capability.PHONE, null)
+                if (looked.any { it.kind == Look.Kind.TOOL }) put(Capability.MCP, null)
+            }, looked.isNotEmpty(), who.destination, h))
+            if (still()) show(h) else if (looked.isNotEmpty()) show(Hint(looked = looked))
         }
     }
 }
 
 private const val CHAT = "an encrypted chat"
 private const val PUBLIC = "Wikipedia"
-private val NUMBERS = Regex("[+0-9 ()./-]{3,}")
 /** With a scheme, or anything that has the form of a host: "x.example.org/y", "10.0.0.1". */
 private val ADDRESSES = Regex("[A-Za-z][A-Za-z0-9+.-]*://\\S+|[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)*\\.\\p{L}{2,}(?:[:/?#]\\S*)?|\\d{1,3}(?:\\.\\d{1,3}){3}\\S*|\\[[0-9A-Fa-f:]+]\\S*")

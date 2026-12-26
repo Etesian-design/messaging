@@ -367,8 +367,8 @@ class AccessFragment : PreferenceFragmentCompat() {
         alone.note(s(if (gate.rule(who, Capability.SEND) == Rule.DENY) R.string.access_alone_denied else if (people.chosen.isEmpty()) R.string.access_alone_nobody else R.string.access_alone_note))
         if (gate.rule(who, Capability.SEND) != Rule.DENY) people.chosen.forEach { p ->
             alone.switch("alone_${p.key}", s(R.string.access_alone_to, p.name), null, p in aids.alone) { yes ->
-                if (yes) confirm(s(R.string.access_alone_q_text, p.name), s(R.string.access_others_turn_on), s(R.string.access_alone_q, p.name)) { set { it.copy(alone = it.alone - p + p) } }
-                else set { it.copy(alone = it.alone - p) }
+                if (yes) confirm(s(R.string.access_alone_q_text, p.name), s(R.string.access_others_turn_on), s(R.string.access_alone_q, p.name)) { saved(gate.setAlone(who, p, true)); again() }
+                else { saved(gate.setAlone(who, p, false)); again() }
             }
         }
     }

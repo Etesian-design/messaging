@@ -84,6 +84,9 @@ class Toolboxes(private val all: List<Toolbox>) : Toolbox {
  * - in a group, an agent's own words: `{"given": {"reads", "from", "outside"}, "unfinished"}`: what all that it was given
  *   for them had been read from, itself or by another agent, with [Capability.MCP] for the user's servers; and the same
  *   words as another agent gets them (role "user"): `{"agent", "reads", "from"}`.
+ * - beside a conversation with people: its last messages as they are quoted for an agent (never kept): `{"talk": true, "reads",
+ *   "from"}`; what the user wrote to one of the agents there: `{"to", "reads", "from"}`, with the agent's id; and with an
+ *   agent's own words, `{"hint", "arrival"}`: what it offers beside them ([Hint]), and that a message which came began it.
  * All also hold "by", the agent that wrote it or was given it ([AgentSubject.destination]).
  */
 object ToolJson {
@@ -115,10 +118,13 @@ object ToolJson {
 
     /**
      * The marks of a summary written by [by] from [given], which is what the rules let it have of [all]. What each kind
-     * was read from is known only when it is for every message of it. [group]: MCP servers count as well.
+     * was read from is known only when it is for every message of it. [group]: MCP servers count as well; [beside]: a
+     * conversation with people, whose messages are not among [all].
      */
-    fun summary(all: List<Message>, given: List<Message>, by: String, group: Boolean = false): String {
-        fun reads(m: Message) = this.reads(m) + if (group && mcp(m)) setOf(Capability.MCP) else emptySet()
+    fun summary(all: List<Message>, given: List<Message>, by: String, group: Boolean = false, beside: Boolean = false): String {
+        // beside a conversation with people its messages are not among [all]: the words made from them say so
+        fun reads(m: Message) = this.reads(m) + (if (group && mcp(m)) setOf(Capability.MCP) else emptySet()) + if (beside && marked(m)) marks(m).keys else emptySet()
+        fun from(m: Message, c: Capability) = if (beside && marked(m)) marks(m)[c] else this.from(m, c)
         val reads = given.flatMap { m -> if (isSummary(m)) inside(m) else if (m.content == ToolGuard.LEFT_OUT) emptySet() else reads(m) }.toSet()
         val held = all.flatMap { reads(it) }.toSet()
         val from = JSONObject()
@@ -146,6 +152,28 @@ object ToolJson {
     // ---- in a group ----
 
     private val ALL = Capability.MESSAGES + Capability.PHONE + Capability.MCP
+
+    // ---- beside a conversation with people ----
+
+    private fun has(m: Message, name: String) = m.extra.isNotEmpty() && runCatching { JSONObject(m.extra).has(name) }.getOrDefault(false)
+    /** The marks of the conversation [key]'s own messages, of [kind]. */
+    fun talk(kind: Capability, key: String): String = JSONObject().put("talk", true).marks(mapOf(kind to setOf(key))).toString()
+    fun isTalk(m: Message) = m.role == Message.USER && has(m, "talk")
+    /** Those of what the user writes to the agent [to] there. */
+    fun to(to: String, kind: Capability, key: String): String = JSONObject().put("to", to).marks(mapOf(kind to setOf(key))).toString()
+    /** The agent the user wrote to; null where it is said by the conversation alone. */
+    fun to(m: Message): String? = if (m.role != Message.USER || !has(m, "to")) null else JSONObject(m.extra).optString("to")
+    /** Whether an agent's words have marks of their own ([marks] is everything when they have none). */
+    fun marked(m: Message) = m.role == Message.ASSISTANT && has(m, "given")
+    /** An agent's words about messages that arrived: made from these kinds; [outside]: and from what was looked up. */
+    fun arrived(what: Map<Capability, Set<String>?>, outside: Boolean, by: String, h: Hint): String =
+        JSONObject().put("given", JSONObject().marks(what).put("outside", outside)).put("by", by).put("arrival", true).put("hint", JSONObject(h.copy(text = "").toJson())).toString()
+    fun isArrival(m: Message) = m.role == Message.ASSISTANT && has(m, "arrival")
+    /** [extra] with what is offered beside the words. */
+    fun hint(extra: String, h: Hint): String = JSONObject(extra.ifEmpty { "{}" }).put("hint", JSONObject(h.copy(text = "").toJson())).toString()
+    /** What an agent offers beside its words; null when nothing. */
+    fun hint(m: Message): Hint? = if (m.role != Message.ASSISTANT || !has(m, "hint")) null else runCatching { Hint.fromJson(JSONObject(m.extra).getJSONObject("hint").toString()) }.getOrNull()
+
     private fun mcp(m: Message) = m.role == Message.TOOL && runCatching { JSONObject(m.extra).optBoolean("mcp") }.getOrDefault(false)
 
     /** Marks as they are kept: the kinds, and the conversations of each where they are known. */
@@ -164,7 +192,7 @@ object ToolJson {
             val kinds = when {
                 m.role == Message.TOOL -> reads(m) + if (mcp(m)) setOf(Capability.MCP) else emptySet()
                 isSummary(m) -> inside(m)
-                agent(m) != null -> reads(m)
+                agent(m) != null || isTalk(m) -> reads(m)
                 m.role == Message.ASSISTANT && m.content.isNotEmpty() -> marks(m).keys
                 else -> continue
             }
@@ -202,6 +230,7 @@ object ToolJson {
     fun reads(m: Message): Set<Capability> {
         if (isSummary(m)) return runCatching { caps(JSONObject(m.extra), "held") }.getOrNull() ?: Capability.MESSAGES
         if (agent(m) != null) return runCatching { caps(JSONObject(m.extra), "reads") }.getOrNull() ?: ALL
+        if (isTalk(m) || to(m) != null) return runCatching { caps(JSONObject(m.extra), "reads") }.getOrNull() ?: Capability.MESSAGES
         if (m.role != Message.TOOL) return emptySet()
         val o = runCatching { JSONObject(m.extra) }.getOrNull() ?: return Capability.MESSAGES
         o.optJSONArray("reads")?.let { a -> return (0 until a.length()).mapNotNull { Capability.of(a.optString(it)) }.toSet() }

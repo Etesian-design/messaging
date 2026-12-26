@@ -16,17 +16,22 @@ import org.json.JSONObject
  * [backend] and [model]: the service and model an earlier one was held with. [origin]: the app in it
  * ([com.bompotis.etesian.messaging.access.AppSubject] as JSON, and its name), whose rules hold in it too; empty when there
  * is none. [updated] is 0 while nothing was ever said in it. [round]: who has still to speak in a group ([Round]). [muted]:
- * it makes no notifications.
+ * it makes no notifications. [beside]: the conversation with people that agents are beside ([Talk.key]).
  */
 data class Chat(val id: Long, val title: String, val backend: String, val model: String, val created: Long, val updated: Long,
                 val origin: String = "", val kind: String = AGENT, val archived: Boolean = false, val agent: String = "",
-                val muted: Boolean = false, val round: String = "") {
+                val muted: Boolean = false, val round: String = "", val beside: String = "") {
+    /** Several agents can be in it, one after the other. */
+    val several get() = kind == GROUP || kind == BESIDE
+
     companion object {
         const val AGENT = "agent"
         /** What an app asked the agent, where the user can read it and join in. */
         const val APP = "app"
         /** The user and several agents; none of them is its [agent] ([ChatStore.members]). */
         const val GROUP = "group"
+        /** What agents and the user write to each other beside a conversation with people, on its screen alone: it is in no list. */
+        const val BESIDE = "beside"
         /** Only read: the agent's own conversation goes on. */
         const val EARLIER = "earlier"
         private const val NAME = "name"
@@ -88,7 +93,9 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
 
         private const val TITLE_MAX = 80
         /** How many columns a chat has ([chatCols]). */
-        private const val COLS = 12
+        private const val COLS = 13
+        /** The kinds with several agents, as SQL. */
+        private const val SEVERAL = "('group','beside')"
         /** As much of the newest words as a list can show. */
         private const val LAST = 500
 
@@ -123,7 +130,7 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
         db.execSQL("CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, backend TEXT NOT NULL, " +
             "model TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, " +
             "origin TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'agent', archived INTEGER NOT NULL DEFAULT 0, " +
-            "muted INTEGER NOT NULL DEFAULT 0, round TEXT NOT NULL DEFAULT '')")
+            "muted INTEGER NOT NULL DEFAULT 0, round TEXT NOT NULL DEFAULT '', beside TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE, " +
             "role TEXT NOT NULL, content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, sender TEXT NOT NULL DEFAULT '', answers INTEGER NOT NULL DEFAULT 0, " +
             "turn INTEGER NOT NULL DEFAULT 0)")
@@ -174,6 +181,7 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
             db.execSQL("ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE chats ADD COLUMN muted INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE chats ADD COLUMN round TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE chats ADD COLUMN beside TEXT NOT NULL DEFAULT ''")
             db.execSQL("UPDATE chats SET kind = 'earlier'")
             db.execSQL("ALTER TABLE messages ADD COLUMN sender TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE messages ADD COLUMN answers INTEGER NOT NULL DEFAULT 0")
@@ -200,11 +208,11 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
 
     fun save(a: Agent) = put(writableDatabase, a)
 
-    /** The agent and every conversation with it; what it wrote in groups stays there, with its name and photo. */
+    /** The agent and every conversation with it; what it wrote in groups and beside people stays there, with its name and photo. */
     fun remove(agent: String) = write { db ->
         val a = agents().firstOrNull { it.id == agent }
-        db.execSQL("UPDATE members SET gone = 1, given = '', name = ?, photo = ? WHERE who = ? AND chat IN (SELECT id FROM chats WHERE kind = 'group')", arrayOf<Any>(a?.name.orEmpty(), a?.photo.orEmpty(), Who.agent(agent)))
-        db.delete("chats", "kind <> 'group' AND id IN (SELECT chat FROM members WHERE who = ?)", arrayOf(Who.agent(agent)))
+        db.execSQL("UPDATE members SET gone = 1, given = '', name = ?, photo = ? WHERE who = ? AND chat IN (SELECT id FROM chats WHERE kind IN $SEVERAL)", arrayOf<Any>(a?.name.orEmpty(), a?.photo.orEmpty(), Who.agent(agent)))
+        db.delete("chats", "kind NOT IN $SEVERAL AND id IN (SELECT chat FROM members WHERE who = ?)", arrayOf(Who.agent(agent)))
         db.delete("agents", "id = ?", arrayOf(agent))
     }
 
@@ -218,6 +226,26 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
     }
 
     private fun join(db: SQLiteDatabase, chat: Long, who: String) = db.execSQL("INSERT OR IGNORE INTO members(chat, who, added) VALUES (?, ?, ?)", arrayOf<Any>(chat, who, System.currentTimeMillis()))
+
+    // ---- beside a conversation with people ----
+
+    /** The one chat beside the conversation [key]; 0: none yet, and it is not to be made ([make]). */
+    fun beside(key: String, make: Boolean = false): Long {
+        fun there(db: SQLiteDatabase) = db.rawQuery("SELECT id FROM chats WHERE kind = 'beside' AND beside = ?", arrayOf(key)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        there(readableDatabase).let { if (it > 0 || !make) return it }
+        return write { db -> there(db).takeIf { it > 0 } ?: db.insertOrThrow("chats", null, ContentValues().apply {
+            put("title", ""); put("backend", ""); put("model", ""); put("created", System.currentTimeMillis()); put("updated", 0L); put("kind", Chat.BESIDE); put("beside", key)
+        }).also { join(db, it, Who.USER) } }
+    }
+
+    /** The conversations with people that have such a chat, and which. */
+    fun besides(): Map<String, Long> = readableDatabase.rawQuery("SELECT beside, id FROM chats WHERE kind = 'beside'", null).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getLong(1)) } }
+
+    /** What [agent] wrote there, and what the user wrote to it. */
+    fun deleteOf(chat: Long, agent: String) = write { db ->
+        messages(chat).filter { it.sender == Who.agent(agent) || ToolJson.to(it.message) == agent }.forEach { db.delete("messages", "id = ?", arrayOf(it.id.toString())) }
+        db.delete("points", "chat = ? AND agent = ?", arrayOf(chat.toString(), agent))
+    }
 
     /** The agents that are or were in a group, in the order they came. */
     fun members(chat: Long): List<Member> = readableDatabase.rawQuery("SELECT who, gone, name, photo, given FROM members WHERE chat = ? AND who LIKE 'agent:%' ORDER BY rowid", arrayOf(chat.toString())).use { c ->
@@ -304,8 +332,8 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
         }
     }
 
-    /** Every conversation [agent] is in; or only the [groups]. */
-    fun with(agent: String, groups: Boolean): List<Long> = readableDatabase.rawQuery("SELECT m.chat FROM members m JOIN chats c ON c.id = m.chat WHERE m.who = ? AND m.gone = 0 AND c.kind ${if (groups) "=" else "<>"} 'group'", arrayOf(Who.agent(agent))).use { c ->
+    /** Every conversation [agent] is in alone; or only those with several, the [groups]. */
+    fun with(agent: String, groups: Boolean): List<Long> = readableDatabase.rawQuery("SELECT m.chat FROM members m JOIN chats c ON c.id = m.chat WHERE m.who = ? AND m.gone = 0 AND c.kind ${if (groups) "" else "NOT "}IN $SEVERAL", arrayOf(Who.agent(agent))).use { c ->
         buildList { while (c.moveToNext()) add(c.getLong(0)) }
     }
 
@@ -341,7 +369,7 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
     /** Every message of the conversation is gone, and what was summed up of them. */
     fun empty(chat: Long) = write { db ->
         db.delete("messages", "chat = ?", arrayOf(chat.toString())); db.delete("points", "chat = ?", arrayOf(chat.toString()))
-        db.execSQL("UPDATE chats SET title = CASE kind WHEN 'group' THEN title ELSE '' END, updated = 0, archived = 0, round = '' WHERE id = ?", arrayOf<Any>(chat))
+        db.execSQL("UPDATE chats SET title = CASE WHEN kind IN $SEVERAL THEN title ELSE '' END, updated = 0, archived = 0, round = '' WHERE id = ?", arrayOf<Any>(chat))
     }
 
     /** What the user let agents have of each other's words there counts no more. */
@@ -360,7 +388,7 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
         "SELECT $chatCols, l.role, SUBSTR(l.content, 1, $LAST), l.extra, l.sender, " +
             "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.id > c.seen AND m.role = 'assistant' AND m.answers = 0 AND m.content <> '') " +
             "FROM chats c LEFT JOIN messages l ON l.id = (SELECT m.id FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1) WHERE ${if (one > 0) "c.id = $one"
-                else "${if (earlier) "NOT " else ""}(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
+                else "${if (earlier) "NOT " else ""}(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.kind <> 'beside' AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
             "ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
         buildList { while (c.moveToNext()) add(Summary(chat(c), Message(c.getString(COLS).orEmpty(), c.getString(COLS + 1).orEmpty(), c.getString(COLS + 2).orEmpty()), c.getInt(COLS + 4) != 0, c.getString(COLS + 3).orEmpty())) }
     }
@@ -377,10 +405,10 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
 
     private fun chat(c: android.database.Cursor, at: Int = 0) =
         Chat(c.getLong(at), c.getString(at + 1), c.getString(at + 2), c.getString(at + 3), c.getLong(at + 4), c.getLong(at + 5), c.getString(at + 6),
-            c.getString(at + 7), c.getInt(at + 8) != 0, c.getString(at + 9).orEmpty(), c.getInt(at + 10) != 0, c.getString(at + 11))
+            c.getString(at + 7), c.getInt(at + 8) != 0, c.getString(at + 9).orEmpty(), c.getInt(at + 10) != 0, c.getString(at + 11), c.getString(at + 12))
 
-    private val agentCol = "(SELECT SUBSTR(b.who, 7) FROM members b WHERE c.kind <> 'group' AND b.chat = c.id AND b.who LIKE 'agent:%' ORDER BY b.rowid LIMIT 1)"
-    private val chatCols = "c.id, c.title, c.backend, c.model, c.created, c.updated, c.origin, c.kind, c.archived, $agentCol, c.muted, c.round"
+    private val agentCol = "(SELECT SUBSTR(b.who, 7) FROM members b WHERE c.kind NOT IN $SEVERAL AND b.chat = c.id AND b.who LIKE 'agent:%' ORDER BY b.rowid LIMIT 1)"
+    private val chatCols = "c.id, c.title, c.backend, c.model, c.created, c.updated, c.origin, c.kind, c.archived, $agentCol, c.muted, c.round, c.beside"
 
     private fun chats(where: String, args: Array<String>): List<Chat> = readableDatabase.rawQuery(
         "SELECT $chatCols FROM chats c WHERE $where ORDER BY c.updated DESC", args).use { c ->
@@ -408,9 +436,9 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
             .let { l -> if (l.any { it.turn > 0 }) l.sortedBy { it.at } else l }
     }
 
-    /** The tool steps of the conversation, which say what was read for it. */
-    fun steps(chat: Long): List<Stored> = readableDatabase.rawQuery("SELECT id, extra, created FROM messages WHERE chat = ? AND role = 'tool' ORDER BY id", arrayOf(chat.toString())).use { c ->
-        buildList { while (c.moveToNext()) add(Stored(c.getLong(0), chat, Message(Message.TOOL, "", c.getString(1)), c.getLong(2))) }
+    /** What says what was read for the conversation, without the words: its tool steps, and beside people everything. */
+    fun steps(chat: Long): List<Stored> = readableDatabase.rawQuery("SELECT id, extra, created, role FROM messages WHERE chat = ? AND (role = 'tool' OR chat IN (SELECT id FROM chats WHERE kind = 'beside')) ORDER BY id", arrayOf(chat.toString())).use { c ->
+        buildList { while (c.moveToNext()) add(Stored(c.getLong(0), chat, Message(c.getString(3), "", c.getString(1)), c.getLong(2))) }
     }
 
     /** What the user wrote and got in the conversations of the app [key] with agents: all there but its own requests and their answers. */
@@ -421,7 +449,7 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
     fun add(chat: Long, m: Message, sender: String, answers: Long = 0, now: Long = System.currentTimeMillis(), turn: Long = 0): Long = write { db ->
         val id = insert(db, chat, m, sender, answers, now, turn)
         if (answers > 0) return@write id
-        db.execSQL("UPDATE chats SET updated = ?, archived = 0, title = CASE WHEN title = '' AND kind <> 'group' THEN ? ELSE title END WHERE id = ?",
+        db.execSQL("UPDATE chats SET updated = ?, archived = 0, title = CASE WHEN title = '' AND kind NOT IN $SEVERAL THEN ? ELSE title END WHERE id = ?",
             arrayOf<Any>(now, if (m.role == Message.USER) title(m.content) else "", chat))
         id
     }

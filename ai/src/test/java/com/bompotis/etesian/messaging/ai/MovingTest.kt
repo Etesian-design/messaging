@@ -112,7 +112,7 @@ class MovingTest {
             "model:o/gpt" to Entry("https://old.example", rules = mapOf(Capability.NEWS to Rule.ALLOW), people = people, task = "x", aids = Aids(calendar = true, alone = listOf(anna))))
         run()
         val id = Moving.id("h", "llama")
-        assertEquals("agent:$id", gate().news())
+        assertEquals(listOf("agent:$id"), gate().news())
         val who = agent(id).on(home).subject()
         assertEquals(Rule.ALLOW, gate().rule(who, Capability.NEWS)); assertEquals("Say it short", gate().task(who)); assertEquals(Aids(lookUp = true, alone = listOf(anna)), gate().aids(who))
         assertEquals(People(People.Kind.CHOSEN, listOf(anna)), gate().people(who, Capability.NEWS))

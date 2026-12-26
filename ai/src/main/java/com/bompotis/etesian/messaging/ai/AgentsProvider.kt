@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import com.bompotis.etesian.messaging.access.Access
+import com.bompotis.etesian.messaging.access.AgentSubject
 import com.bompotis.etesian.messaging.access.AppSubject
 import com.bompotis.etesian.messaging.access.Capability
 import com.bompotis.etesian.messaging.access.Doors
@@ -71,7 +72,7 @@ object Agents {
     fun answerUri(authority: String, request: String) = "content://$authority/$PATH_ANSWERS/$request"
 
     fun searchRow(n: Int, h: Hit, backendLabel: String, pkg: String): Array<Any?> =
-        arrayOf(n.toLong(), h.chat.id, h.messageId, if (h.chat.kind == Chat.APP) h.chat.name(backendLabel) else h.chat.title, h.snippet, h.chat.updated, backendLabel, openUri(pkg, h.chat.id, h.messageId))
+        arrayOf(n.toLong(), h.chat.id, h.messageId, if (h.chat.kind == Chat.APP) h.chat.name(backendLabel) else h.chat.title.ifEmpty { backendLabel }, h.snippet, h.chat.updated, backendLabel, openUri(pkg, h.chat.id, h.messageId))
 }
 
 /**
@@ -189,7 +190,9 @@ open class AgentsProvider : ContentProvider() {
         val users = store.users(who.key)   // what the user writes where the app asks is not for the app
         store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), { chat, m -> m !in users && shown.may(chat, m) }).forEachIndexed { n, found ->
             val h = found.copy(chat = found.chat.copy(id = id(found.chat.id)), messageId = id(found.messageId))
-            val row = Agents.searchRow(n, h, agents[found.chat.agent]?.name.orEmpty(), app.packageName)
+            // beside a conversation with people: the one who wrote it, or was asked. With whom that is, nobody is told
+            val by = if (found.chat.kind != Chat.BESIDE) found.chat.agent else store.message(found.messageId)?.let { ToolJson.to(it.message) ?: it.sender.removePrefix(AgentSubject.PREFIX) }.orEmpty()
+            val row = Agents.searchRow(n, h, agents[by]?.name.orEmpty(), app.packageName)
             row[row.size - 1] = openUri(row.last() as String)
             out.addRow(row)
         }

@@ -125,6 +125,9 @@ class Round(private var queue: List<Turn> = emptyList(), said: Int = 0, private 
          */
         fun addressed(text: String, names: Map<String, String>): List<String> = mentions(text, names).filter { at(text, it) || called(text, it) }.map { it.agent }.distinct()
 
+        /** Those that [text] has after an "@", in that order. */
+        fun at(text: String, names: Map<String, String>): List<String> = mentions(text, names).filter { at(text, it) }.map { it.agent }.distinct()
+
         // ---- nothing to say ----
 
         /** What an agent answers that has nothing to say. */
