@@ -1,0 +1,254 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index e4ba17e..b75d5a0 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -458,6 +458,20 @@
+             android:taskAffinity=""
+             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+ 
++        <!-- Etesian: the question before an address from a message opens (etesian/LinkActivity). -->
++        <activity
++            android:name=".etesian.LinkActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:theme="@style/BugleTheme.LinkScreen">
++            <intent-filter>
++                <action android:name="com.bompotis.etesian.messaging.action.ASK_LINK" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <data android:scheme="http" />
++                <data android:scheme="https" />
++            </intent-filter>
++        </activity>
++
+         <!-- Etesian: a reply of the assistant's, chosen in its notification: into the text field (etesian/send). -->
+         <activity
+             android:name=".etesian.send.HintPickActivity"
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index e5285b3..c6d26f6 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -885,6 +885,11 @@
+     <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
+     <string name="etesian_hint_open"><xliff:g id="what">%1$s</xliff:g>\nOpens <xliff:g id="app">%2$s</xliff:g></string>
+     <string name="etesian_hint_app_gone"><xliff:g id="app">%1$s</xliff:g> can\'t open that any more</string>
++    <!-- Etesian: before a link in a message opens (etesian/LinkActivity) -->
++    <string name="etesian_link_q">Open this link?</string>
++    <string name="etesian_link_text">Links can be harmful, whoever sends them: people you know and agents can be tricked or hacked too. Open it only if you expected it and know this site.</string>
++    <string name="etesian_link_open">Open</string>
++    <string name="etesian_link_copy">Copy the address</string>
+     <string name="etesian_hint_no_app">No app on this phone opens that</string>
+     <string name="etesian_summarise">Summarise unread messages</string>
+     <string name="etesian_summary_title">Summary by <xliff:g id="agent">%1$s</xliff:g>. Only you see this.</string>
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index b36aabf..72724ab 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -106,6 +106,17 @@
+         <item name="alertDialogTheme">@style/AlertDialogTheme</item>
+     </style>
+ 
++    <!-- Etesian: only a question, over the conversation whose link was touched -->
++    <style name="BugleTheme.LinkScreen" parent="BugleTheme.DialogActivity">
++        <item name="windowNoTitle">true</item>
++        <item name="android:windowNoTitle">true</item>
++        <item name="windowActionBar">false</item>
++        <item name="android:background">@null</item>
++        <item name="android:windowBackground">@android:color/transparent</item>
++        <item name="android:windowIsTranslucent">true</item>
++        <item name="android:backgroundDimEnabled">false</item>
++    </style>
++
+     <style name="BugleTheme.ConversationListActivity" parent="BugleTheme">
+         <item name="android:windowBackground">@color/window_background</item>
+     </style>
+diff --git a/src/com/android/messaging/datamodel/media/VCardResourceEntry.java b/src/com/android/messaging/datamodel/media/VCardResourceEntry.java
+index 33306f4..e62d762 100644
+--- a/src/com/android/messaging/datamodel/media/VCardResourceEntry.java
++++ b/src/com/android/messaging/datamodel/media/VCardResourceEntry.java
+@@ -28,6 +28,7 @@ import android.text.TextUtils;
+ 
+ import com.android.messaging.Factory;
+ import com.android.messaging.R;
++import com.bompotis.etesian.messaging.ai.Links;
+ import com.android.messaging.datamodel.MediaScratchFileProvider;
+ import com.android.messaging.datamodel.data.PersonItemData;
+ import com.android.messaging.util.ContactUtil;
+@@ -247,7 +248,8 @@ public class VCardResourceEntry {
+                         // navigation
+                         website = "http://" + website;
+                     }
+-                    final Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(website));
++                    final Intent intent = Links.INSTANCE.intent(
++                            Factory.get().getApplicationContext(), website); // Etesian: asks first
+                     retList.add(new VCardResourceEntryDestinationItem(web.getWebsite(), null,
+                             intent));
+                 }
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+index 43b4c40..ce3b63a 100644
+--- a/src/com/android/messaging/etesian/ChatActivity.kt
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -661,6 +661,7 @@ class ChatActivity : BugleActionBarActivity() {
+                 else if (m.html.isEmpty()) m.text.ifEmpty { if (incoming && now.busy) getString(R.string.etesian_ai_writing) else "" }
+                 else Html.fromHtml(m.html, Html.FROM_HTML_MODE_COMPACT).trimEnd()
+             if (m.html.isNotEmpty()) body.movementMethod = LinkMovementMethod.getInstance()
++            LinkSpan.ask(body)
+             body.visibility = if (body.text.isEmpty() && (m.things.isNotEmpty() || m.acts.isNotEmpty())) View.GONE else View.VISIBLE
+             Given.fill(v.findViewById(R.id.message_given), m.things, getColor(R.color.message_text_color_outgoing))
+             v.findViewById<LinearLayout>(R.id.message_acts).apply {
+diff --git a/src/com/android/messaging/etesian/LinkActivity.kt b/src/com/android/messaging/etesian/LinkActivity.kt
+new file mode 100644
+index 0000000..e94a0ee
+--- /dev/null
++++ b/src/com/android/messaging/etesian/LinkActivity.kt
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++package com.android.messaging.etesian
++
++import android.content.ActivityNotFoundException
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Intent
++import android.graphics.Typeface
++import android.net.Uri
++import android.os.Bundle
++import android.text.SpannableString
++import android.text.SpannableStringBuilder
++import android.text.Spanned
++import android.text.style.StyleSpan
++import android.text.style.URLSpan
++import android.view.View
++import android.widget.TextView
++import android.widget.Toast
++import androidx.appcompat.app.AlertDialog
++import androidx.appcompat.app.AppCompatActivity
++import com.android.messaging.R
++import com.bompotis.etesian.messaging.ai.Links
++
++/** Before an address from a message opens: where it leads, and that nobody's name makes it safe ([Links]). */
++class LinkActivity : AppCompatActivity() {
++    override fun onCreate(state: Bundle?) {
++        super.onCreate(state)
++        val to = intent.data?.let { Links.whole(it.toString()) }
++        if (to == null) { Toast.makeText(this, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show(); finish(); return }
++        // no other app's window lies over the question
++        window.setHideOverlayWindows(true)
++        val words = SpannableStringBuilder().append(Links.site(to), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++            .append("\n" + to.take(600) + (if (to.length > 600) "…" else "") + "\n\n" + getString(R.string.etesian_link_text))
++        AlertDialog.Builder(this).setTitle(R.string.etesian_link_q).setMessage(words)
++            .setPositiveButton(R.string.etesian_link_open) { _, _ ->
++                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(to)).addCategory(Intent.CATEGORY_BROWSABLE)) }
++                catch (e: ActivityNotFoundException) { Toast.makeText(this, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show() }
++            }
++            .setNegativeButton(android.R.string.cancel, null)
++            .setNeutralButton(R.string.etesian_link_copy) { _, _ -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, to)) }
++            .setOnDismissListener { if (!isChangingConfigurations) finish() }
++            .show().window?.setHideOverlayWindows(true)
++    }
++}
++
++/** An address in a message that asks before it opens. */
++class LinkSpan(url: String) : URLSpan(url) {
++    override fun onClick(widget: View) = widget.context.startActivity(Links.intent(widget.context, url))
++
++    companion object {
++        /** All addresses of the web in [view] ask from now on; numbers, mail addresses and places stay as they are. */
++        @JvmStatic fun ask(view: TextView) {
++            val was = view.text as? Spanned ?: return
++            val webs = was.getSpans(0, was.length, URLSpan::class.java).filter { it !is LinkSpan && Uri.parse(it.url).scheme?.lowercase() in setOf("http", "https") }
++            if (webs.isEmpty()) return
++            val now = SpannableString(was)
++            webs.forEach { s -> now.removeSpan(s); now.setSpan(LinkSpan(s.url), was.getSpanStart(s), was.getSpanEnd(s), was.getSpanFlags(s)) }
++            // the view looks for addresses of its own in what it is given: these are found already
++            val mask = view.autoLinkMask
++            view.autoLinkMask = 0
++            view.text = now
++            view.autoLinkMask = mask
++        }
++    }
++}
+diff --git a/src/com/android/messaging/etesian/beside/BesideView.kt b/src/com/android/messaging/etesian/beside/BesideView.kt
+index 45f83f8..a884dc2 100644
+--- a/src/com/android/messaging/etesian/beside/BesideView.kt
++++ b/src/com/android/messaging/etesian/beside/BesideView.kt
+@@ -20,6 +20,7 @@ import android.widget.LinearLayout
+ import android.widget.TextView
+ import androidx.appcompat.app.AlertDialog
+ import com.android.messaging.R
++import com.android.messaging.etesian.LinkSpan
+ import com.android.messaging.etesian.give.Given
+ import com.android.messaging.etesian.send.HintWords
+ import com.android.messaging.ui.ContactIconView
+@@ -72,6 +73,7 @@ class BesideView(ctx: Context, attrs: AttributeSet?) : LinearLayout(ctx, attrs)
+         }
+         body.text = said
+         if (r.html.isNotEmpty() && !folded) body.movementMethod = LinkMovementMethod.getInstance()
++        LinkSpan.ask(body)
+         // one that is done with takes no more room than its head
+         if (folded) under.text = said else under.setText(R.string.etesian_beside_only_you)
+         body.visibility = if (said.isEmpty() || folded) GONE else VISIBLE
+diff --git a/src/com/android/messaging/etesian/send/Hints.kt b/src/com/android/messaging/etesian/send/Hints.kt
+index bd34580..c1fbc56 100644
+--- a/src/com/android/messaging/etesian/send/Hints.kt
++++ b/src/com/android/messaging/etesian/send/Hints.kt
+@@ -24,6 +24,7 @@ import com.bompotis.etesian.messaging.ai.AgentStore
+ import com.bompotis.etesian.messaging.ai.Ai
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.Hint
++import com.bompotis.etesian.messaging.ai.Links
+ import com.bompotis.etesian.messaging.ai.Look
+ import com.bompotis.etesian.messaging.ai.PhoneFeatures
+ import com.bompotis.etesian.messaging.ai.ToolJson
+@@ -104,7 +105,7 @@ class HintWords(private val ctx: Context) {
+                 .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, a.wholeDay).putExtra(CalendarContract.Events.EVENT_LOCATION, a.place)
+             is Act.Place -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(a.address)))
+             is Act.Number -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.number, null))
+-            is Act.Link -> Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addCategory(Intent.CATEGORY_BROWSABLE)
++            is Act.Link -> Links.intent(ctx, a.url)
+         }
+         try { ctx.startActivity(i) } catch (e: ActivityNotFoundException) { Toast.makeText(ctx, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show() }
+     }
+diff --git a/src/com/android/messaging/ui/UIIntentsImpl.java b/src/com/android/messaging/ui/UIIntentsImpl.java
+index bfa0c70..a70d1f8 100644
+--- a/src/com/android/messaging/ui/UIIntentsImpl.java
++++ b/src/com/android/messaging/ui/UIIntentsImpl.java
+@@ -64,6 +64,7 @@ import com.android.messaging.util.ConversationIdSet;
+ import com.android.messaging.util.LogUtil;
+ import com.android.messaging.util.UiUtils;
+ import com.android.messaging.util.UriUtil;
++import com.bompotis.etesian.messaging.ai.Links;
+ 
+ /**
+  * A central repository of Intents used to start activities.
+@@ -419,8 +420,8 @@ public class UIIntentsImpl extends UIIntents {
+ 
+     @Override
+     public void launchBrowserForUrl(final Context context, final String url) {
+-        final Intent intent = getViewUrlIntent(url);
+-        startExternalActivity(context, intent);
++        // Etesian: only addresses from messages come here, and those ask first
++        startExternalActivity(context, Links.INSTANCE.intent(context, url));
+     }
+ 
+     /**
+diff --git a/src/com/android/messaging/util/LinkifyHelper.java b/src/com/android/messaging/util/LinkifyHelper.java
+index c626d53..182759e 100644
+--- a/src/com/android/messaging/util/LinkifyHelper.java
++++ b/src/com/android/messaging/util/LinkifyHelper.java
+@@ -13,6 +13,8 @@ import android.widget.TextView;
+ 
+ import androidx.core.util.Pair;
+ 
++import com.android.messaging.etesian.LinkSpan;
++
+ import java.util.ArrayList;
+ import java.util.regex.Pattern;
+ 
+@@ -77,6 +79,8 @@ public class LinkifyHelper {
+             Linkify.addLinks(text, GEO_URL_PATTERN, null);
+         }
+ 
++        // Etesian: an address of the web asks before it opens
++        LinkSpan.ask(text);
+         return ret;
+     }
+ }

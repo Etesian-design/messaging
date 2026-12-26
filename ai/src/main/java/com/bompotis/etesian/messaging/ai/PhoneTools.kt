@@ -120,7 +120,7 @@ class PhoneTools(
             listOfNotNull(SEARCH_MESSAGES.takeIf { messages != null }, SEARCH.takeIf { phone != null }).joinToString(" or ") +
             " on the phone.",
             ToolSpec.schema(mapOf("ref" to str("The result's ref, like r1")), listOf("ref")), Capability.LEAVE, confirm = true))
-        add(ToolSpec(OPEN_URL, "Open a web address in the user's browser.",
+        add(ToolSpec(OPEN_URL, "Show a web address to the user, who decides whether it opens in their browser.",
             ToolSpec.schema(mapOf("url" to str("An http or https address")), listOf("url")), Capability.LEAVE, confirm = true))
         add(ToolSpec(DIAL, "Open the phone's dialer with a number typed in (it does not call).",
             ToolSpec.schema(mapOf("number" to str("The phone number")), listOf("number")), Capability.LEAVE, confirm = true))
@@ -177,7 +177,7 @@ class PhoneTools(
             OPEN_URL -> {
                 val u = a.optString("url").trim()
                 if (!u.startsWith("http://") && !u.startsWith("https://")) ToolResult("Only http and https addresses", true)
-                else { start(Intent(Intent.ACTION_VIEW, Uri.parse(u))); ToolResult("Opened $u") }
+                else { start(Links.intent(ctx, u)); ToolResult("The user is asked whether to open $u") }
             }
             DIAL -> a.optString("number").trim().takeIf { it.isNotEmpty() }?.let { n ->
                 start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null))); ToolResult("The dialer shows $n; the user calls")
