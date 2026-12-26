@@ -608,7 +608,9 @@ object ChatEngine {
         val space = seat != null && Workspace.of(app, chat)
         var mine = false
         fun here(): List<Thing> = if (mine && Workspace.of(app, chat)) Things.ready(app, Workspace.KEY) else emptyList()
-        fun apps(): List<Feature> = if (mine && Workspace.of(app, chat)) Workspace.now(app).apps else emptyList()
+        // the desktop's windows: asked for once, when the turn begins; at each call the desktop looks at which are there
+        val windows by lazy { if (space && b.tools) Workspace.windows(app) else null }
+        fun apps(): List<Feature> = if (mine && Workspace.of(app, chat)) Workspace.apps(app) + listOfNotNull(windows) else emptyList()
         fun items() = (here() + all.map { it.first }).distinctBy { it.id }
         val handed = Handed.fromJson(store.members(chat).firstOrNull { it.who == me }?.given.orEmpty(), who.destination)
         /** Whether it was given to this agent, here; from then on that is so, also when the message is deleted. */
@@ -681,7 +683,7 @@ object ChatEngine {
             else store.points(chat).filter { it.agent.isEmpty() || it.agent == a.id }.let { p -> seat.names.mapKeys { Who.agent(it.key) }.let { n -> dress(store.remembered(chat, p)).let { l -> Memory.given(if (talk == null) Memory.group(l, me, n) else Memory.beside(l, me, n), p) } } }
         // the agent runs somewhere else than when the user put it in: they are asked whether what is there goes along
         if (space && answer) Workspace.now(app).let { s ->
-            val place = who.destination; val there = Things.ready(app, Workspace.KEY).map { it.name } + s.apps.map { it.title }
+            val place = who.destination; val there = Things.ready(app, Workspace.KEY).map { it.name } + (Workspace.apps(app) + listOfNotNull(windows)).map { it.title }
             mine = s.place(a.id, place) ?: if (there.isEmpty()) true.also { Workspace.said(app, a.id, place, true) }
                 else (ask(words.workspace(seat.name, there, b)) != Reply.NO).also { yes -> if (yes || !c.cancelled) Workspace.said(app, a.id, place, yes) }
         }

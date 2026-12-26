@@ -142,5 +142,7 @@ tells it, so start it from the desktop's own screen. Any other app is turned awa
 
 ## Windows
 
-A desktop that lets agents read a window offers that as a [smart feature](smart-features.md) of its own: its package is one
-of those Messaging asks. The user puts it into the workspace as any app.
+A desktop that lets agents read a window offers that as a [smart feature](smart-features.md) of its own. Unlike an app's it is not put in or
+taken out: the user does that with the windows. So it is neither in `apps` nor in what `workspace/apps` gives, and can't be added.
+Messaging asks the desktop for `feature/describe` each time an agent begins to answer. Answer with an error while there is no window in the
+workspace: then the agents hear nothing of it. At each `tools/call` look at which windows are there now; one that was moved out can't be read.

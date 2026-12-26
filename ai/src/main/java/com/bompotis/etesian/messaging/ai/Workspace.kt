@@ -2,6 +2,7 @@ package com.bompotis.etesian.messaging.ai
 
 import android.content.Context
 import com.bompotis.etesian.messaging.access.FileKeep
+import com.bompotis.etesian.messaging.access.Kin
 import com.bompotis.etesian.messaging.access.subject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
@@ -120,14 +121,25 @@ object Workspace {
     /** Agents came or went: without one there is no workspace. */
     internal fun agents(ctx: Context) { if (on(ctx) && AgentStore.all(ctx).isEmpty()) turn(ctx, false) }
 
+    // ---- the desktop ----
+
+    /**
+     * What the desktop itself offers: the windows that are in the workspace with everything else. The user put them there, so this is not one of
+     * [apps], and goes with the last window: the desktop says nothing of itself then.
+     */
+    internal fun windows(ctx: Context): Feature? = if (on(ctx)) PhoneFeatures.describe(ctx, Kin.DESKTOP) else null
+
     // ---- apps ----
+
+    /** The apps the user put in. */
+    fun apps(ctx: Context): List<Feature> = now(ctx).apps.filter { it.pkg != Kin.DESKTOP }
 
     /** What the app [pkg] is called; null when it is not there. */
     internal fun label(ctx: Context, pkg: String): String? = runCatching { ctx.packageManager.let { pm -> Features.line(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), 40) } }.getOrNull()?.ifEmpty { null }
 
     /** Puts [pkg] in, as it calls itself now; null when it offers nothing, does not answer, or there are too many. */
     fun add(ctx: Context, pkg: String): Feature? {
-        if (!on(ctx)) return null
+        if (!on(ctx) || pkg == Kin.DESKTOP) return null
         val a = PhoneFeatures.describe(ctx, pkg) ?: return null
         set(ctx) { if (it.on) it.with(a) else it }
         return a.takeIf { now(ctx).apps.any { it.pkg == pkg } }

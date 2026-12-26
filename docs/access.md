@@ -187,7 +187,7 @@ user can: no call takes a file, and a `prompt` stays text.
 ## The AI workspace
 
 The user can turn on one conversation in which the agents share what the user put there from the Etesian desktop: apps
-([smart-features.md](smart-features.md)), texts, files and pictures. Putting it there is the yes, for this conversation only. At first it is empty, with no agent in it either.
+([smart-features.md](smart-features.md)), texts, files and pictures, and windows, which the desktop lets them read. Putting it there is the yes, for this conversation only. At first it is empty, with no agent in it either.
 
 - The agents that are in it have all of it. One that came later or now runs at another place gets it only after the user says so.
   "Use what the apps in the AI workspace offer" can be set to ask each time or don't allow for each agent.

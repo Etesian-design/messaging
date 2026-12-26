@@ -81,8 +81,12 @@ opened with what a model wrote, so check it as anything from outside.
 ## Long and unreadable things
 
 One answer holds 60,000 characters; what is longer is cut, and the agent is told so. For long texts let the tool take a `part`, and
-say in the answer how many there are. For things that can't be read answer with `isError` and the reason. A desktop that offers its windows
-has a tool that lists them, with an id for each, and one that reads a part of one by its id.
+say in the answer how many there are. For things that can't be read answer with `isError` and the reason.
+
+## The desktop's windows
+
+A desktop offers the windows that are in the AI workspace: a tool lists them, with an id for each, and another reads a part of one by its id.
+This feature is there by itself while a window is, and the user does not add it: see [workspace-api.md](workspace-api.md#windows).
 
 ## What Messaging does with it
 

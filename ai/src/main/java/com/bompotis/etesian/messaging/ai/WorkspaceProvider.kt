@@ -144,7 +144,7 @@ class WorkspaceProvider : ContentProvider() {
         if (!on) throw Desktop.No(Desktop.OFF, "The AI workspace is off")
         when (method) {
             Desktop.AGENTS -> return JSONObject().put("agents", agents(app, all = true))
-            Desktop.APPS -> Workspace.now(app).apps.map { it.pkg }.let { there -> return JSONObject().put("apps", JSONArray(PhoneFeatures.offering(app).mapNotNull { PhoneFeatures.describe(app, it) }.map { json(it).put("in", it.pkg in there) })) }
+            Desktop.APPS -> Workspace.apps(app).map { it.pkg }.let { there -> return JSONObject().put("apps", JSONArray(PhoneFeatures.offering(app).filter { it != Kin.DESKTOP }.mapNotNull { PhoneFeatures.describe(app, it) }.map { json(it).put("in", it.pkg in there) })) }
             Desktop.ASK -> {
                 val text = o.optString("text").trim()
                 if (text.isEmpty() || text.length > Agents.MAX_TEXT) throw Desktop.No(Desktop.NOT_UNDERSTOOD, "There is nothing to ask, or too much")
@@ -177,7 +177,7 @@ class WorkspaceProvider : ContentProvider() {
 
     private fun now(app: Context): JSONObject {
         val chat = Workspace.chat(app)
-        return JSONObject().put("on", true).put("agents", agents(app, all = false)).put("apps", JSONArray(Workspace.now(app).apps.map { json(it).put("there", PhoneFeatures(app).stamp(it.pkg) != null) }))
+        return JSONObject().put("on", true).put("agents", agents(app, all = false)).put("apps", JSONArray(Workspace.apps(app).map { json(it).put("there", PhoneFeatures(app).stamp(it.pkg) != null) }))
             .put("items", JSONArray(Things.chips(app, Workspace.KEY).map { item(it) })).put("writing", ChatEngine.busy(chat)).put("asks", ChatEngine.pending(chat) != null)
     }
 
