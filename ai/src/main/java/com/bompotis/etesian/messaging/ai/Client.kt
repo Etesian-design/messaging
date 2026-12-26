@@ -47,11 +47,11 @@ object Client {
     fun engine(b: Backend): Engine = if (b.preset.style == ApiStyle.ON_DEVICE) Local else Http
 
     fun chat(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), onText: (String) -> Unit = {}): String =
-        engine(b).chat(b, messages, model, call, emptyList(), onText).text
+        engine(b).chat(b, Memory.flat(messages, Sights.most(b)), model, call, emptyList(), onText).text
 
     /** One answer with [tools] offered: its text and the calls it made. */
     fun turn(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), tools: List<ToolSpec> = emptyList(),
-             onText: (String) -> Unit = {}): Reply = engine(b).chat(b, messages, model, call, tools, onText)
+             onText: (String) -> Unit = {}): Reply = engine(b).chat(b, Memory.flat(messages, Sights.most(b)), model, call, tools, onText)
 
     fun models(b: Backend, call: Call = Call()) = engine(b).models(b, call)
 

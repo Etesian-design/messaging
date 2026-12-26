@@ -96,6 +96,8 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
         private const val COLS = 13
         /** The kinds with several agents, as SQL. */
         private const val SEVERAL = "('group','beside')"
+        /** Messages the user gave something with ([ToolJson.things]), as SQL. */
+        private const val GAVE = "(role = 'user' AND extra LIKE '%\"things\":%')"
         /** As much of the newest words as a list can show. */
         private const val LAST = 500
 
@@ -387,7 +389,7 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
     fun summaries(limit: Int = 200, archived: Boolean = false, one: Long = 0, earlier: Boolean = false): List<Summary> = readableDatabase.rawQuery(
         "SELECT $chatCols, l.role, SUBSTR(l.content, 1, $LAST), l.extra, l.sender, " +
             "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.id > c.seen AND m.role = 'assistant' AND m.answers = 0 AND m.content <> '') " +
-            "FROM chats c LEFT JOIN messages l ON l.id = (SELECT m.id FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1) WHERE ${if (one > 0) "c.id = $one"
+            "FROM chats c LEFT JOIN messages l ON l.id = (SELECT m.id FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND (m.content <> '' OR m.role = 'user' AND m.extra LIKE '%\"things\":%') ORDER BY m.id DESC LIMIT 1) WHERE ${if (one > 0) "c.id = $one"
                 else "${if (earlier) "NOT " else ""}(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.kind <> 'beside' AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
             "ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
         buildList { while (c.moveToNext()) add(Summary(chat(c), Message(c.getString(COLS).orEmpty(), c.getString(COLS + 1).orEmpty(), c.getString(COLS + 2).orEmpty()), c.getInt(COLS + 4) != 0, c.getString(COLS + 3).orEmpty())) }
@@ -436,10 +438,14 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
             .let { l -> if (l.any { it.turn > 0 }) l.sortedBy { it.at } else l }
     }
 
-    /** What says what was read for the conversation, without the words: its tool steps, and beside people everything. */
-    fun steps(chat: Long): List<Stored> = readableDatabase.rawQuery("SELECT id, extra, created, role FROM messages WHERE chat = ? AND (role = 'tool' OR chat IN (SELECT id FROM chats WHERE kind = 'beside')) ORDER BY id", arrayOf(chat.toString())).use { c ->
+    /** What says what was read for the conversation, without the words: its tool steps, what the user gave, and beside people everything. */
+    fun steps(chat: Long): List<Stored> = readableDatabase.rawQuery("SELECT id, extra, created, role FROM messages WHERE chat = ? AND (role = 'tool' OR $GAVE OR chat IN (SELECT id FROM chats WHERE kind = 'beside')) ORDER BY id", arrayOf(chat.toString())).use { c ->
         buildList { while (c.moveToNext()) add(Stored(c.getLong(0), chat, Message(c.getString(3), "", c.getString(1)), c.getLong(2))) }
     }
+
+    /** The messages the user gave something with that agents still know of: of one conversation, or of all (0). */
+    fun gave(chat: Long): List<Stored> = messages("$GAVE AND id > IFNULL((SELECT MAX(p.upto) FROM points p WHERE p.chat = messages.chat AND p.kind = '${Point.CLEAR}'), 0)" +
+        if (chat > 0) " AND chat = $chat" else "", emptyArray())
 
     /** What the user wrote and got in the conversations of the app [key] with agents: all there but its own requests and their answers. */
     fun users(key: String): Set<Long> = readableDatabase.rawQuery("SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat JOIN members a ON a.chat = c.id " +

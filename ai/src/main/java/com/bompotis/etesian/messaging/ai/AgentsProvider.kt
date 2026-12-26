@@ -186,7 +186,7 @@ open class AgentsProvider : ContentProvider() {
         Access.told(app, who, v)?.let { out.extras = it; return out }
         val agents = AgentStore.all(app).associateBy { it.id }
         val store = ChatStore.of(app)
-        val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }) { store.steps(it) }
+        val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }, { store.points(it).filter { p -> p.kind == Point.CLEAR }.map { p -> p.upto } }) { store.steps(it) }
         val users = store.users(who.key)   // what the user writes where the app asks is not for the app
         store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), { chat, m -> m !in users && shown.may(chat, m) }).forEachIndexed { n, found ->
             val h = found.copy(chat = found.chat.copy(id = id(found.chat.id)), messageId = id(found.messageId))

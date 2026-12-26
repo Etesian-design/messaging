@@ -330,6 +330,26 @@
     <string name="access_q_hand">Give %1$s what %2$s wrote?</string>
     <string name="access_q_hand_read">%1$s used this before writing it: %2$s</string>
     <string name="access_q_hand_for">Your answer holds for the same messages in this group, until you clear it.</string>
+    <string name="access_q_read">It has read what you gave: %1$s</string>
+    <plurals name="access_q_give">
+        <item quantity="one">Give %1$s what you gave here before?</item>
+        <item quantity="other">Give %1$s the %2$d things you gave here before?</item>
+    </plurals>
+    <string name="access_q_give_for">With it goes what others wrote after reading it. Your answer holds until you clear the conversation.</string>
+    <plurals name="access_and_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="ai_thing_copying">Copying…</string>
+    <string name="ai_thing_file">File</string>
+    <string name="ai_thing_picture">Picture</string>
+    <string name="ai_thing_text">Text</string>
+    <plurals name="ai_thing_more">
+        <item quantity="one">%d more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
+    <string name="ai_thing_part">Only the beginning of “%1$s” was given: %2$,d of %3$,d characters. It can\'t read on without tools.</string>
+    <string name="ai_thing_not_seen">It can\'t see pictures. It got only your words and the names of the pictures.</string>
     <string name="ai_group_writing">%1$s is writing…</string>
     <string name="ai_group_compacting">Summing up for %1$s…</string>
     <string name="ai_group_failed">%1$s could not answer: %2$s</string>

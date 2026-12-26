@@ -134,7 +134,7 @@ object Memory {
         val to = ToolJson.to(m.message)?.let { Who.agent(it) }
         when {
             offered.isNotEmpty() -> m.copy(message = m.message.copy(content = listOf(m.message.content, "(Replies offered to the user: " + JSONArray(offered) + ")").filter { it.isNotEmpty() }.joinToString("\n")))
-            to != null && to != me -> m.copy(message = m.message.copy(content = JSONObject().put("note", TOLD).put("to", names[to].orEmpty().ifEmpty { "?" }).put("text", m.message.content).toString()))
+            to != null && to != me -> m.copy(message = (if (ToolJson.holders(m.message).any { it.startsWith("$me@") }) m.message else m.message.copy(extra = ToolJson.nothing(m.message.extra), parts = emptyList())).copy(content = JSONObject().put("note", TOLD).put("to", names[to].orEmpty().ifEmpty { "?" }).put("text", m.message.content).toString()))
             else -> m
         }
     }, me, names)
@@ -176,21 +176,26 @@ object Memory {
         if (must) "" else (if (by.isEmpty()) "You were not asked by name." else JSONObject.quote(by) + " asked you by name.") + " If you have nothing useful to add to what was said, answer with these words only: " + Round.PASS,
     ).filter { it.isNotEmpty() }.joinToString("\n\n")
 
+    /** [messages] as they are sent, with what the user gave in their text and as many pictures as go along: the last thing before a request. */
+    fun flat(messages: List<Message>, pictures: Int = Give.PICTURES) = Give.fewer(messages, pictures).map { Give.flat(it) }
+
     /** [messages] as they are sent in a group, once the rules were applied: some models take the user's side and their own only in turn, and the user's last. */
     fun joined(messages: List<Message>): List<Message> {
         val out = ArrayList<Message>()
-        for (m in messages) {
-            val last = out.lastOrNull()
-            if (m.role == Message.USER && last?.role == Message.USER) out[out.size - 1] = Message(Message.USER, last.content + "\n\n" + m.content)
+        for (one in messages) {
+            val last = out.lastOrNull(); val m = Give.flat(one)
+            if (m.role == Message.USER && last?.role == Message.USER) out[out.size - 1] = Message(Message.USER, last.content + "\n\n" + m.content, parts = last.parts + m.parts)
             else out += m
         }
         if (out.lastOrNull()?.role == Message.ASSISTANT) out += Message(Message.USER, JSONObject().put("note", AGAIN).toString())
         return out
     }
 
+    /** What a picture of the size we send takes, at the services that say it, about. */
+    private const val PICTURE = 1600
     /** About how many tokens a text is, rather too many than too few: also for what is not written in Latin letters. */
     fun tokens(s: String): Int = s.toByteArray(Charsets.UTF_8).size / 3 + 1
-    fun tokens(m: Message): Int = tokens(m.content) + 4 + (if (m.role == Message.ASSISTANT) ToolJson.calls(m).sumOf { tokens(it.name + it.arguments) + 8 } else 0)
+    fun tokens(m: Message): Int = tokens(m.content) + m.parts.sumOf { tokens(it.text) + if (it.picture == null) 0 else PICTURE } + 4 + (if (m.role == Message.ASSISTANT) ToolJson.calls(m).sumOf { tokens(it.name + it.arguments) + 8 } else 0)
     fun tokens(system: String, messages: List<Message>, tools: List<ToolSpec>): Int =
         tokens(system) + messages.sumOf { tokens(it) } + tools.sumOf { tokens(it.name + it.description + it.schema) }
 
@@ -233,6 +238,9 @@ object Memory {
         "Keep what matters later: what the user wants and prefers, decisions, names, numbers, dates, what was found, and what is still open. " +
         "Write in the language of the conversation, in at most 300 words, and give nothing but the summary."
 
+    /** The same of what the user gave with it: the beginning. */
+    private fun records(m: Message): List<JSONObject> = m.parts.filter { it.id.isNotEmpty() }.map { p -> JSONObject().put("from", "what the user gave the assistant").put("text", p.unseen().short) } + listOfNotNull(record(m).takeIf { m.content.isNotEmpty() })
+
     /** A record of what was said, for the one who sums it up. */
     private fun record(m: Message): JSONObject? = when {
         ToolJson.app(m) != null -> JSONObject().put("from", "the app " + ToolJson.app(m)).put("text", runCatching { JSONObject(m.content).getString("text") }.getOrDefault(m.content))
@@ -267,7 +275,7 @@ object Memory {
      * ones. Throws [AiException] when no summary comes of it.
      */
     fun sum(messages: List<Message>, room: Int, ask: (List<Message>) -> String): String {
-        val records = messages.mapNotNull { record(it) }
+        val records = messages.flatMap { records(it) }
         var size = (room / 2).coerceIn(400, MOST)
         var tries = 0
         while (true) {
@@ -287,9 +295,10 @@ object Memory {
         }
     }
 
-    /** The tool results of a turn that alone is too long, shortened to [n] characters for the model: what is kept stays whole. */
-    fun shorter(messages: List<Message>, n: Int = RESULT): List<Message> =
+    /** The tool results of a turn that alone is too long, and what the user gave, shortened to [n] characters for the model: what is kept stays whole. */
+    fun shorter(messages: List<Message>, n: Int = RESULT): List<Message> = messages.lastOrNull { it.parts.isNotEmpty() }.let { last ->
         messages.map { if (it.role == Message.TOOL && it.content.length > n) it.copy(content = cutTo(it.content, n) + " (shortened)") else it }
+            .map { m -> if (m.parts.isEmpty()) m else m.copy(parts = m.parts.map { p -> (if (m === last) p else p.unseen()).let { it.copy(text = if (it.text.length > n) it.short else it.text) } }) } }
 
     /** What was read for any of [messages], wherever it stands: a tool's results and earlier summaries. */
     fun held(messages: List<Message>): Set<Capability> = messages.flatMap { ToolJson.reads(it) }.toSet()

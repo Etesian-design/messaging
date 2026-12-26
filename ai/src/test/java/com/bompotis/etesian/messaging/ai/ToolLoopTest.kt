@@ -34,7 +34,8 @@ class ToolLoopTest {
         override fun answered(text: String, calls: List<ToolCall>) { log += "answered $text ${calls.map { it.name }}" }
         override fun result(call: ToolCall, line: String, result: ToolResult): Message { log += "result ${call.name} ${result.isError}"; return ToolJson.result(call, result, line) }
         override fun nextAnswer() { log += "next" }
-        override fun toolsDropped() { log += "dropped" }
+        override fun toolsDropped(messages: List<Message>): List<Message> { log += "dropped"; return messages }
+        override fun picturesDropped() { log += "unseen" }
     }
 
     @Test fun callsRunAndResultsGoBack() {

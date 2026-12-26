@@ -22,6 +22,8 @@ object Rooms {
         else -> 32_000
     }
 
+    internal fun later(ms: Long, f: () -> Unit) = timer.schedule(f, ms, TimeUnit.MILLISECONDS)
+
     /** What the service says; null when it does not, or cannot be asked now. */
     fun ask(b: Backend, call: Call, get: (Backend, Request, Call) -> String = Client.Http::get): Int? {
         val key = Place.address(b) + "/" + b.model

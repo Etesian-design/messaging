@@ -44,7 +44,11 @@ object Requests {
             ApiStyle.OPENAI_CHAT -> {
                 body.put("messages", JSONArray().apply {
                     if (system.isNotEmpty()) put(JSONObject().put("role", "system").put("content", system))
-                    turns.forEach { put(openAiMessage(it)) }
+                    // a tool gives only text here: its pictures follow all the results, on the user's side
+                    var seen = emptyList<Part>()
+                    fun flush() { if (seen.isNotEmpty()) put(JSONObject().put("role", Message.USER).put("content", pictures(seen))); seen = emptyList() }
+                    turns.forEach { if (it.role != Message.TOOL) flush(); put(openAiMessage(it)); if (it.role == Message.TOOL) seen = seen + it.parts }
+                    flush()
                 })
                 if (tools.isNotEmpty()) body.put("tools", JSONArray().apply {
                     tools.forEach { t ->
@@ -70,13 +74,21 @@ object Requests {
         ToolJson.of(m)?.let { (call, _) -> return JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", m.content) }
         val calls = if (m.role == Message.ASSISTANT) ToolJson.calls(m) else emptyList()
         val o = JSONObject().put("role", m.role)
-        if (calls.isEmpty()) return o.put("content", m.content)
+        if (calls.isEmpty()) return o.put("content", pictures(m.parts).takeIf { it.length() > 0 }?.let { p -> if (m.content.isEmpty()) p else JSONArray().put(text(m.content)).apply { for (i in 0 until p.length()) put(p.get(i)) } } ?: m.content)
         o.put("content", if (m.content.isEmpty()) JSONObject.NULL else m.content)
         return o.put("tool_calls", JSONArray().apply {
             calls.forEach { put(JSONObject().put("id", it.id).put("type", "function")
                 .put("function", JSONObject().put("name", it.name).put("arguments", it.arguments.ifBlank { "{}" }))) }
         })
     }
+
+    private fun text(s: String) = JSONObject().put("type", "text").put("text", s)
+    /** Each picture as a data address, after the item it is; one that is not there any more is left out. */
+    private fun pictures(parts: List<Part>) = JSONArray().apply { for (p in parts) base64(p)?.let { (mime, data) ->
+        put(text("Picture of item ${p.id}:")); put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:$mime;base64,$data"))) } }
+    private fun blocks(parts: List<Part>) = JSONArray().apply { for (p in parts) base64(p)?.let { (mime, data) ->
+        put(text("Picture of item ${p.id}:")); put(JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64").put("media_type", mime).put("data", data))) } }
+    private fun base64(p: Part): Pair<String, String>? = p.picture?.let { x -> x.load()?.let { x.mime to java.util.Base64.getEncoder().encodeToString(it) } }
 
     /** Anthropic: tool calls are tool_use blocks of the answer; results are tool_result blocks of one user turn. */
     private fun anthropicMessages(turns: List<Message>): JSONArray {
@@ -88,12 +100,12 @@ object Requests {
             if (tool != null) {
                 val (call, error) = tool
                 (results ?: JSONArray().also { results = it }).put(JSONObject().put("type", "tool_result")
-                    .put("tool_use_id", call.id).put("content", m.content).apply { if (error) put("is_error", true) })
+                    .put("tool_use_id", call.id).put("content", blocks(m.parts).let { if (it.length() > 0) it.put(text(m.content)) else m.content }).apply { if (error) put("is_error", true) })
                 continue
             }
             flush()
             val calls = if (m.role == Message.ASSISTANT) ToolJson.calls(m) else emptyList()
-            if (calls.isEmpty()) { out.put(JSONObject().put("role", m.role).put("content", m.content)); continue }
+            if (calls.isEmpty()) { out.put(JSONObject().put("role", m.role).put("content", blocks(m.parts).let { if (it.length() > 0) it.apply { if (m.content.isNotEmpty()) put(text(m.content)) } else m.content })); continue }
             out.put(JSONObject().put("role", "assistant").put("content", JSONArray().apply {
                 if (m.content.isNotEmpty()) put(JSONObject().put("type", "text").put("text", m.content))
                 calls.forEach { put(JSONObject().put("type", "tool_use").put("id", it.id).put("name", it.name).put("input", it.args())) }
@@ -152,6 +164,26 @@ object Requests {
         ModelListing.ANTHROPIC_MODELS -> Request("GET", base(b) + "/models/" + java.net.URLEncoder.encode(b.model, "UTF-8"), headers(b) - "Content-Type")
         else -> models(b).first()
     }
+
+    /** Where a service may say whether [Backend.model] sees pictures. */
+    fun sight(b: Backend): Request? = when (b.preset.models) {
+        ModelListing.ON_DEVICE_FILES -> null
+        ModelListing.OLLAMA_TAGS -> Request("POST", base(b) + "/api/show", headers(b), JSONObject().put("model", b.model).toString())
+        else -> room(b)
+    }
+
+    /** Whether [model] sees pictures, as [body] says; null when it does not say. */
+    fun parseSight(body: String, model: String): Boolean? = runCatching {
+        val o = JSONObject(body)
+        fun has(a: JSONArray?, vararg what: String) = a?.let { (0 until it.length()).any { i -> it.optString(i).lowercase() in what } }
+        val all = listOf("data", "models").mapNotNull { o.optJSONArray(it) }.flatMap { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+        val m = if (all.isEmpty()) o else all.firstOrNull { x -> listOf("id", "model", "name").any { x.optString(it) == model } } ?: return null
+        // OpenRouter and llama.cpp; Anthropic; Open WebUI, as its owner set it; Ollama
+        has(m.optJSONObject("architecture")?.optJSONArray("input_modalities"), "image")
+            ?: m.optJSONObject("capabilities")?.optJSONObject("image_input")?.let { if (it.has("supported")) it.getBoolean("supported") else null }
+            ?: m.optJSONObject("info")?.optJSONObject("meta")?.optJSONObject("capabilities")?.let { if (it.has("vision")) it.getBoolean("vision") else null }
+            ?: m.optJSONArray("capabilities")?.let { a -> has(a, "vision", "multimodal")!!.let { yes -> if (yes || has(a, "completion", "chat")!!) yes else null } }
+    }.getOrNull()
 
     private val ROOM = listOf("loaded_context_length", "context_length", "max_model_len", "max_input_tokens", "context_window", "max_context_length", "n_ctx")
 

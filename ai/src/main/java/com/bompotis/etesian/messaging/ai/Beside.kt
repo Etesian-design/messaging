@@ -59,10 +59,17 @@ object Beside {
             Access.gate.setBeside(b.subject(), talk.key, null)
             if (news(talk, b)) setNews(talk, b, false)
         }
+        left(ctx)
         val store = ChatStore.of(ctx)
         val chat = store.beside(talk.key).takeIf { it > 0 } ?: return
         ChatEngine.leaves(ctx, chat, agent)
         if (words) ChatEngine.deleteOf(ctx, chat, agent)
+    }
+
+    /** An agent left: what stands unsent where no agent can be asked any more goes. */
+    internal fun left(ctx: Context) {
+        val all = AgentStore.all(ctx).map { AgentStore.on(ctx, it) }
+        Things.forget(ctx) { key -> all.none { it == null || Access.gate.beside(it.subject(), key) != null } }
     }
 
     /** Whether [b]'s agent acts on new messages of the one [talk] is with, wherever they write. */
@@ -77,6 +84,7 @@ object Beside {
     /** The conversations that [gone] names were deleted: what was said beside them goes with them, and the yes of the user. */
     fun forget(ctx: Context, gone: (String) -> Boolean) {
         ChatStore.of(ctx).besides().filterKeys(gone).values.forEach { ChatEngine.delete(ctx, it) }
+        Things.forget(ctx, gone)
         Access.gate.forgetBeside(gone)
     }
 }

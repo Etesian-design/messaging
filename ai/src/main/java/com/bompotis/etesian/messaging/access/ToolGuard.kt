@@ -1,9 +1,12 @@
 package com.bompotis.etesian.messaging.access
 
+import com.bompotis.etesian.messaging.ai.Give
 import com.bompotis.etesian.messaging.ai.Message
 import com.bompotis.etesian.messaging.ai.Offers
+import com.bompotis.etesian.messaging.ai.Part
 import com.bompotis.etesian.messaging.ai.PhoneTools
 import com.bompotis.etesian.messaging.ai.Stored
+import com.bompotis.etesian.messaging.ai.ThingBox
 import com.bompotis.etesian.messaging.ai.ToolCall
 import com.bompotis.etesian.messaging.ai.ToolJson
 import com.bompotis.etesian.messaging.ai.ToolResult
@@ -19,7 +22,9 @@ data class ToolQuestion(val call: ToolCall, val spec: ToolSpec, val caps: Set<Ca
                         /** Whom a message goes to, and why this one is asked about beside the rule; null when none is sent. */
                         val to: Recipient? = null, val cautions: Set<Caution> = emptySet(),
                         /** The other agents of a group whose words the one who wants it was given. */
-                        val after: Set<String> = emptySet())
+                        val after: Set<String> = emptySet(),
+                        /** What the user gave ([com.bompotis.etesian.messaging.ai.Thing]) that it has read of, by name. */
+                        val files: List<String> = emptyList())
 
 /** The user's answer to a [ToolQuestion]. [ALWAYS]: yes, and from now on without asking for this agent. */
 enum class Reply { NO, YES, ALWAYS }
@@ -46,6 +51,12 @@ interface Guard {
  * messages, or with a tool of an MCP server, which this one has to ask for. [left]: told what was left out as not allowed.
  */
 class InGroup(val by: String, val hand: (Message, Map<Capability, Set<String>?>) -> Boolean, val left: (Message, Map<Capability, Set<String>?>) -> Unit)
+
+/**
+ * What the user gave in the conversation ([com.bompotis.etesian.messaging.ai.Thing], by id). [had]: whether this agent, where it runs
+ * now, was given it or let have it; null: nobody said. [ask]: puts that to the user, for all of them at once (ids and names).
+ */
+class Gave(val had: (String) -> Boolean?, val ask: (Map<String, String>) -> Boolean)
 
 /**
  * The rules in one turn of a chat: the [agent]'s, and when an app started the chat the stricter of the app's and the
@@ -85,6 +96,8 @@ class ToolGuard(
     private val beside: String? = null,
     /** Whether that is whom a message would go to: there the user writes, and the agent only offers a reply. */
     private val there: (Recipient) -> Boolean = { false },
+    /** Null: there is nothing the user gave. */
+    private val things: Gave? = null,
 ) : Guard {
     /** Messages or the phone were searched in this chat, so what a model gives an MCP tool may hold some of it. */
     private var read = false
@@ -96,6 +109,8 @@ class ToolGuard(
     private var outside = false
     /** The other agents whose words this one was given. */
     private val others = LinkedHashSet<String>()
+    /** What the user gave that this one has read of, by id: names. */
+    private val files = LinkedHashMap<String, String>()
     private val strict get() = beside != null || group != null && (group.by.isNotEmpty() || others.isNotEmpty())
     /** Something found earlier was left out of what this model was sent. */
     @Volatile var withheld = false
@@ -116,6 +131,7 @@ class ToolGuard(
     }
 
     override fun check(call: ToolCall, spec: ToolSpec): Decision {
+        if (spec.name == ThingBox.READ) { read = true; outside = true }
         if (spec.free) return Decision.Go(Scope.NONE)
         if (spec.capability == Capability.SEND) return send(call, spec)
         var yes = emptySet<Capability>()
@@ -130,7 +146,7 @@ class ToolGuard(
                 used(n.scope, true)
                 return Decision.Go(scope(n.scope))
             }
-            when (ask(ToolQuestion(call, spec, open, scope(open).whose, after = others.toSet(), always = spec.capability in SEARCHES && beside == null && group?.by.isNullOrEmpty() && open.all { gate.rule(agent, it) == Rule.ASK } &&
+            when (ask(ToolQuestion(call, spec, open, scope(open).whose, after = others.toSet(), files = files.values.toList(), always = spec.capability in SEARCHES && beside == null && group?.by.isNullOrEmpty() && open.all { gate.rule(agent, it) == Rule.ASK } &&
                 (app == null || open.none { it.apps && gate.now(app, it) != Rule.ALLOW })))) {
                 Reply.NO -> return refuse(spec, "The user did not allow this")
                 Reply.YES -> yes = yes + open
@@ -159,7 +175,7 @@ class ToolGuard(
             val free = !yes && rule == Rule.ALLOW && app == null && group == null && why.isEmpty()
             val go = if (yes) { sends?.add(to.conversation); true } else free && sends?.free(to.conversation) == true
             if (go) { used(setOf(Capability.SEND), true); return Decision.Go(Scope(setOf(Capability.SEND), to = to)) }
-            val q = ToolQuestion(call, spec, setOf(Capability.SEND), emptyMap(), always = false, to = to, cautions = if (free) setOf(Caution.MANY) else why, after = others.toSet())
+            val q = ToolQuestion(call, spec, setOf(Capability.SEND), emptyMap(), always = false, to = to, cautions = if (free) setOf(Caution.MANY) else why, after = others.toSet(), files = files.values.toList())
             if (ask(q) == Reply.NO) return refuse(spec, "The user did not allow this message")
             yes = true
         }
@@ -207,13 +223,22 @@ class ToolGuard(
      * after they had read it. The model's own words stay: it has them already. A summary of its own stays as long as
      * all that went into it is allowed; one that was written elsewhere only where all that there was then is. What another
      * agent of the group wrote is left out where this one may not read what it was made from; the user is asked where
-     * they want to be.
+     * they want to be. So it is with what the user gave before this agent was there, or ran where it does, and with
+     * what was made from it: the user is asked once for all of that.
      */
     override fun outgoing(messages: List<Message>): List<Message> {
         var left = false
+        val given = LinkedHashMap<String, String>().apply { messages.forEach { putAll(ToolJson.used(it)) } }
+        val open = given.filterKeys { things?.had(it) == null }
+        val yes = open.isNotEmpty() && things?.ask(open) == true
+        val not = given.keys.filter { id -> if (id in open) !yes else things?.had(id) != true }.toSet()
+        given.forEach { (id, name) -> if (id !in not) { files[id] = name; read = true; outside = true } }
         fun may(m: Message, kinds: Set<Capability>, own: Boolean) =
             kinds.all { r -> here(m, r) || (rule(r) == Rule.ALLOW || (rule(r) == Rule.ASK && own)) && among(m, r, whose(r), within) }
-        return messages.map { m ->
+        return messages.map { one ->
+            val used = ToolJson.used(one).keys
+            val m = if (one.parts.isEmpty() || used.none { it in not }) one else { left = true; one.copy(parts = one.parts.map { if (it.id in not) Part("", Give.LEFT_OUT) else it }) }
+            val lacks = ToolJson.things(one).isEmpty() && used.any { it in not }
             val found = ToolJson.reads(m)
             if (found.any { it in Capability.MESSAGES }) this.messages = true
             val name = if (group == null) null else ToolJson.agent(m)
@@ -223,7 +248,7 @@ class ToolGuard(
                 // what a tool of an MCP server gave another agent at this one's own place, that place has already
                 val ask = what.filterKeys { !here(m, it) && rule(it) == Rule.ASK && (it != Capability.MCP || !agent.there(ToolJson.by(m))) }
                 if (no) group!!.left(m, what)
-                if (no || ask.isNotEmpty() && !group!!.hand(m, ask)) { left = true; return@map ToolJson.quotedNothing(m, JSONObject().put("agent", name).put("text", LEFT_OUT_OTHER).toString()) }
+                if (no || lacks || ask.isNotEmpty() && !group!!.hand(m, ask)) { left = true; return@map ToolJson.quotedNothing(m, JSONObject().put("agent", name).put("text", LEFT_OUT_OTHER).toString()) }
                 others += name
             }
             if (group != null && ToolJson.isSummary(m)) others += ToolJson.agents(m)
@@ -231,8 +256,8 @@ class ToolGuard(
             if (found.isNotEmpty()) read = true
             val own = agent.has(ToolJson.by(m))
             when {
-                m.role == Message.TOOL -> if (may(m, found, own)) m else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
-                ToolJson.isSummary(m) -> if (may(m, if (own) ToolJson.inside(m) else found, own)) m else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
+                m.role == Message.TOOL -> if (lacks) { left = true; m.copy(content = LEFT_OUT, parts = emptyList()) } else if (may(m, found, own)) m else { left = true; withheld = true; m.copy(content = LEFT_OUT, parts = emptyList()) }
+                ToolJson.isSummary(m) -> if (lacks) { left = true; m.copy(content = LEFT_OUT) } else if (may(m, if (own) ToolJson.inside(m) else found, own)) m else { left = true; withheld = true; m.copy(content = LEFT_OUT) }
                 m.role == Message.ASSISTANT && left && !own ->
                     Message(m.role, if (m.content.isEmpty()) "" else LEFT_OUT, ToolJson.calls(ToolJson.calls(m).map { it.copy(arguments = "{}") }))
                 else -> m
@@ -258,15 +283,20 @@ class ToolGuard(
  * What an app that searches the AI chats may see of them: an answer can hold the messages it was made from, so a hit
  * in a chat after messages were read there is given only to an app that may search those messages itself, of all the
  * people they are from. What stands beside a conversation with people was made from its messages, the user's questions as
- * well ([ToolJson.marks]); what an MCP server gave does not count, as in any chat.
+ * well ([ToolJson.marks]); what an MCP server gave does not count, as in any chat. What the user gave the agents is for
+ * them alone: from there on an app finds nothing, until the agents forgot it ([cleared]: up to which messages they did).
  */
-class Readback(private val gate: Gate, private val app: Subject, private val within: (String, List<People>) -> Boolean, private val chat: (Long) -> List<Stored>) {
+class Readback(private val gate: Gate, private val app: Subject, private val within: (String, List<People>) -> Boolean, private val cleared: (Long) -> List<Long> = { emptyList() }, private val chat: (Long) -> List<Stored>) {
     private val chats = HashMap<Long, List<Stored>>()
+    private val gave = HashMap<Long, List<Long>>()
 
     /** Whether [message] of [chat] may be shown to the app. */
     fun may(chat: Long, message: Long): Boolean {
         if (app === Self) return true
-        val reads = chats.getOrPut(chat) { this.chat(chat).filter { kinds(it.message).isNotEmpty() } }.filter { it.id <= message }
+        val all by lazy { this.chat(chat) }
+        val since = cleared(chat).filter { it < message }.maxOrNull() ?: 0
+        if (gave.getOrPut(chat) { all.filter { ToolJson.used(it.message).isNotEmpty() }.map { it.id } }.any { it in since + 1..message }) return false
+        val reads = chats.getOrPut(chat) { all.filter { kinds(it.message).isNotEmpty() } }.filter { it.id <= message }
         return reads.flatMap { kinds(it.message).keys }.toSet().all { c ->
             // what Glance found, Glance has
             if (c == Capability.PHONE) (app as? AppSubject)?.glance == true else gate.now(app, c) == Rule.ALLOW &&

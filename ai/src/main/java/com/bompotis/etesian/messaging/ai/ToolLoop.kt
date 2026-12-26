@@ -9,7 +9,7 @@ import com.bompotis.etesian.messaging.access.Guard
  * [MAX_ROUNDS] go by, or [call] is cancelled.
  *
  * A server that refuses the tools (a 400 that names them: an old Ollama, a model without tool support) is asked
- * again once without them; [Listener.toolsDropped] says so.
+ * again once without them; [Listener.toolsDropped] says so. So it is with pictures.
  */
 class ToolLoop(
     private val b: Backend,
@@ -48,8 +48,10 @@ class ToolLoop(
         fun result(call: ToolCall, line: String, result: ToolResult): Message
         /** Another answer starts (after tool results). */
         fun nextAnswer() {}
-        /** The server refused the tools: answered without them. */
-        fun toolsDropped() {}
+        /** The server refused the tools: answered without them, from what this gives instead of [messages]. */
+        fun toolsDropped(messages: List<Message>): List<Message> = messages
+        /** The server, or the model, refused the pictures: answered without them, now and in what follows. */
+        fun picturesDropped() {}
     }
 
     /** Runs the request; [history] ends with the user's message. Throws [AiException] as [Client.turn] does. */
@@ -64,14 +66,15 @@ class ToolLoop(
             if (call.cancelled) return
             // before every request: what the rules no longer let this model have is taken out of the chat it is sent
             fun ask(): Reply {
-                val chat = guard.outgoing(messages)
-                return try {
-                    turn(chat, specs, listener::text)
-                } catch (e: AiException) {
-                    // "too long" may speak of the tools as well
-                    if (specs.isEmpty() || Memory.tooLong(e) || !refusesTools(e)) throw e
-                    specs = emptyList(); listener.toolsDropped()
-                    turn(chat, specs, listener::text)
+                while (true) {
+                    val chat = guard.outgoing(messages)
+                    try { return turn(chat, specs, listener::text) } catch (e: AiException) {
+                        // "too long" may speak of the tools as well
+                        if (Memory.tooLong(e)) throw e
+                        if (!call.cancelled && chat.any { m -> m.parts.any { it.picture != null } } && Give.refusesPictures(e)) { messages = Give.unseen(messages).toMutableList(); listener.picturesDropped() }
+                        else if (specs.isNotEmpty() && refusesTools(e)) { specs = emptyList(); messages = listener.toolsDropped(messages).toMutableList() }
+                        else throw e
+                    }
                 }
             }
             val reply = try { ask() } catch (e: AiException) {

@@ -67,16 +67,18 @@ object AgentStore {
     /** The agent, its conversations, its photo and what it was allowed. In groups its messages stay, with its name and photo. */
     fun remove(ctx: Context, id: String) {
         val store = ChatStore.of(ctx)
-        store.with(id, groups = false).forEach { ChatEngine.halt(it) }
+        store.with(id, groups = false).forEach { ChatEngine.halt(it); Things.forget(ctx, Things.of(it)) }
         store.with(id, groups = true).forEach { ChatEngine.leaves(ctx, it, id) }
         store.remove(id)
-        tidy(ctx)
         Access.gate.forget { key, _ -> key == AgentSubject.PREFIX + id }
+        Beside.left(ctx)
+        tidy(ctx)
         changed()
     }
 
-    /** Photos that nothing shows any more go. */
+    /** Photos that nothing shows any more go, and what the user gave that no message brings. */
     internal fun tidy(ctx: Context) {
+        Things.sweep(ctx)
         val store = ChatStore.of(ctx)
         val used = store.agents().map { it.photo }.toSet() + store.photos()
         // one that was just chosen is saved a moment later

@@ -122,9 +122,10 @@ data class Backend(
 
 /**
  * A message as the APIs keep them: a role ("system", "user", "assistant", "tool") and its text. [extra] is JSON for
- * what is not text: the tool calls an answer made, the call a tool message answers ([ToolJson]).
+ * what is not text: the tool calls an answer made, the call a tool message answers ([ToolJson]). [parts]: what the user gave with
+ * it, for one request ([Give]); never kept.
  */
-data class Message(val role: String, val content: String, val extra: String = "") {
+data class Message(val role: String, val content: String, val extra: String = "", val parts: List<Part> = emptyList()) {
     companion object {
         const val SYSTEM = "system"
         const val USER = "user"

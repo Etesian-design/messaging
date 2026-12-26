@@ -146,13 +146,21 @@ class AccessWords(private val ctx: Context) {
     fun hand(name: String, other: String, caps: Set<Capability>, b: Backend) = ChatEngine.Ask(s(R.string.access_q_hand, name, other),
         listOf(s(R.string.access_q_hand_read, other, list(caps, ", ")), name + ": " + runs(Place.of(b)), s(R.string.access_q_hand_for)).joinToString("\n"), false)
 
+    /** Whether an agent called [name] may have what the user gave before it was there, or ran where it does: [files], by name, and what was made from them. */
+    fun give(name: String, files: List<String>, b: Backend) = ChatEngine.Ask(ctx.resources.getQuantityString(R.plurals.access_q_give, files.size, name, files.size),
+        listOf(names(files), name + ": " + runs(Place.of(b)), s(R.string.access_q_give_for)).joinToString("\n"), false)
+
+    /** "“a.pdf”, “b.jpg” and 3 more". */
+    fun names(all: List<String>): String = all.asReversed().distinct().let { files -> files.take(3).joinToString(", ") { "“$it”" }.let { if (files.size <= 3) it else ctx.resources.getQuantityString(R.plurals.access_and_more, files.size - 3, it, files.size - 3) } }
+
     /**
      * The question in a chat before a tool runs. [recipient]: who else is sent what the call is given; [line]: what it does.
      * In a group, [name]: the agent that wants it, and [by]: the one that asked it to.
      */
     fun ask(q: ToolQuestion, b: Backend, origin: AppSubject?, recipient: String?, line: String, name: String = "", by: String = ""): ChatEngine.Ask {
         val who = listOfNotNull(if (name.isEmpty()) null else if (by.isEmpty()) name else s(R.string.access_q_asked_by, name, by),
-            (q.after - by).takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_after, it.joinToString(", ")) })
+            (q.after - by).takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_after, it.joinToString(", ")) },
+            q.files.takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_read, names(it)) })
         if (q.to != null) return ChatEngine.Ask(s(R.string.access_q_send, q.to.name), (who + address(q.to) + cautions(q.cautions) +
             listOfNotNull(origin?.let { s(R.string.access_q_started, app(it)) })).joinToString("\n"), false, Sending.text(q.call.args().optString("text")))
         val search = q.spec.capability == Capability.TEXTS || q.spec.capability == Capability.PHONE
