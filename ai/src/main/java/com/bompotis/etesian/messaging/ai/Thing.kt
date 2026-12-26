@@ -8,12 +8,14 @@ import org.json.JSONObject
 
 /**
  * Something the user gave to the agents of one conversation: a file, a picture, a text or a web address. [id] names Messaging's own
- * copy of it ([Things]); where it came from is not kept. [size]: of the file it was, in bytes; [chars]: of its text.
+ * copy of it ([Things]); where it came from is not kept, but for what the desktop says of a text: the app it is [from] (its package, and its name
+ * then, [app]) and a [note], such as "Event, today 14:00". [size]: of the file it was, in bytes; [chars]: of its text.
  */
-data class Thing(val id: String, val name: String, val kind: Kind, val mime: String, val size: Long, val chars: Int = 0) {
+data class Thing(val id: String, val name: String, val kind: Kind, val mime: String, val size: Long, val chars: Int = 0, val from: String = "", val app: String = "", val note: String = "") {
     enum class Kind(val id: String) { TEXT("text"), PDF("pdf"), PICTURE("picture"), LINK("web address") }
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("kind", kind.id).put("mime", mime).put("size", size).put("chars", chars)
+        .apply { if (from.isNotEmpty()) put("from", from).put("app", app); if (note.isNotEmpty()) put("note", note) }
 
     companion object {
         /** What one thing may be, as a file. */
@@ -28,7 +30,7 @@ data class Thing(val id: String, val name: String, val kind: Kind, val mime: Str
         private const val NAME_MAX = 80
 
         fun of(o: JSONObject): Thing? = runCatching { Thing(o.getString("id").also { require(Regex("[0-9a-f]{12}").matches(it)) }, o.getString("name"), Kind.entries.first { it.id == o.getString("kind") },
-            o.optString("mime"), o.optLong("size"), o.optInt("chars")) }.getOrNull()
+            o.optString("mime"), o.optLong("size"), o.optInt("chars"), o.optString("from"), o.optString("app"), o.optString("note")) }.getOrNull()
         fun all(a: JSONArray?): List<Thing> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { of(it) } }
 
         /** A name to show and to give on: one line, nothing invisible, nothing that turns the direction of the text, no path; [or] when nothing is left. */

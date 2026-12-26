@@ -171,6 +171,15 @@ object ChatEngine {
         Round.names(l.map { m -> m.agent to (there[m.agent]?.name ?: m.name.ifEmpty { app.getString(R.string.ai_agent_nameless) }) })
     }
 
+    /** What the user said last in the group [chat], and what was answered; null when nothing was since it was cleared. Not on the main thread. */
+    fun exchange(app: Context, chat: Long): Exchange? {
+        val store = ChatStore.of(app); val from = store.newest(chat, users = true)
+        if (from == 0L) return null
+        return Exchange.of(store.since(chat, from), store.points(chat).lastOrNull { it.kind == Point.CLEAR }?.upto ?: 0, names(app, chat), pending(chat) != null, ::live)
+    }
+    /** Whether the user stopped the last turn there. */
+    fun stopped(app: Context, chat: Long) = !busy(chat) && lastStatus[chat] == app.getString(R.string.ai_stopped)
+
     /** Who is in the group now: ids and names. Beside a conversation with people: those that may read it, this moment. */
     fun present(app: Context, chat: Long): Map<String, String> {
         val names = names(app, chat); val store = ChatStore.of(app)
@@ -279,7 +288,7 @@ object ChatEngine {
             val a = AgentStore.get(app, next.agent); val b = a?.let { AgentStore.on(app, it) }
             turn.status = app.getString(R.string.ai_group_writing, name)
             tell(chat) { it.state(chat) }
-            val said = if (a == null || b == null) { note(app, chat, next.agent, app.getString(R.string.ai_group_failed, name, app.getString(R.string.ai_agent_no_service))); null }
+            val said = if (a == null || b == null) { note(app, chat, next.agent, app.getString(R.string.ai_group_failed, name, app.getString(R.string.ai_agent_no_service)), extra = ToolJson.NO_ANSWER); null }
                 else runCatching { run(app, chat, a, b, turn, null, seat = Seat(next, name, names, present)) }.getOrNull()
             synchronized(rounds) {
                 round.spoke(said != null, if (said == null || turn.call.cancelled) emptyList() else Round.addressed(said, present))
@@ -294,8 +303,8 @@ object ChatEngine {
     }
 
     /** A line in the group for the user, about [agent]. */
-    private fun note(app: Context, chat: Long, agent: String, text: String, turn: Long = 0) {
-        val m = Message(Message.NOTE, text)
+    private fun note(app: Context, chat: Long, agent: String, text: String, turn: Long = 0, extra: String = "") {
+        val m = Message(Message.NOTE, text, extra)
         runCatching { ChatStore.of(app).add(chat, m, Who.agent(agent), turn = turn) }.onSuccess { id -> tell(chat) { it.added(Stored(id, chat, m, System.currentTimeMillis(), Who.agent(agent))) } }
     }
 
@@ -811,6 +820,7 @@ object ChatEngine {
             if (answer) {
                 if (keep != null && left.isEmpty() && ToolJson.calls(keep.message).isEmpty()) { store.deleteMessage(lastId); gone = true }
                 else if (keep != null && ToolJson.unfinished(keep.message)) { store.setContent(lastId, left); store.setExtra(lastId, marks) }
+                if (c.cancelled && !gone) store.message(lastId)?.let { store.setExtra(lastId, ToolJson.stopped(it.message.extra)) }
             }
             // what it offers stands with its last words, or in a message of its own
             val h = (offers?.hint() ?: Hint()).let { it.copy(acts = it.acts + offering?.acts.orEmpty()) }.takeIf { answer && !it.silent && store.chat(chat) != null }
@@ -821,7 +831,8 @@ object ChatEngine {
             turn.replyId = 0
             val why = if (c.cancelled) null else if (full) app.getString(R.string.ai_group_full, seat.name) else result.exceptionOrNull()?.let { e ->
                 app.getString(if (answer) R.string.ai_group_failed else R.string.ai_group_not_compacted, seat.name, e.message ?: app.getString(R.string.ai_no_answer)) }
-            (listOfNotNull(why) + notes.map { "${seat.name}: $it" }).forEach { note(app, chat, a.id, it, first) }
+            if (why != null) note(app, chat, a.id, why, first, if (answer) ToolJson.NO_ANSWER else "")
+            notes.forEach { note(app, chat, a.id, "${seat.name}: $it", first) }
             if (guard.withheld && !handed.told()) { store.given(chat, a.id, handed.toJson()) ; note(app, chat, a.id, "${seat.name}: " + app.getString(R.string.access_withheld), first) }
             tell(chat) { if (gone) it.removed(chat, lastId) else it.changed(chat, lastId, left, null); it.state(chat) }
             return left.ifEmpty { if (h == null) null else " " }

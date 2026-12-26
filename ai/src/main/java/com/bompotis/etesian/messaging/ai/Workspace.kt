@@ -74,10 +74,14 @@ object Workspace {
     /** Whether it can be turned on: there is an agent that can answer. */
     fun can(ctx: Context) = AgentStore.main(ctx) != null
 
-    /** On, with the user's main agent in it; or off, with nothing in it but the agents. False when it can't be. */
+    /** On, with nothing and nobody in it; or off: the conversation is an ordinary one from then on, and nothing else is kept. False when it can't be. */
     fun turn(ctx: Context, yes: Boolean): Boolean {
+        if (yes == on(ctx)) return true
         if (yes && !can(ctx)) return false
-        set(ctx) { if (yes) it.copy(on = true) else it.copy(on = false, apps = emptyList()) }
+        // the one there was belongs to the agents in it, unless nobody ever used it
+        val old = now(ctx).chat; val store = ChatStore.of(ctx)
+        val same = yes && old > 0 && store.chat(old)?.kind == Chat.GROUP && store.newest(old) == 0L && store.members(old).all { it.gone }
+        set(ctx) { if (yes) Space(on = true, chat = if (same) old else 0) else it.copy(on = false, apps = emptyList()) }
         if (yes) chat(ctx) else Things.forget(ctx, KEY)
         ChatEngine.listChanged()
         return true
@@ -89,11 +93,9 @@ object Workspace {
         if (!s.on) return 0
         val store = ChatStore.of(ctx)
         if (s.chat > 0 && store.chat(s.chat)?.kind == Chat.GROUP) return s.chat
-        val main = AgentStore.main(ctx)
-        val chat = ChatEngine.group(ctx, listOfNotNull(main?.id))
+        val chat = ChatEngine.group(ctx, emptyList())
         ChatEngine.rename(ctx, chat, ctx.getString(R.string.ai_workspace))
         set(ctx) { it.copy(chat = chat, places = emptyMap()) }
-        main?.let { joined(ctx, chat, it.id) }
         return chat
     }
 
@@ -119,6 +121,9 @@ object Workspace {
     internal fun agents(ctx: Context) { if (on(ctx) && AgentStore.all(ctx).isEmpty()) turn(ctx, false) }
 
     // ---- apps ----
+
+    /** What the app [pkg] is called; null when it is not there. */
+    internal fun label(ctx: Context, pkg: String): String? = runCatching { ctx.packageManager.let { pm -> Features.line(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), 40) } }.getOrNull()?.ifEmpty { null }
 
     /** Puts [pkg] in, as it calls itself now; null when it offers nothing, does not answer, or there are too many. */
     fun add(ctx: Context, pkg: String): Feature? {

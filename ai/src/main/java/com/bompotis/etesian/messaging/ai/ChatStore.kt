@@ -422,6 +422,8 @@ class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper
 
     /** The conversation's messages, or its [last] ones, oldest first; in a group each agent's turn together. */
     fun messages(chat: Long, last: Int = Int.MAX_VALUE): List<Stored> = messages("chat = ?", arrayOf(chat.toString()), last)
+    /** The messages from [id] on. */
+    fun since(chat: Long, id: Long): List<Stored> = messages("chat = ? AND id >= ?", arrayOf(chat.toString(), id.toString()))
     fun message(id: Long): Stored? = messages("id = ?", arrayOf(id.toString())).firstOrNull()
     /** The newest message, or the newest the user wrote; 0: none. */
     fun newest(chat: Long, users: Boolean = false): Long = readableDatabase.rawQuery("SELECT IFNULL(MAX(id), 0) FROM messages WHERE chat = ?" +

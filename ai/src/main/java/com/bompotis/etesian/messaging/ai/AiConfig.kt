@@ -53,6 +53,8 @@ object Ai {
     interface Host {
         /** The agent's photo or letter tile, as contacts have it. */
         fun tile(ctx: Context, a: Agent): android.graphics.drawable.Drawable?
+        /** The same as a bitmap, [px] wide. Never on the main thread. */
+        fun face(ctx: Context, a: Agent, px: Int): android.graphics.Bitmap?
         /** Opens a conversation with an agent, by its number. */
         fun chat(ctx: Context, chat: Long): android.content.Intent
         /** The picture of the app in a conversation. */

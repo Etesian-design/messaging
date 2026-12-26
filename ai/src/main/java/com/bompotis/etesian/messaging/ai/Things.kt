@@ -130,8 +130,8 @@ object Things {
     /** The same for every conversation with people that is [gone]. */
     fun forget(ctx: Context, gone: (String) -> Boolean) = synchronized(this) { load(ctx); chips.keys.filter { it.startsWith("beside:") && gone(it.removePrefix("beside:")) } }.forEach { forget(ctx, it) }
 
-    /** Something from outside: a file by its content address, or a text; [title]: what the text is called, where it has a name. */
-    class Source(val uri: Uri? = null, val text: String = "", val title: String = "")
+    /** Something from outside: a file by its content address, or a text; [title]: what the text is called, where it has a name; [from], [app] and [note]: see [Thing]. */
+    class Source(val uri: Uri? = null, val text: String = "", val title: String = "", val from: String = "", val app: String = "", val note: String = "")
 
     /**
      * Puts [all] above the text field of the conversation [key], each as a chip that is copied now. [over] is run on the main
@@ -160,8 +160,9 @@ object Things {
                 synchronized(this) {
                     // taken away meanwhile: the file goes with the next sweep
                     val l = chips[key]; val at = l?.indexOfFirst { it.id == c.id } ?: -1
-                    val twin = if (key == Workspace.KEY && at >= 0) r.thing?.let { t -> l!!.any { o -> o.thing?.let { it.name == t.name && it.kind == t.kind && it.size == t.size && it.chars == t.chars && same(file(app, it.id), file(app, t.id)) } == true } } else null
-                    if (twin == true) l!!.removeAt(at)
+                    val twin = if (key == Workspace.KEY && at >= 0) r.thing?.let { t -> l!!.indexOfFirst { o -> o.thing?.let { it.name == t.name && it.from == t.from && it.kind == t.kind && it.size == t.size && it.chars == t.chars && same(file(app, it.id), file(app, t.id)) } == true } } ?: -1 else -1
+                    // what was said of it may be newer
+                    if (twin >= 0) { l!![twin].let { o -> l[twin] = Chip(o.id, o.name, o.size, o.thing!!.copy(note = r.thing!!.note)) }; l.removeAt(at); runCatching { save(app) } }
                     else if (at >= 0) { l!![at] = r.thing?.let { Chip(c.id, it.name, it.size, it) } ?: Chip(c.id, if (s.uri != null && name == c.name) app.getString(R.string.ai_thing_file) else name, size, why = r.why); runCatching { save(app) } }
                     held -= id
                 }
@@ -186,7 +187,7 @@ object Things {
             if (s.text.length > Thing.MOST_CHARS) throw Refused(Why.BIG)
             val url = Thing.address(s.text); val t = url ?: s.text
             file(ctx, id).writeText(t)
-            return Thing(id, nameOf(ctx, s), if (url != null) Thing.Kind.LINK else Thing.Kind.TEXT, "text/plain", t.toByteArray().size.toLong(), t.length)
+            return Thing(id, nameOf(ctx, s), if (url != null) Thing.Kind.LINK else Thing.Kind.TEXT, "text/plain", t.toByteArray().size.toLong(), t.length, s.from, s.app, s.note)
         }
         val got = fetch(ctx, s.uri, id)
         val raw = got.file

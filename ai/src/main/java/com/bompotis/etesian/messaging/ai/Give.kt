@@ -52,6 +52,7 @@ object Give {
         (if (tools) (room * 3 / 10).coerceIn(600, 6000) else room.coerceIn(1000, 20_000)).let { if (things <= 2) it else (it * 2 / things).coerceAtLeast(300) }
 
     private fun about(t: Thing) = JSONObject().put("item", t.id).put("name", t.name).put("kind", t.kind.id)
+        .apply { if (t.app.isNotEmpty()) put("from", t.app); if (t.note.isNotEmpty()) put("about", t.note) }
 
     /** [text]: what it says; null when it is not there any more. [most]: see [most]. [picture]: for a model that may see it. */
     fun part(t: Thing, text: String?, most: Int, tools: Boolean, picture: Picture? = null): Part {

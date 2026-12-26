@@ -71,7 +71,7 @@ index 0000000..b0bd3d3
 +    android:textColor="#FF191919"
 +    android:textSize="15sp" />
 diff --git a/res/layout/etesian_chat_activity.xml b/res/layout/etesian_chat_activity.xml
-index 773b5a6..d4b5d3c 100644
+index 773b5a6..a0c0da5 100644
 --- a/res/layout/etesian_chat_activity.xml
 +++ b/res/layout/etesian_chat_activity.xml
 @@ -144,6 +144,13 @@
@@ -88,6 +88,16 @@ index 773b5a6..d4b5d3c 100644
      <!-- what the user gives to the agents here with the next message -->
      <com.android.messaging.etesian.give.GiveRow
          android:id="@+id/chat_give"
+@@ -180,7 +187,8 @@
+             <TextView
+                 android:id="@+id/chat_tag"
+                 android:layout_width="wrap_content"
+-                android:layout_height="22dp"
++                android:layout_height="wrap_content"
++                android:minHeight="22dp"
+                 android:layout_gravity="center_vertical"
+                 android:layout_marginStart="12dp"
+                 android:maxWidth="96dp"
 diff --git a/res/layout/etesian_chat_message.xml b/res/layout/etesian_chat_message.xml
 index 07b618b..54a8d65 100644
 --- a/res/layout/etesian_chat_message.xml
@@ -107,6 +117,20 @@ index 07b618b..54a8d65 100644
          <TextView
              android:id="@+id/message_status"
              style="@style/ConversationMessageStatus"
+diff --git a/res/layout/etesian_chat_title.xml b/res/layout/etesian_chat_title.xml
+index 8eab40c..79eb259 100644
+--- a/res/layout/etesian_chat_title.xml
++++ b/res/layout/etesian_chat_title.xml
+@@ -26,7 +26,8 @@
+     <TextView
+         android:id="@+id/chat_title_badge"
+         android:layout_width="wrap_content"
+-        android:layout_height="24dp"
++        android:layout_height="wrap_content"
++        android:minHeight="24dp"
+         android:layout_toStartOf="@id/chat_via_cloud_companion"
+         android:layout_alignWithParentIfMissing="true"
+         android:layout_centerVertical="true"
 diff --git a/res/layout/etesian_space.xml b/res/layout/etesian_space.xml
 new file mode 100644
 index 0000000..4acd1a9
@@ -165,15 +189,16 @@ index 0000000..4acd1a9
 +        android:textSize="13sp" />
 +</merge>
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index b0fc5e2..035e31a 100644
+index b0fc5e2..e5285b3 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -860,6 +860,14 @@
+@@ -860,6 +860,15 @@
      <string name="etesian_give_no_pdf">PDF files can\'t be read on this version of Android.</string>
      <string name="etesian_give_gone">It could not be copied from the other app.</string>
      <string name="etesian_give_many">Too much for one message: <xliff:g id="number">%1$d</xliff:g> things, or <xliff:g id="size">%2$s</xliff:g>.</string>
 +    <string name="etesian_space_holds">In the workspace: <xliff:g id="things">%1$s</xliff:g></string>
 +    <string name="etesian_space_empty">Nothing is in the workspace yet. On the Etesian desktop you drag apps, texts and files into it.</string>
++    <string name="etesian_space_nobody">There is no agent in the AI workspace yet. On the Etesian desktop, drag Messaging into it and choose agents. You can also add one here, in People &amp; options.</string>
 +    <string name="etesian_space_remembered">What you take out can\'t be read any more. What an agent has read already it remembers until you clear the conversation.</string>
 +    <string name="etesian_space_out">Take <xliff:g id="name">%1$s</xliff:g> out of the workspace</string>
 +    <string name="etesian_space_app">App</string>
@@ -183,7 +208,7 @@ index b0fc5e2..035e31a 100644
      <string name="etesian_give_full">No room left. Clear a conversation in which you gave files.</string>
      <string name="etesian_beside_agents">Agents</string>
      <string name="etesian_beside_row">Agents in this conversation</string>
-@@ -874,6 +882,8 @@
+@@ -874,6 +883,8 @@
      <string name="etesian_hint_place">Show on the map: <xliff:g id="address">%1$s</xliff:g></string>
      <string name="etesian_hint_number">Dial <xliff:g id="number">%1$s</xliff:g></string>
      <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
@@ -193,10 +218,18 @@ index b0fc5e2..035e31a 100644
      <string name="etesian_summarise">Summarise unread messages</string>
      <string name="etesian_summary_title">Summary by <xliff:g id="agent">%1$s</xliff:g>. Only you see this.</string>
 diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
-index e785701..fef3a25 100644
+index e785701..3582fb9 100644
 --- a/src/com/android/messaging/etesian/AgentThread.kt
 +++ b/src/com/android/messaging/etesian/AgentThread.kt
-@@ -57,7 +57,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+@@ -32,6 +32,7 @@ import com.bompotis.etesian.messaging.ai.Thing
+ import com.bompotis.etesian.messaging.ai.Things
+ import com.bompotis.etesian.messaging.ai.ToolJson
+ import com.bompotis.etesian.messaging.ai.Who
++import com.bompotis.etesian.messaging.ai.Workspace
+ import java.util.concurrent.Executors
+ 
+ /**
+@@ -57,7 +58,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
                  "note" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, text, st.created)
                  "tool" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, if (r[4] != 0) text + " · " + ctx.getString(R.string.etesian_ai_tool_failed) else text, st.created, detail = r[3] as String)
                  "user" -> ChatThread.Line(st.id, ChatThread.Side.OUT, text, st.created, things = ToolJson.things(st.message))
@@ -205,7 +238,7 @@ index e785701..fef3a25 100644
              }
          }
      }
-@@ -140,7 +140,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+@@ -140,7 +141,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
              asked?.takeIf { st.answers != it.id }?.let { why(it); asked = null }
              mark(st.at)
              val line = line(st, names) ?: continue
@@ -214,6 +247,27 @@ index e785701..fef3a25 100644
              else if (!group && ChatEngine.live(st.id) != null) lines += ChatThread.Line(st.id, line.side, app.getString(R.string.etesian_ai_writing), line.time, line.sender, dim = true)
              if (ToolJson.app(st.message) != null) asked = st
          }
+@@ -155,7 +156,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+         val status = ChatEngine.status(chat)
+         if (busy) return ChatThread.Now(status.ifEmpty { app.getString(R.string.etesian_ai_writing) }, true, ChatEngine.pending(chat), open = group)
+         if (group) {
+-            if (present.isEmpty()) return ChatThread.Now(app.getString(R.string.etesian_group_empty), choices = listOf(R.string.action_people_and_options to { s -> options(s) }))
++            if (present.isEmpty()) return ChatThread.Now(app.getString(if (Workspace.of(app, chat)) R.string.etesian_space_nobody else R.string.etesian_group_empty), choices = listOf(R.string.action_people_and_options to { s -> options(s) }))
+             val w = ChatEngine.waiting(app, chat) ?: return ChatThread.Now(status)
+             val who = w.names.joinToString(", ")
+             return ChatThread.Now(if (w.paused) app.getString(R.string.etesian_group_paused, Round.MOST, who) else listOf(status, app.getString(R.string.etesian_group_waiting, who)).filter { it.isNotEmpty() }.joinToString("\n"),
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index d3b7443..629c0a3 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -78,6 +78,7 @@ object AiChats : ChatSource {
+         Ai.init(a)
+         Ai.host = object : Ai.Host {
+             override fun tile(ctx: Context, a: Agent) = Tile(ctx, picture(ctx, a))
++            override fun face(ctx: Context, a: Agent, px: Int) = Tile.read(ctx, picture(ctx, a), px)
+             override fun chat(ctx: Context, chat: Long) = ChatActivity.agent(ctx, chat)
+             override fun app(ctx: Context, chat: Chat) = Tile(ctx, picture(ctx, chat))
+             override fun access(ctx: Context, agent: String) = AccessSettingsActivity.page(ctx, Who.agent(agent))
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
 index 03f2505..43b4c40 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
@@ -427,10 +481,10 @@ index 5e00358..5ecd0e6 100644
          fun sources(c: ClipData?): List<Things.Source> = if (c == null) emptyList() else (0 until c.itemCount).mapNotNull { i ->
 diff --git a/src/com/android/messaging/etesian/give/SpaceRow.kt b/src/com/android/messaging/etesian/give/SpaceRow.kt
 new file mode 100644
-index 0000000..1c6d7c5
+index 0000000..ac21ebb
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/give/SpaceRow.kt
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,113 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -511,7 +565,8 @@ index 0000000..1c6d7c5
 +            Workspace.now(app).apps.map { a -> phone.stamp(a.pkg).let { there -> One("app:" + a.pkg, a.title, app.getString(if (there == null) R.string.etesian_space_gone else R.string.etesian_space_app), there == null,
 +                runCatching { pm.getApplicationIcon(a.pkg) }.getOrNull(), null) { Workspace.remove(it, a.pkg) } } } +
 +            Things.chips(app, Workspace.KEY).map { c -> One("thing:" + c.id, c.name, c.why?.let { Given.reason(app, it, app.getString(R.string.etesian_agents), Workspace.MOST_THINGS, Workspace.MOST_BYTES) }
-+                ?: if (c.busy || c.size <= 0) "" else Formatter.formatShortFileSize(app, c.size), c.why != null, null, c.thing) { Things.remove(it, Workspace.KEY, c.id) } }
++                ?: c.thing?.note?.ifEmpty { null } ?: if (c.busy || c.size <= 0) "" else Formatter.formatShortFileSize(app, c.size), c.why != null,
++                c.thing?.from?.ifEmpty { null }?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }, c.thing) { Things.remove(it, Workspace.KEY, c.id) } }
 +    }
 +
 +    private fun show() {

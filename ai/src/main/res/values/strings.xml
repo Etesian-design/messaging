@@ -122,7 +122,7 @@
     <string name="ai_compact_auto">Compact by itself</string>
     <string name="ai_compact_auto_summary">When a conversation gets long, the older part is summed up for the agent, so it still fits and costs less. You keep all messages.</string>
     <string name="ai_workspace">AI workspace</string>
-    <string name="ai_workspace_note">One conversation with several agents, for the Etesian desktop. There you drag apps, texts and files into it, and every agent in it can use them.</string>
+    <string name="ai_workspace_note">One conversation with several agents, for the Etesian desktop. There you drag agents, apps, texts and files into it, and every agent in it can use what is there.</string>
     <string name="ai_workspace_no_agent">Needs an agent that is set up</string>
     <string name="ai_workspace_off_q">Turn off the AI workspace?</string>
     <string name="ai_workspace_off_text">Everything you put into it is taken out. The conversation stays, as an ordinary one.</string>
@@ -303,7 +303,7 @@
     <string name="access_wish">It would like: %1$s</string>
     <string name="access_only_this">Through Messaging it gets only what you choose here.</string>
     <string name="access_conversations_note">Names and times, of the people chosen for each kind of message. The latest words show only for kinds it may search</string>
-    <string name="access_workspace_note">See what is in it, put things in, take them out, and ask there. What an agent answers is not given to it</string>
+    <string name="access_workspace_note">See what is in it, put things in, take them out, ask there, and show what you asked last and what was answered. It gets nothing older</string>
     <string name="access_phone_note">Notifications are searched only if it may also search every kind of message</string>
     <string name="access_features_note">Only apps you put there, and only in the workspace. They read, or prepare something that you open yourself</string>
     <string name="access_mcp_ask_note">Asks before a tool that changes something, and before every tool once messages were read in the chat</string>

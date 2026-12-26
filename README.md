@@ -46,8 +46,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - In a group each agent keeps to what you allowed it. Where one has read your messages, another gets what it then wrote
   only if it may read those messages too, or you say so when asked. When one agent asks another for something, nothing is
   sent, opened or used on your servers before your yes, and the question says who wanted it.
-- With the Etesian desktop there is an AI workspace: turn it on in Settings → Agents. It is one conversation with the agents you
-  choose. On the desktop you drag apps, texts and files into it, as many as you like, and every agent there can use them:
+- With the Etesian desktop there is an AI workspace: turn it on in Settings → Agents. It is one conversation, empty
+  at first. On the desktop you drag agents, apps, texts and files into it, as many as you like, and every agent there can use what is there:
   look into your Calendar, for one, or prepare a new event, which you save yourself. A line above the text field shows what is
   in it, and ✕ takes it out. From then on it can't be read; what an agent has read already it remembers until you clear the conversation.
 - An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the

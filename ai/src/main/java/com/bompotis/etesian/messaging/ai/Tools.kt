@@ -170,6 +170,12 @@ object ToolJson {
     /** Why an app's request has no answer, or not all of it; null when it has. */
     fun failed(m: Message): String? = runCatching { JSONObject(m.extra).optString("failed") }.getOrNull()?.ifEmpty { null }
     fun failed(extra: String, why: String): String = JSONObject(extra).put("failed", why).toString()
+    /** The extra of a note that says why an agent has no answer, or not all of one; [noAnswer] tells it from the other notes. */
+    const val NO_ANSWER = "{\"no_answer\":true}"
+    fun noAnswer(m: Message) = m.role == Message.NOTE && has(m, "no_answer")
+    /** [extra] of an agent's words that the user stopped. */
+    fun stopped(extra: String): String = JSONObject(extra.ifEmpty { "{}" }).put("stopped", true).toString()
+    fun stopped(m: Message) = m.role == Message.ASSISTANT && has(m, "stopped")
     /** The app that gave an answer to be kept, which nobody saw the agent write; null when the agent wrote it here. */
     fun keptBy(m: Message): String? = if (m.role != Message.ASSISTANT || m.extra.isEmpty()) null else runCatching { JSONObject(m.extra).optString("kept_by") }.getOrNull()?.ifEmpty { null }
     fun keptBy(app: String): String = JSONObject().put("kept_by", app).toString()
