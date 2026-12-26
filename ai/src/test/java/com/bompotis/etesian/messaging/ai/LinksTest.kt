@@ -23,6 +23,17 @@ class LinksTest {
         assertEquals("https://example.org/%E2%80%AEgpj.exe%20x" to "example.org", leads("https://example.org/\u202Egpj.exe x"))
     }
 
+    @Test fun whatLooksWrongWithAnAddress() {
+        fun say(a: String) = Links.suspect(a).joinToString(" ") { r -> r.why.name.lowercase() + if (r.why == Links.Why.PRETENDS) ":" + r.name else "" }.ifEmpty { "-" }
+        val rows = File("src/test/suspect.txt").readLines().filter { it.isNotEmpty() && !it.startsWith("#") }.map { it.split('\t') }
+        assertTrue(rows.size > 40)
+        for ((address, reasons) in rows) {
+            assertEquals(address, reasons, say(address))
+            assertEquals(address, reasons, say(Links.whole(address)!!))
+        }
+        for (a in listOf("", "https://", "https://xn--/", "https://xn--99999999.example/", "https://.../")) Links.suspect(a)
+    }
+
     @Test fun whatIsNoAddressOfTheWeb() {
         for (a in listOf("", "https://", "https:///x", "http://:80/", "https://u@/", "file:///sdcard/x", "javascript:alert(1)", "intent://x#Intent;end", "example.org", "https://a b.example.org/", "https://a%2eb/"))
             assertNull(a, Links.whole(a))

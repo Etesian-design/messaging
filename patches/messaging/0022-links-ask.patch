@@ -24,15 +24,20 @@ index e4ba17e..b75d5a0 100644
          <activity
              android:name=".etesian.send.HintPickActivity"
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index e5285b3..c6d26f6 100644
+index e5285b3..395f130 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -885,6 +885,11 @@
+@@ -885,6 +885,16 @@
      <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
      <string name="etesian_hint_open"><xliff:g id="what">%1$s</xliff:g>\nOpens <xliff:g id="app">%2$s</xliff:g></string>
      <string name="etesian_hint_app_gone"><xliff:g id="app">%1$s</xliff:g> can\'t open that any more</string>
 +    <!-- Etesian: before a link in a message opens (etesian/LinkActivity) -->
 +    <string name="etesian_link_q">Open this link?</string>
++    <string name="etesian_link_careful">Be careful with this link</string>
++    <string name="etesian_link_pretends">It begins with “<xliff:g id="name">%1$s</xliff:g>”, but it does not lead there.</string>
++    <string name="etesian_link_letters">Its name has letters of another alphabet that look like Latin ones.</string>
++    <string name="etesian_link_number">It leads to a number and not to a name. Links to real sites hardly ever do.</string>
++    <string name="etesian_link_home">It leads to a device in your own network, such as your router.</string>
 +    <string name="etesian_link_text">Links can be harmful, whoever sends them: people you know and agents can be tricked or hacked too. Open it only if you expected it and know this site.</string>
 +    <string name="etesian_link_open">Open</string>
 +    <string name="etesian_link_copy">Copy the address</string>
@@ -97,10 +102,10 @@ index 43b4c40..ce3b63a 100644
              v.findViewById<LinearLayout>(R.id.message_acts).apply {
 diff --git a/src/com/android/messaging/etesian/LinkActivity.kt b/src/com/android/messaging/etesian/LinkActivity.kt
 new file mode 100644
-index 0000000..e94a0ee
+index 0000000..34c90d0
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/LinkActivity.kt
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,76 @@
 +// SPDX-License-Identifier: AGPL-3.0-only
 +package com.android.messaging.etesian
 +
@@ -133,8 +138,19 @@ index 0000000..e94a0ee
 +        // no other app's window lies over the question
 +        window.setHideOverlayWindows(true)
 +        val words = SpannableStringBuilder().append(Links.site(to), StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-+            .append("\n" + to.take(600) + (if (to.length > 600) "…" else "") + "\n\n" + getString(R.string.etesian_link_text))
-+        AlertDialog.Builder(this).setTitle(R.string.etesian_link_q).setMessage(words)
++            .append("\n" + to.take(600) + (if (to.length > 600) "…" else "") + "\n\n")
++        val why = Links.suspect(to)
++        for (r in why) {
++            val says = when (r.why) {
++                Links.Why.PRETENDS -> getString(R.string.etesian_link_pretends, r.name)
++                Links.Why.LETTERS -> getString(R.string.etesian_link_letters)
++                Links.Why.NUMBER -> getString(R.string.etesian_link_number)
++                Links.Why.HOME -> getString(R.string.etesian_link_home)
++            }
++            words.append(says, StyleSpan(Typeface.BOLD), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("\n\n")
++        }
++        words.append(getString(R.string.etesian_link_text))
++        AlertDialog.Builder(this).setTitle(if (why.isEmpty()) R.string.etesian_link_q else R.string.etesian_link_careful).setMessage(words)
 +            .setPositiveButton(R.string.etesian_link_open) { _, _ ->
 +                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(to)).addCategory(Intent.CATEGORY_BROWSABLE)) }
 +                catch (e: ActivityNotFoundException) { Toast.makeText(this, R.string.etesian_hint_no_app, Toast.LENGTH_SHORT).show() }

@@ -51,7 +51,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   look into your Calendar, for one, or prepare a new event, which you save yourself. A line above the text field shows what is
   in it, and ✕ takes it out. From then on it can't be read; what an agent has read already it remembers until you clear the conversation.
 - A link in a message opens only after a question that shows the site it leads to, whoever sent it: people, agents and
-  contact cards alike.
+  contact cards alike. It warns more clearly when the address looks like a trap: it begins with the name of another site, has
+  letters that look like others, or leads to a number and not to a name. The phone finds that out by itself; nothing is sent anywhere.
 - An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the
   answers stand in a conversation of the app, the agent and you, such as "Glance, News editor". It makes no sound. You
   can read there all that the app sent, and write there yourself; the app does not get to read that.
