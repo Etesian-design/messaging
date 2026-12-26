@@ -296,7 +296,7 @@
     <string name="access_conversations_note">Names and times, of the people chosen for each kind of message. The latest words show only for kinds it may search</string>
     <string name="access_phone_note">Notifications are searched only if it may also search every kind of message</string>
     <string name="access_mcp_ask_note">Asks before a tool that changes something, and before every tool once messages were read in the chat</string>
-    <string name="access_mcp_allow_note">Never asks, also after messages were read in the conversation: what it writes to a server may hold some of them</string>
+    <string name="access_mcp_allow_note">Doesn\'t ask, also after messages were read in the conversation: what it writes to a server may hold some of them. It does ask once the agent has read what you gave it</string>
     <string name="access_leave_note">Texts and emails are only written: you send them</string>
     <string name="access_encrypted_note">What an agent that runs elsewhere reads is no longer private</string>
     <plurals name="access_app_and_others">

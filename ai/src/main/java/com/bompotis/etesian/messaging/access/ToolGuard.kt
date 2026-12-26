@@ -66,7 +66,8 @@ class Gave(val had: (String) -> Boolean?, val ask: (Map<String, String>) -> Bool
  *
  * In a [group] what other agents wrote is given on as a tool's result is: only what this agent may read itself. After it,
  * and in a turn that one of them wanted, everything that acts or sends is asked about, whatever the rule: a text that made
- * one agent do something must not make another do more. Messages to people are asked about in any case.
+ * one agent do something must not make another do more. Messages to people are asked about in any case. So it is once it
+ * has read what the user gave ([Gave]).
  */
 class ToolGuard(
     private val gate: Gate,
@@ -111,7 +112,8 @@ class ToolGuard(
     private val others = LinkedHashSet<String>()
     /** What the user gave that this one has read of, by id: names. */
     private val files = LinkedHashMap<String, String>()
-    private val strict get() = beside != null || group != null && (group.by.isNotEmpty() || others.isNotEmpty())
+    /** What it writes may be somebody else's doing: whatever acts is asked about, also where the rule is to allow. */
+    private val strict get() = beside != null || files.isNotEmpty() || group != null && (group.by.isNotEmpty() || others.isNotEmpty())
     /** Something found earlier was left out of what this model was sent. */
     @Volatile var withheld = false
         private set
