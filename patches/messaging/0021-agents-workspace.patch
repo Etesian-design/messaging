@@ -427,7 +427,7 @@ index 5e00358..5ecd0e6 100644
          fun sources(c: ClipData?): List<Things.Source> = if (c == null) emptyList() else (0 until c.itemCount).mapNotNull { i ->
 diff --git a/src/com/android/messaging/etesian/give/SpaceRow.kt b/src/com/android/messaging/etesian/give/SpaceRow.kt
 new file mode 100644
-index 0000000..86713c8
+index 0000000..1c6d7c5
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/give/SpaceRow.kt
 @@ -0,0 +1,112 @@
@@ -518,7 +518,7 @@ index 0000000..86713c8
 +        val l = all
 +        visibility = if (l == null) GONE else VISIBLE
 +        if (l == null) return
-+        val only = l.filter { !it.key.startsWith("agent:") }
++        val only = l.filter { !it.key.startsWith("agent:") && !it.refused }
 +        findViewById<TextView>(R.id.space_line).apply {
 +            text = (if (open) "▾ " else "▸ ") + if (only.isEmpty()) context.getString(R.string.etesian_space_empty) else context.getString(R.string.etesian_space_holds, Given.words(only.map { it.name }))
 +            contentDescription = text.drop(2)
