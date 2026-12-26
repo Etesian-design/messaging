@@ -1,0 +1,685 @@
+diff --git a/res/layout/etesian_chat_activity.xml b/res/layout/etesian_chat_activity.xml
+index d35ff1c..c309456 100644
+--- a/res/layout/etesian_chat_activity.xml
++++ b/res/layout/etesian_chat_activity.xml
+@@ -207,6 +207,23 @@
+         </LinearLayout>
+     </LinearLayout>
+ 
++    <!-- a group: the names that "@" and what follows it can become -->
++    <HorizontalScrollView
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:background="#FFFFFFFF"
++        android:scrollbars="none"
++        android:visibility="gone">
++
++        <LinearLayout
++            android:id="@+id/chat_names"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:orientation="horizontal"
++            android:paddingStart="8dp"
++            android:paddingEnd="8dp" />
++    </HorizontalScrollView>
++
+     <!-- N9 look, as in compose_message_view: the service icon and the text field. -->
+     <LinearLayout
+         android:layout_width="match_parent"
+diff --git a/res/layout/etesian_chat_name.xml b/res/layout/etesian_chat_name.xml
+new file mode 100644
+index 0000000..f044a70
+--- /dev/null
++++ b/res/layout/etesian_chat_name.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    SPDX-FileCopyrightText: 2026 Etesian
++    SPDX-License-Identifier: Apache-2.0
++-->
++<!-- Etesian: a name offered after "@" in a group (ChatActivity) -->
++<Button xmlns:android="http://schemas.android.com/apk/res/android"
++    style="?android:attr/borderlessButtonStyle"
++    android:layout_width="wrap_content"
++    android:layout_height="wrap_content"
++    android:maxWidth="240dp"
++    android:ellipsize="end"
++    android:singleLine="true"
++    android:textAllCaps="false"
++    android:textColor="@color/n9_blue" />
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index cc26a73..a905e94 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -794,6 +794,16 @@
+     <string name="etesian_agent_clear">Clear</string>
+     <string name="etesian_agent_clear_q">Clear the conversation?</string>
+     <string name="etesian_agent_clear_text"><xliff:g id="agent">%1$s</xliff:g> forgets everything said here so far.</string>
++    <string name="etesian_group_new">New group</string>
++    <string name="etesian_group_new_summary">Several agents and you in one conversation</string>
++    <string name="etesian_group_two">Choose two or more agents</string>
++    <string name="etesian_group_agents_only">Only agents can be in this group</string>
++    <string name="etesian_group_cleared">Nobody here remembers anything from above</string>
++    <string name="etesian_group_clear_text">Every agent in the group forgets everything said here so far.</string>
++    <string name="etesian_group_empty">There is no agent in this group. Add one in People &amp; options.</string>
++    <string name="etesian_group_paused">Paused after <xliff:g id="number">%1$d</xliff:g> messages. Still to speak: <xliff:g id="agents">%2$s</xliff:g></string>
++    <string name="etesian_group_waiting">Still to speak: <xliff:g id="agents">%1$s</xliff:g></string>
++    <string name="etesian_group_go_on">Go on</string>
+     <string name="etesian_agent_clear_also">Also delete the messages</string>
+     <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
+     <string name="etesian_by_assistant">By the assistant</string>
+diff --git a/src/com/android/messaging/etesian/AgentNotifier.kt b/src/com/android/messaging/etesian/AgentNotifier.kt
+index 4d9ec9c..4fca6b4 100644
+--- a/src/com/android/messaging/etesian/AgentNotifier.kt
++++ b/src/com/android/messaging/etesian/AgentNotifier.kt
+@@ -26,6 +26,7 @@ import com.bompotis.etesian.messaging.ai.Chat
+ import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.ChatStore
+ import com.bompotis.etesian.messaging.ai.ToolJson
++import com.bompotis.etesian.messaging.ai.Who
+ import java.util.concurrent.Executors
+ 
+ /**
+@@ -43,32 +44,40 @@ object AgentNotifier {
+ 
+     private fun nm(ctx: Context) = ctx.getSystemService(NotificationManager::class.java)
+ 
+-    /** [asks]: it waits for an answer to a question. Any thread. */
+-    fun news(ctx: Context, chat: Long, asks: Boolean) {
++    /** [asks]: it waits for an answer to a question; [more]: not the first in a group since the user wrote, so it makes no sound of its own. Any thread. */
++    fun news(ctx: Context, chat: Long, asks: Boolean, more: Boolean = false) {
+         if (AiChats.open != chat) io.execute {
+             if (AiChats.open == chat) return@execute
+             if (!asks) { ChatStore.of(ctx).unread(chat); AiChats.refresh() }
+-            show(ctx, chat, asks)
++            show(ctx, chat, asks, more = more)
+         }
+     }
+     fun cancel(ctx: Context, chat: Long) { io.execute { nm(ctx).cancel(TAG, chat.toInt()) } }
+ 
+     /** [quiet]: what is there changed by the user's own hand. */
+-    internal fun show(ctx: Context, chat: Long, asks: Boolean, quiet: Boolean = false) {
++    internal fun show(ctx: Context, chat: Long, asks: Boolean, quiet: Boolean = false, more: Boolean = false) {
+         val store = ChatStore.of(ctx)
+         val c = store.chat(chat) ?: return
+-        val a = AgentStore.get(ctx, c.agent) ?: return
+-        val lines = store.messages(chat, 60).filter { it.answers == 0L && ToolJson.app(it.message) == null }.mapNotNull { AgentThread.line(ctx, it, a.name) }.filter { it.side != ChatThread.Side.NOTE && it.text.isNotEmpty() }
++        if (c.muted) { nm(ctx).cancel(TAG, chat.toInt()); return }
++        val group = c.kind == Chat.GROUP
++        val faces = if (group) AiChats.faces(ctx, chat) else AiChats.face(ctx, AgentStore.get(ctx, c.agent) ?: return)
++        val names = faces.associate { Who.agent(it.id) to it.name }
++        val name = if (group) AiChats.name(ctx, c, null, faces.filter { !it.gone }.map { it.name }) else AiChats.name(ctx, c, AgentStore.get(ctx, c.agent))
++        val lines = store.messages(chat, 60).filter { it.answers == 0L && ToolJson.app(it.message) == null }.mapNotNull { AgentThread.line(ctx, it, names[it.sender] ?: faces.first().name) }.filter { it.side != ChatThread.Side.NOTE && it.text.isNotEmpty() }
+         val last = lines.indexOfLast { it.side == ChatThread.Side.OUT }
+         val news = if (quiet) lines.takeLast(2) else lines.drop(last + 1).takeLast(LINES)
+         val question = if (asks) ChatEngine.pending(chat)?.title else null
+         // it stopped without a word: the conversation says why
+         val said = if (news.isEmpty() && question == null) ChatEngine.status(chat).ifEmpty { return } else null
+         val px = (48 * ctx.resources.displayMetrics.density).toInt()
+-        val it = Person.Builder().setName(a.name).setKey("agent:${a.id}").setBot(true).setIcon(Tile.read(ctx, AiChats.picture(ctx, a), px)?.let(IconCompat::createWithBitmap)).build()
++        val people = HashMap<String, Person>()
++        fun person(name: String) = people.getOrPut(name) { faces.firstOrNull { it.name == name }.let { f ->
++            Person.Builder().setName(name).setKey("agent:${f?.id}").setBot(true).setIcon(f?.let { Tile.read(ctx, AiChats.picture(it), px) }?.let(IconCompat::createWithBitmap)).build() } }
++        // a question, or why there is no answer: in a group it says itself who wants what
++        val it = person(if (group) name else faces.first().name)
+         val style = NotificationCompat.MessagingStyle(Person.Builder().setName(ctx.getString(R.string.etesian_agent_me)).setKey("me").build())
+-        if (c.kind == Chat.APP) style.setConversationTitle(AiChats.name(ctx, c, a)).setGroupConversation(true)
+-        news.forEach { l -> style.addMessage(if (l.html.isEmpty()) l.text else Html.fromHtml(l.html, Html.FROM_HTML_MODE_COMPACT).toString().trim(), l.time, if (l.side == ChatThread.Side.OUT) null else it) }
++        if (c.kind == Chat.APP || group) style.setConversationTitle(name).setGroupConversation(true)
++        news.forEach { l -> style.addMessage(if (l.html.isEmpty()) l.text else Html.fromHtml(l.html, Html.FROM_HTML_MODE_COMPACT).toString().trim(), l.time, if (l.side == ChatThread.Side.OUT) null else if (group) person(l.sender) else it) }
+         (question ?: said)?.let { q -> style.addMessage(q, System.currentTimeMillis(), it) }
+         val n = chat.toInt()
+         fun act(what: String, change: Boolean) = PendingIntent.getBroadcast(ctx, n, Intent(ctx, AgentReceiver::class.java).setAction(what)
+@@ -76,7 +85,7 @@ object AgentNotifier {
+             .setData(Uri.fromParts("agent", chat.toString(), null)).putExtra(CHAT, chat),
+             PendingIntent.FLAG_UPDATE_CURRENT or if (change) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
+         val b = NotificationCompat.Builder(ctx, OwnChats.channel(ctx)).setSmallIcon(R.drawable.ic_sms_light).setStyle(style)
+-            .setSubText(ctx.getString(R.string.etesian_agent)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true).setSilent(quiet)
++            .setSubText(ctx.getString(R.string.etesian_agent)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true).setSilent(quiet).setOnlyAlertOnce(more)
+             .setContentIntent(PendingIntent.getActivity(ctx, n, ChatActivity.agent(ctx, chat).setData(Uri.fromParts("agent", chat.toString(), null)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+         if (!asks && !quiet) {
+             b.addAction(NotificationCompat.Action.Builder(0, ctx.getString(R.string.etesian_agent_reply), act(REPLY, true))
+diff --git a/src/com/android/messaging/etesian/AgentPicks.kt b/src/com/android/messaging/etesian/AgentPicks.kt
+index 22109a6..cce7573 100644
+--- a/src/com/android/messaging/etesian/AgentPicks.kt
++++ b/src/com/android/messaging/etesian/AgentPicks.kt
+@@ -31,13 +31,14 @@ import com.bompotis.etesian.messaging.ai.Agent
+ import com.bompotis.etesian.messaging.ai.AgentStore
+ import com.bompotis.etesian.messaging.ai.Ai
+ import com.bompotis.etesian.messaging.ai.AiSettingsFragment
++import com.bompotis.etesian.messaging.ai.ChatEngine
+ import com.bompotis.etesian.messaging.ai.ChatStore
+ import java.text.Collator
+ 
+ /**
+  * Etesian: agents where the user says whom a new message is for ("To:"), beside the contacts: found by their names as
+- * one types, and in a tab of their own. Choosing one opens the conversation with it. They are in no group with people,
+- * so they are offered only for the first recipient.
++ * one types, and in a tab of their own. Choosing one opens the conversation with it; "New group" there lets one choose
++ * several. They are in no group with people, so they are offered only for the first recipient.
+  */
+ object AgentPicks {
+     /** No contact has it, nor any other entry of Messaging's own (ContactRecipientEntryUtils). */
+@@ -73,29 +74,55 @@ object AgentPicks {
+     @JvmStatic fun chosen(to: Spanned): String? = to.getSpans(0, to.length, DrawableRecipientChip::class.java).firstOrNull { it.entry?.let(::isAgent) == true }?.entry?.destination
+ 
+     /** The conversation with an agent, in the place of the screen it was chosen on; words that were to be sent wait in its text field. */
+-    @JvmStatic fun open(a: Activity, agent: String) {
++    @JvmStatic fun open(a: Activity, agent: String) = begin(a) { ChatStore.of(it).conversation(agent) }
++    /** A new group of the [agents]. */
++    fun group(a: Activity, agents: List<String>) = begin(a) { ChatEngine.group(it, agents) }
++
++    private fun begin(a: Activity, make: (Context) -> Long) {
+         val app = a.applicationContext
+         val words = draft(a)?.messageText.orEmpty()
+         AiChats.init(app)
+         Thread {
+-            val chat = ChatStore.of(app).conversation(agent)
++            val chat = make(app)
+             if (words.isNotEmpty()) { Drafts.begin(AiChats.id(chat), words); ChatStore.of(app).begin(chat) }
+             a.runOnUiThread { if (!a.isFinishing) { a.startActivity(ChatActivity.agent(a, chat)); a.finish() } }
+         }.start()
+     }
+ }
+ 
+-/** The tab of the agents, with the way to a new one. */
+-class AgentsPage(private val a: Activity) : BasePagerViewHolder(), CustomHeaderPagerViewHolder {
++/**
++ * The tab of the agents, with the ways to a new one and to a group of several: that is the same list again, where each
++ * one tapped is ticked ([choosing]). [changed] is told when that begins and with every tick.
++ */
++class AgentsPage(private val a: Activity, private val changed: Runnable) : BasePagerViewHolder(), CustomHeaderPagerViewHolder {
+     private class Row(val entry: RecipientEntry, val agent: Agent, val about: String)
+     private var rows: List<Row> = emptyList()
+     private val host = object : ContactListItemView.HostInterface {
+-        override fun onContactListItemClicked(i: ContactListItemData, v: ContactListItemView) = AgentPicks.open(a, i.recipientEntry.destination)
+-        override fun isContactSelected(i: ContactListItemData) = false
++        override fun onContactListItemClicked(i: ContactListItemData, v: ContactListItemView) = i.recipientEntry.destination.let { if (choosing) toggle(it) else AgentPicks.open(a, it) }
++        override fun isContactSelected(i: ContactListItemData) = i.recipientEntry.destination in chosen
+     }
+ 
++    /** Whether several are being chosen for a group, and which ones, in that order. */
++    var choosing = false
++        private set
++    private val chosen = LinkedHashSet<String>()
++    fun chosen() = ArrayList(chosen)
++    /** A group is being put together, with [agents] so far. */
++    fun choosing(agents: List<String>) { choosing = true; chosen += agents; invalidate(); changed.run() }
++    val enough get() = chosen.size >= 2
++    private fun toggle(agent: String) { if (!chosen.remove(agent)) chosen += agent; invalidate(); changed.run() }
++    /** One that was found by its name. */
++    fun choose(agent: String) { if (chosen.add(agent)) { invalidate(); changed.run() } }
++    fun done() { if (enough) AgentPicks.group(a, chosen.toList()) }
++
++    /** What stands below the agents. */
++    private class More(val name: Int, val about: Int, val tap: () -> Unit)
++    private val more get() = if (choosing) emptyList() else listOfNotNull(
++        More(R.string.etesian_group_new, R.string.etesian_group_new_summary) { choosing(emptyList()) }.takeIf { rows.size >= 2 },
++        More(R.string.etesian_agent_new, R.string.etesian_agent_new_summary) { a.startActivity(AiSettingsActivity.page(a, AiSettingsFragment.NEW)) })
++
+     private val adapter = object : BaseAdapter() {
+-        override fun getCount() = rows.size + 1
++        override fun getCount() = rows.size + more.size
+         override fun getItem(p: Int): Any? = rows.getOrNull(p)
+         override fun getItemId(p: Int) = p.toLong()
+         override fun getViewTypeCount() = 2
+@@ -107,12 +134,15 @@ class AgentsPage(private val a: Activity) : BasePagerViewHolder(), CustomHeaderP
+             if (r != null) {
+                 v.bind(r.entry, r.agent.name, r.about, host, false, false)
+                 v.setOnClickListener(v)
++                // the tick has holes: its white is the list's
++                if (r.agent.id in chosen) v.findViewById<View>(R.id.contact_icon).visibility = View.INVISIBLE
+             } else {
+-                v.findViewById<TextView>(R.id.contact_name).setText(R.string.etesian_agent_new)
+-                v.findViewById<TextView>(R.id.contact_details).setText(R.string.etesian_agent_new_summary)
++                val m = more[p - rows.size]
++                v.findViewById<TextView>(R.id.contact_name).setText(m.name)
++                v.findViewById<TextView>(R.id.contact_details).setText(m.about)
+                 v.findViewById<View>(R.id.contact_icon).visibility = View.INVISIBLE
+                 v.findViewById<View>(R.id.contact_detail_type).visibility = View.GONE
+-                v.setOnClickListener { a.startActivity(AiSettingsActivity.page(a, AiSettingsFragment.NEW)) }
++                v.setOnClickListener { m.tap() }
+             }
+             return v
+         }
+@@ -136,5 +166,5 @@ class AgentsPage(private val a: Activity) : BasePagerViewHolder(), CustomHeaderP
+         return v
+     }
+ 
+-    override fun getPageTitle(ctx: Context): CharSequence = ctx.getString(R.string.etesian_agents)
++    override fun getPageTitle(ctx: Context): CharSequence = ctx.getString(if (choosing) R.string.etesian_group_two else R.string.etesian_agents)
+ }
+diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
+index ee0ac4a..ee3ca1b 100644
+--- a/src/com/android/messaging/etesian/AgentThread.kt
++++ b/src/com/android/messaging/etesian/AgentThread.kt
+@@ -25,15 +25,18 @@ import com.bompotis.etesian.messaging.ai.ChatStore
+ import com.bompotis.etesian.messaging.ai.Local
+ import com.bompotis.etesian.messaging.ai.Message
+ import com.bompotis.etesian.messaging.ai.Point
++import com.bompotis.etesian.messaging.ai.Round
+ import com.bompotis.etesian.messaging.ai.Stored
+ import com.bompotis.etesian.messaging.ai.ToolJson
++import com.bompotis.etesian.messaging.ai.Who
+ import java.util.concurrent.Executors
+ 
+ /**
+  * Etesian: a conversation with an agent on Messaging's conversation screen. Its turns run in ChatEngine, away from the
+  * screen, so an answer goes on when the screen is left. Beside the messages there are quiet lines: what a tool did, why
+  * an app got no answer, and where the agent's memory was summed up or cleared; those with more to say open when tapped.
+- * With an app in it, it looks as a group does.
++ * With an app in it, it looks as a group does; a group of several agents is one: each writes with name and picture, also
++ * those that have left, and the user can write while one of them does.
+  */
+ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+     companion object {
+@@ -48,6 +51,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+             return when (r[1]) {
+                 // it came from elsewhere: nothing in it is a link
+                 "app" -> ChatThread.Line(st.id, ChatThread.Side.IN, text, st.created, ToolJson.app(st.message).orEmpty(), detail = r[3] as String, plain = true)
++                "note" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, text, st.created)
+                 "tool" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, if (r[4] != 0) text + " · " + ctx.getString(R.string.etesian_ai_tool_failed) else text, st.created, detail = r[3] as String)
+                 "user" -> ChatThread.Line(st.id, ChatThread.Side.OUT, text, st.created)
+                 else -> ChatThread.Line(st.id, ChatThread.Side.IN, text, st.created, by, html = r[6] as String)
+@@ -65,29 +69,38 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+     @Volatile private var said = false
+     @Volatile private var newest = 0L
+     @Volatile private var seen = -1L
+-    override val name get() = info?.let { AiChats.name(app, it, agent) }.orEmpty()
++    /** The agents of a group: all that are or were in it, by name, and who is in it now. */
++    @Volatile private var faces: Map<String, AiChats.Face> = emptyMap()
++    @Volatile private var present: List<String> = emptyList()
++    private val group get() = info?.kind == Chat.GROUP
++    override val name get() = info?.let { AiChats.name(app, it, agent, present) }.orEmpty()
+     // the picture is made as in the list, from the name alone
+-    override fun avatar(who: String): String = if (other(who)) who else agent?.id ?: id
++    override fun avatar(who: String): String = faces[who]?.id ?: if (other(who)) who else agent?.id ?: id
+     override val author get() = agent?.name
+-    override val room get() = info?.kind == Chat.APP
++    override val room get() = info?.kind == Chat.APP || group
++    override val names: List<String> get() = if (group) present else emptyList()
+     /** Whether that is the app's name. */
+     private fun other(who: String) = room && who != agent?.name
+-    override fun photo(who: String): Uri? = (if (other(who)) info?.let { AiChats.appPhoto(app, it) }.orEmpty() else AiChats.photo(app, agent)).takeIf { it.isNotEmpty() }?.let(Uri::parse)
++    override fun photo(who: String): Uri? = if (group) faces[who]?.photo?.takeIf { it.isNotEmpty() }?.let(Uri::parse) else (if (other(who)) info?.let { AiChats.appPhoto(app, it) }.orEmpty() else AiChats.photo(app, agent)).takeIf { it.isNotEmpty() }?.let(Uri::parse)
+ 
+     /** The lines as made last: an answer that is being written makes only its own anew. Read on one thread at a time. */
+     private class Kept(val text: String, val extra: String, val line: ChatThread.Line?)
+     private val kept = HashMap<Long, Kept>()
+-    private fun line(st: Stored): ChatThread.Line? {
++    private fun line(st: Stored, names: Map<String, String>): ChatThread.Line? {
+         val text = ChatEngine.live(st.id) ?: st.message.content
+         kept[st.id]?.takeIf { it.text == text && it.extra == st.message.extra }?.let { return it.line }
+-        return line(app, st, agent?.name.orEmpty()).also { kept[st.id] = Kept(text, st.message.extra, it) }
++        return line(app, st, names[st.sender] ?: agent?.name.orEmpty()).also { kept[st.id] = Kept(text, st.message.extra, it) }
+     }
+ 
+     override fun read(limit: Int): ChatThread.Page {
+         val store = ChatStore.of(app)
+         val c = store.chat(chat) ?: return ChatThread.Page(name, emptyList(), false, gone = true)
+         val a = AgentStore.get(app, c.agent)
+-        if (a?.name != agent?.name) kept.clear()
++        val people = if (c.kind == Chat.GROUP) AiChats.faces(app, chat) else emptyList()
++        val now = people.associateBy { it.name }
++        if (a?.name != agent?.name || now.keys != faces.keys) kept.clear()
++        faces = now; present = people.filter { !it.gone }.map { it.name }
++        val names = people.associate { Who.agent(it.id) to it.name }
+         agent = a; info = c
+         val busy = ChatEngine.busy(chat)
+         val all = store.messages(chat, limit + 1)
+@@ -97,13 +110,14 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+         val closed = c.kind == Chat.EARLIER
+         val lines = ArrayList<ChatThread.Line>()
+         val who = a?.name ?: AiChats.nameless(app)
++        fun whose(p: Point) = if (!group) who else names[Who.agent(p.agent)] ?: AiChats.nameless(app)
+         fun note(id: Long, text: String, at: Long = 0, detail: String = "") { lines += ChatThread.Line(id, ChatThread.Side.NOTE, text, at, detail = detail) }
+         if (!closed && all.size <= limit && store.earlier(c).isNotEmpty()) note(Long.MIN_VALUE, app.getString(R.string.etesian_agent_earlier))
+         // a point stands below the last message it holds; of what is older than the lines here it is with those
+-        val points = store.points(chat).filter { p -> all.size <= limit || p.upto >= l.first().id }.toMutableList()
++        val points = store.points(chat).filter { p -> all.size <= limit || p.upto >= l.first().at }.toMutableList()
+         fun mark(before: Long) { while (points.isNotEmpty() && points[0].upto < before) points.removeAt(0).let { p ->
+-            if (p.kind == Point.CLEAR) note(-p.id, app.getString(R.string.etesian_agent_cleared, who), p.created)
+-            else note(-p.id, app.getString(R.string.etesian_agent_summed, who), p.created, p.summary)
++            if (p.kind == Point.CLEAR) note(-p.id, if (group) app.getString(R.string.etesian_group_cleared) else app.getString(R.string.etesian_agent_cleared, who), p.created)
++            else note(-p.id, app.getString(R.string.etesian_agent_summed, whose(p)), p.created, p.summary)
+         } }
+         points.sortWith(compareBy({ it.upto }, { it.id }))
+         fun why(st: Stored) {
+@@ -117,10 +131,10 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+         for (st in l) {
+             // below what there is of the answer, which stands right after what was asked
+             asked?.takeIf { st.answers != it.id }?.let { why(it); asked = null }
+-            mark(st.id)
+-            val line = line(st) ?: continue
+-            if (line.side != ChatThread.Side.IN || line.text.isNotEmpty() || busy && st.answers == 0L) lines += line
+-            else if (ChatEngine.live(st.id) != null) lines += ChatThread.Line(st.id, line.side, app.getString(R.string.etesian_ai_writing), line.time, line.sender, dim = true)
++            mark(st.at)
++            val line = line(st, names) ?: continue
++            if (line.side != ChatThread.Side.IN || line.text.isNotEmpty() || busy && st.answers == 0L && !group) lines += line
++            else if (!group && ChatEngine.live(st.id) != null) lines += ChatThread.Line(st.id, line.side, app.getString(R.string.etesian_ai_writing), line.time, line.sender, dim = true)
+             if (ToolJson.app(st.message) != null) asked = st
+         }
+         asked?.let { why(it) }
+@@ -132,7 +146,14 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+     private fun now(a: Agent?, busy: Boolean, closed: Boolean): ChatThread.Now {
+         if (closed) return ChatThread.Now()
+         val status = ChatEngine.status(chat)
+-        if (busy) return ChatThread.Now(status.ifEmpty { app.getString(R.string.etesian_ai_writing) }, true, ChatEngine.pending(chat))
++        if (busy) return ChatThread.Now(status.ifEmpty { app.getString(R.string.etesian_ai_writing) }, true, ChatEngine.pending(chat), open = group)
++        if (group) {
++            if (present.isEmpty()) return ChatThread.Now(app.getString(R.string.etesian_group_empty), choices = listOf(R.string.action_people_and_options to { s -> options(s) }))
++            val w = ChatEngine.waiting(app, chat) ?: return ChatThread.Now(status)
++            val who = w.names.joinToString(", ")
++            return ChatThread.Now(if (w.paused) app.getString(R.string.etesian_group_paused, Round.MOST, who) else listOf(status, app.getString(R.string.etesian_group_waiting, who)).filter { it.isNotEmpty() }.joinToString("\n"),
++                choices = listOf(R.string.etesian_group_go_on to { _ -> io.execute { ChatEngine.goOn(app, chat); AgentJob.keep(app, chat) } }))
++        }
+         if (a == null || AgentStore.on(app, a) == null) return ChatThread.Now(app.getString(R.string.etesian_agent_no_service), choices = listOf(R.string.action_people_and_options to { s -> options(s) }))
+         return ChatThread.Now(status, choices = if (!ChatEngine.full(chat)) emptyList() else listOf(R.string.etesian_agent_compact to { _ -> compact() }, R.string.etesian_agent_clear to { s -> clear(s) }))
+     }
+@@ -205,7 +226,7 @@ class AgentThread(ctx: Context, val chat: Long) : ChatThread {
+         val question = AlertDialog.Builder(a)
+         val also = CheckBox(question.context).apply { setText(R.string.etesian_agent_clear_also) }
+         val side = (20 * a.resources.displayMetrics.density).toInt()
+-        question.setTitle(R.string.etesian_agent_clear_q).setMessage(a.getString(R.string.etesian_agent_clear_text, agent?.name ?: AiChats.nameless(app)))
++        question.setTitle(R.string.etesian_agent_clear_q).setMessage(if (group) a.getString(R.string.etesian_group_clear_text) else a.getString(R.string.etesian_agent_clear_text, agent?.name ?: AiChats.nameless(app)))
+             .setView(FrameLayout(a).apply { setPadding(side, side / 2, side, 0); addView(also) })
+             .setPositiveButton(R.string.etesian_agent_clear) { _, _ -> val all = also.isChecked; io.execute { ChatEngine.clear(app, chat, all) } }
+             .setNegativeButton(android.R.string.cancel, null).show()
+diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
+index 7dfce58..8f55b11 100644
+--- a/src/com/android/messaging/etesian/AiChats.kt
++++ b/src/com/android/messaging/etesian/AiChats.kt
+@@ -6,6 +6,7 @@
+  * the conversation on its screen.
+  *  - What an app asks an agent is a conversation of the two and the user, called and pictured as a group: "Glance, News
+  *    editor". What the app does there is never news.
++ *  - A group of several agents is called after its members until the user names it.
+  *  - Chats from before there were such conversations are under People & options, not in the list.
+  *  - Once, what Etesian Glance kept while the assistant was there is brought over (GlanceImport).
+  */
+@@ -35,6 +36,7 @@ import com.bompotis.etesian.messaging.ai.GlanceImport
+ import com.bompotis.etesian.messaging.ai.Markdown
+ import com.bompotis.etesian.messaging.ai.Message
+ import com.bompotis.etesian.messaging.ai.ToolJson
++import com.bompotis.etesian.messaging.ai.Who
+ import java.util.concurrent.ConcurrentHashMap
+ import java.util.concurrent.Executors
+ 
+@@ -71,7 +73,7 @@ object AiChats : ChatSource {
+             override fun app(ctx: Context, chat: Chat) = Tile(ctx, picture(ctx, chat))
+         }
+         ChatEngine.onWork = { AgentJob.keep(a, it) }
+-        ChatEngine.onNews = { chat, asks -> AgentNotifier.news(a, chat, asks) }
++        ChatEngine.onNews = { chat, asks, more -> AgentNotifier.news(a, chat, asks, more) }
+         // a streaming answer changes many times a second: the list is read at most twice a second
+         ChatEngine.onChange {
+             main.post {
+@@ -115,10 +117,31 @@ object AiChats : ChatSource {
+     /** The app in a conversation: its icon as it was when it last asked, or its letter. */
+     fun appPhoto(ctx: Context, c: Chat): String = AppSubject.fromJson(c.origin)?.let { AppFaces.file(ctx, it) }?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }.orEmpty()
+     fun picture(ctx: Context, c: Chat): Uri = Chats.picture(appPhoto(ctx, c), c.app, c.app)
+-    /** What a conversation is called: by its agent, and the app in it; an earlier one by its first words. */
+-    fun name(ctx: Context, c: Chat, a: Agent?) = if (c.kind == Chat.EARLIER) c.title else c.name(a?.name ?: nameless(ctx))
++    /** What a conversation is called: by its agent, and the app in it; an earlier one by its first words; a group as the user calls it, or by its [members]. */
++    fun name(ctx: Context, c: Chat, a: Agent?, members: List<String> = emptyList()) = when (c.kind) {
++        Chat.EARLIER -> c.title
++        Chat.GROUP -> c.title.ifEmpty { members.joinToString(", ").ifEmpty { ctx.getString(R.string.etesian_agents) } }
++        else -> c.name(a?.name ?: nameless(ctx))
++    }
+     /** What stands in the place of a network's name. */
+-    fun tag(ctx: Context, c: Chat, a: Agent?) = if (c.kind == Chat.EARLIER) a?.name ?: nameless(ctx) else ctx.getString(R.string.etesian_agent)
++    fun tag(ctx: Context, c: Chat, a: Agent?) = when (c.kind) {
++        Chat.EARLIER -> a?.name ?: nameless(ctx)
++        Chat.GROUP -> ctx.getString(R.string.etesian_agents)
++        else -> ctx.getString(R.string.etesian_agent)
++    }
++
++    /** One who is or was ([gone]) in a group: what they are called there, and their photo, if there is one. */
++    class Face(val id: String, val name: String, val photo: String, val gone: Boolean)
++    fun faces(ctx: Context, chat: Long): List<Face> {
++        val names = ChatEngine.names(ctx, chat); val there = AgentStore.all(ctx).associateBy { it.id }
++        return ChatStore.of(ctx).members(chat).map { m ->
++            val file = there[m.agent]?.let { AgentStore.photoFile(ctx, it) } ?: AgentStore.photoFile(ctx, m.photo)
++            Face(m.agent, names[m.agent].orEmpty(), file?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }.orEmpty(), m.gone)
++        }
++    }
++    /** The one agent of a conversation, as [faces] has those of a group. */
++    fun face(ctx: Context, a: Agent) = listOf(Face(a.id, a.name, photo(ctx, a), false))
++    fun picture(f: Face): Uri = Chats.picture(f.photo, f.name, f.id)
+ 
+     // ---- the conversation list ----
+ 
+@@ -128,6 +151,7 @@ object AiChats : ChatSource {
+         val store = ChatStore.of(ctx)
+         return store.summaries(if (earlier) 1000 else 200, archived, one, earlier).map { s ->
+             val c = s.chat; val a = by[c.agent]
++            val faces = if (c.kind == Chat.GROUP) faces(ctx, c.id) else emptyList(); val here = faces.filter { !it.gone }
+             val live = if (!ChatEngine.writing(c.id)) null else store.messages(c.id, 5).lastOrNull { it.message.role == Message.ASSISTANT }?.let { ChatEngine.live(it.id) }
+             labels[id(c.id)] = tag(ctx, c, a)
+             val last = when {
+@@ -135,9 +159,12 @@ object AiChats : ChatSource {
+                 s.last.role == Message.ASSISTANT -> Markdown.plain(s.last.content)
+                 else -> ToolJson.title(s.last).ifEmpty { s.last.content }
+             }
+-            ChatRow(id(c.id), name(ctx, c, a), a?.name ?: nameless(ctx), last.ifEmpty { if (c.kind != Chat.EARLIER && store.earlier(c).isNotEmpty()) ctx.getString(R.string.etesian_agent_earlier) else "" },
++            // in a group it is said whose words they are
++            val said = if (last.isEmpty() || !live.isNullOrEmpty()) "" else faces.firstOrNull { Who.agent(it.id) == s.sender }?.let { it.name + ": " }.orEmpty()
++            ChatRow(id(c.id), name(ctx, c, a, here.map { it.name }), a?.name ?: name(ctx, c, null, here.map { it.name }), (said + last).ifEmpty { if (c.kind != Chat.EARLIER && store.earlier(c).isNotEmpty()) ctx.getString(R.string.etesian_agent_earlier) else "" },
+                 c.updated, s.unread, s.last.role == Message.USER && ToolJson.app(s.last) == null, ChatKind.CHAT,
+-                if (c.kind != Chat.APP || a == null) photo(ctx, a) else AvatarUriUtil.joinAvatarUriToGroup(listOf(picture(ctx, c), picture(ctx, a))).toString(), c.archived)
++                if (c.kind == Chat.GROUP) here.take(4).map { picture(it) }.let { if (it.isEmpty()) "" else AvatarUriUtil.joinAvatarUriToGroup(it).toString() }
++                else if (c.kind != Chat.APP || a == null) photo(ctx, a) else AvatarUriUtil.joinAvatarUriToGroup(listOf(picture(ctx, c), picture(ctx, a))).toString(), c.archived)
+         }
+     }
+ 
+@@ -175,12 +202,14 @@ object AiChats : ChatSource {
+         val store = ChatStore.of(ctx)
+         val c = store.chat(chatOf(id)) ?: return null
+         val a = AgentStore.get(ctx, c.agent)
++        val faces = if (c.kind == Chat.GROUP) faces(ctx, c.id) else emptyList()
++        val names = faces.associate { Who.agent(it.id) to it.name }
+         // tool steps are among them, and not shown there
+         val all = store.messages(c.id, limit * 5)
+         val secret = ChatRows.encryptedFrom(store.steps(c.id)) ?: Long.MAX_VALUE
+         val busy = ChatEngine.writing(c.id)
+         // an answer without words is one being written, or one that never came
+-        return ChatThread.Page(name(ctx, c, a), all.mapNotNull { AgentThread.line(ctx, it, a?.name.orEmpty()) }.filter { it.side != ChatThread.Side.NOTE && (it.text.isNotEmpty() || busy) }.takeLast(limit).map { l ->
++        return ChatThread.Page(name(ctx, c, a, faces.filter { !it.gone }.map { it.name }), all.mapNotNull { AgentThread.line(ctx, it, names[it.sender] ?: a?.name.orEmpty()) }.filter { it.side != ChatThread.Side.NOTE && (it.text.isNotEmpty() || busy && faces.isEmpty()) }.takeLast(limit).map { l ->
+             val text = if (l.html.isEmpty()) l.text else Html.fromHtml(l.html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
+             ChatThread.Line(l.id, l.side, text.ifEmpty { ctx.getString(R.string.etesian_ai_writing) }, l.time, l.sender, dim = text.isEmpty(), encrypted = l.id >= secret)
+         }, false)
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+index 9cfa735..e37d654 100644
+--- a/src/com/android/messaging/etesian/ChatActivity.kt
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -144,7 +144,7 @@ class ChatActivity : BugleActionBarActivity() {
+         text = findViewById(R.id.compose_message_text)
+         strip = findViewById(R.id.n9_ime_strip)
+         send = findViewById(R.id.send_message_button)
+-        send.setOnClickListener { if (now.busy) thread?.stop() else sendNow() }
++        send.setOnClickListener { if (stops()) thread?.stop() else sendNow() }
+         findViewById<View>(R.id.chat_status).setOnClickListener { if (now.busy) thread?.stop() }
+         findViewById<View>(R.id.chat_allow).setOnClickListener { answer(Reply.YES) }
+         findViewById<View>(R.id.chat_deny).setOnClickListener { answer(Reply.NO) }
+@@ -162,7 +162,7 @@ class ChatActivity : BugleActionBarActivity() {
+         text.addTextChangedListener(object : TextWatcher {
+             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+-            override fun afterTextChanged(s: Editable?) = updateSend()
++            override fun afterTextChanged(s: Editable?) { updateSend(); updateNames() }
+         })
+         updateSend()
+         window.decorView.viewTreeObserver.addOnGlobalLayoutListener { updateStrip(); belowTitle() }
+@@ -367,13 +367,42 @@ class ChatActivity : BugleActionBarActivity() {
+         updateSend()
+     }
+ 
++    /** Whether the button ends what is being written, and sends nothing. */
++    private fun stops() = now.busy && !(now.open && !text.text.isNullOrBlank())
++
++    /** "@" and the beginning of a name before the cursor: those it can become are offered above the text field. */
++    private fun updateNames() {
++        val row = findViewById<LinearLayout>(R.id.chat_names)
++        val names = thread?.names.orEmpty()
++        val typed = text.text?.toString()?.take(maxOf(0, text.selectionStart)).orEmpty()
++        val at = if (names.isEmpty()) -1 else typed.lastIndexOf('@')
++        val begun = if (at < 0 || at > 0 && typed[at - 1].isLetterOrDigit()) null else typed.substring(at + 1).lowercase()
++        // chosen already, or no name begins so
++        val fits = if (begun == null) emptyList() else names.filter { it.lowercase().startsWith(begun) && it.length > begun.length }
++        val shown = if (fits.isEmpty()) View.GONE else View.VISIBLE
++        (row.parent as View).let { if (it.visibility != shown) it.visibility = shown }
++        if (row.tag == fits) return
++        row.tag = fits
++        row.removeAllViews()
++        fits.forEach { n ->
++            val b = LayoutInflater.from(this).inflate(R.layout.etesian_chat_name, row, false) as Button
++            b.text = n
++            b.setOnClickListener {
++                val end = maxOf(0, text.selectionStart)
++                val from = text.text?.toString()?.take(end)?.lastIndexOf('@') ?: -1
++                if (from >= 0) text.text?.replace(from, end, "@$n ")
++            }
++            row.addView(b)
++        }
++    }
++
+     private fun updateSend() {
+-        val label = getString(if (now.busy) R.string.etesian_ai_stop else R.string.n9_send)
++        val label = getString(if (stops()) R.string.etesian_ai_stop else R.string.n9_send)
+         if (send.contentDescription != label || send.drawable == null) {
+             send.setImageDrawable(ComposeMessageView.N9SendLabel(label, resources.displayMetrics.scaledDensity))
+             send.contentDescription = label
+         }
+-        send.isEnabled = now.busy || !text.text.isNullOrBlank()
++        send.isEnabled = stops() || !text.text.isNullOrBlank()
+     }
+ 
+     private fun answer(r: Reply) { findViewById<View>(R.id.chat_ask).visibility = View.GONE; thread?.answer(r) }
+@@ -417,7 +446,7 @@ class ChatActivity : BugleActionBarActivity() {
+ 
+     private fun sendNow() {
+         val body = text.text?.toString()?.trim().orEmpty()
+-        if (body.isEmpty() || now.busy || !begin()) return
++        if (body.isEmpty() || now.busy && !now.open || !begin()) return
+         text.setText("")
+         keep()
+         sentAfter = page?.lines?.lastOrNull()?.id ?: 0
+diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
+index 78c1400..31d750d 100644
+--- a/src/com/android/messaging/etesian/ChatThread.kt
++++ b/src/com/android/messaging/etesian/ChatThread.kt
+@@ -36,9 +36,10 @@ interface ChatThread {
+     /**
+      * What goes on in a conversation with somebody who answers by the user's leave. [status]: a line above the text
+      * field; [busy]: an answer is being written, and Send stops it; [ask]: a question that waits for the user's yes;
+-     * [choices]: what can be done about what [status] says.
++     * [choices]: what can be done about what [status] says; [open]: the user can write all the same while it is [busy].
+      */
+-    class Now(val status: String = "", val busy: Boolean = false, val ask: ChatEngine.Ask? = null, val choices: List<Pair<Int, (ChatActivity) -> Unit>> = emptyList())
++    class Now(val status: String = "", val busy: Boolean = false, val ask: ChatEngine.Ask? = null, val choices: List<Pair<Int, (ChatActivity) -> Unit>> = emptyList(),
++              val open: Boolean = false)
+ 
+     /** Its id in Messaging's list. */
+     val id: String
+@@ -61,6 +62,9 @@ interface ChatThread {
+     /** Who writes here, where the conversation is not called by their name. */
+     val author: String? get() = null
+ 
++    /** Whom the user can speak to by name here ("@"). */
++    val names: List<String> get() = emptyList()
++
+     /** The newest [limit] lines, oldest first. Never on the main thread. */
+     fun read(limit: Int): Page
+     /** [refused]: called when it can't be sent, so that the words are not lost. */
+diff --git a/src/com/android/messaging/ui/contact/ContactPickerFragment.java b/src/com/android/messaging/ui/contact/ContactPickerFragment.java
+index b00d3e8..71aaccf 100644
+--- a/src/com/android/messaging/ui/contact/ContactPickerFragment.java
++++ b/src/com/android/messaging/ui/contact/ContactPickerFragment.java
+@@ -113,6 +113,9 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+     private FrequentContactsListViewHolder mFrequentContactsListViewHolder;
+     // Etesian: the agents' tab, and the adapter that finds them, while a message can go to one
+     private com.android.messaging.etesian.AgentsPage mAgentsPage;
++    /** Etesian: a group of agents is being put together. */
++    private boolean mOnlyAgents;
++    private static final String AGENTS_CHOSEN = "etesian_agents_chosen";
+     private ContactRecipientAdapter mRecipientAdapter;
+     private View mRootView;
+     private View mPendingExplodeView;
+@@ -195,6 +198,11 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+ 
+         mComposeDivider = view.findViewById(R.id.compose_contact_divider);
+         mRootView = view;
++        final ArrayList<String> chosen = savedInstanceState == null ? null
++                : savedInstanceState.getStringArrayList(AGENTS_CHOSEN);
++        if (chosen != null && mAgentsPage != null) {
++            mAgentsPage.choosing(chosen);
++        }
+         return view;
+     }
+ 
+@@ -211,8 +219,10 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+         final boolean agents = mContactPickingMode == MODE_PICK_INITIAL_CONTACT
+                 && com.android.messaging.etesian.AgentPicks.offered(requireActivity());
+         mRecipientAdapter.setAgents(agents);
++        mOnlyAgents = false;
+         if (agents) {
+-            mAgentsPage = new com.android.messaging.etesian.AgentsPage(requireActivity());
++            mAgentsPage = new com.android.messaging.etesian.AgentsPage(requireActivity(),
++                    this::onAgentsChosen);
+             mCustomHeaderViewPager.setViewHolders(new CustomHeaderPagerViewHolder[] {
+                     mFrequentContactsListViewHolder, mAllContactsListViewHolder, mAgentsPage });
+         } else {
+@@ -222,6 +232,25 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+         }
+     }
+ 
++    @Override
++    public void onSaveInstanceState(@NonNull final Bundle out) {
++        super.onSaveInstanceState(out);
++        if (mAgentsPage != null && mAgentsPage.getChoosing()) {
++            out.putStringArrayList(AGENTS_CHOSEN, mAgentsPage.chosen());
++        }
++    }
++
++    /** Etesian: agents are chosen for a group: only they are offered now, and OK comes with the second. */
++    private void onAgentsChosen() {
++        if (!mOnlyAgents) {
++            mOnlyAgents = true;
++            mCustomHeaderViewPager.setViewHolders(
++                    new CustomHeaderPagerViewHolder[] { mAgentsPage });
++        }
++        mToolbar.getMenu().findItem(R.id.action_confirm_participants)
++                .setVisible(mAgentsPage.getEnough());
++    }
++
+     @Override
+     public void onResume() {
+         super.onResume();
+@@ -263,6 +292,10 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+             mHost.onInitiateAddMoreParticipants();
+             return true;
+         } else if (itemId == R.id.action_confirm_participants) {
++            if (mAgentsPage != null && mAgentsPage.getChoosing()) {
++                mAgentsPage.done();
++                return true;
++            }
+             maybeGetOrCreateConversation();
+             return true;
+         } else if (itemId == R.id.action_delete_text) {
+@@ -450,6 +483,16 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
+         // Etesian: an agent was chosen: the conversation with it, not a text
+         final String agent =
+                 com.android.messaging.etesian.AgentPicks.chosen(mRecipientTextView.getText());
++        if (mAgentsPage != null && mAgentsPage.getChoosing()) {
++            // found by its name: ticked in the list, and room for the next name
++            if (agent != null) {
++                mAgentsPage.choose(agent);
++            } else if (mRecipientTextView.getText().length() > 0) {
++                UiUtils.showToast(R.string.etesian_group_agents_only);
++            }
++            mRecipientTextView.post(() -> mRecipientTextView.setText(""));
++            return;
++        }
+         if (agent != null) {
+             com.android.messaging.etesian.AgentPicks.open(requireActivity(), agent);
+             return;

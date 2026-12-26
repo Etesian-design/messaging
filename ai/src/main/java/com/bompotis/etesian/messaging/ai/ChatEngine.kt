@@ -8,6 +8,7 @@ import android.widget.Toast
 import com.bompotis.etesian.messaging.access.Access
 import com.bompotis.etesian.messaging.access.AppSubject
 import com.bompotis.etesian.messaging.access.Capability
+import com.bompotis.etesian.messaging.access.InGroup
 import com.bompotis.etesian.messaging.access.Reply
 import com.bompotis.etesian.messaging.access.Rule
 import com.bompotis.etesian.messaging.access.ToolGuard
@@ -46,7 +47,11 @@ object ChatEngine {
         fun state(chat: Long) {}
     }
 
-    private class Turn(val call: Call) {
+    /** [call]: what is being asked; in a group each agent's turn has its own, and [round] says who is next. */
+    private class Turn(@Volatile var call: Call, val round: Round? = null) {
+        /** In a group: the user pressed Stop, and the agent that is speaking. */
+        @Volatile var stopped = false
+        @Volatile var speaker = ""
         @Volatile var status = ""
         @Volatile var pending: Pair<Ask, CompletableFuture<Reply>>? = null
         /** The answer being written: its message id and text so far (saved to the store only now and then). */
@@ -85,8 +90,8 @@ object ChatEngine {
     fun onChange(f: (Long) -> Unit) { changes += f }
     /** The list itself changed. */
     internal fun listChanged() = tell(0) { }
-    /** Told (any thread) when a turn ended with an answer, and when one waits for the user's yes. */
-    @Volatile var onNews: ((chat: Long, asks: Boolean) -> Unit)? = null
+    /** Told (any thread) when a turn ended with an answer, and when one waits for the user's yes. [more]: not the first since the user wrote. */
+    @Volatile var onNews: ((chat: Long, asks: Boolean, more: Boolean) -> Unit)? = null
 
     private fun tell(chat: Long, f: (Watcher) -> Unit) {
         changes.forEach { runCatching { it(chat) } }
@@ -116,6 +121,7 @@ object ChatEngine {
 
     fun stop(chat: Long) {
         val t = turns[chat] ?: return
+        synchronized(rounds) { t.stopped = true; t.round?.stop() }
         t.call.cancel()
         t.pending?.second?.complete(Reply.NO)
     }
@@ -123,15 +129,17 @@ object ChatEngine {
     /**
      * Sends what the user wrote, [text], to [chat] and has its agent answer; where an app is in the conversation, its rules
      * hold too. The message is saved before this returns; the answer comes on a worker. Returns the chat, or null when
-     * there is nothing to send, no agent that could answer, or the chat is still answering or only there to be read.
+     * there is nothing to send, no agent that could answer, or the chat is still answering (a group takes it all the same) or only there to be read.
      */
     fun send(ctx: Context, chat: Long, text: String): Long? {
         val app = ctx.applicationContext
         Ai.init(app)
         val prompt = text.trim()
-        if (prompt.isEmpty() || busy(chat)) return null
+        if (prompt.isEmpty()) return null
         val store = ChatStore.of(app)
         val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return null
+        if (c.kind == Chat.GROUP) return said(app, chat, prompt)
+        if (busy(chat)) return null
         val a = AgentStore.get(app, c.agent) ?: return null
         val b = AgentStore.on(app, a) ?: return null
         val turn = Turn(Call())
@@ -143,6 +151,144 @@ object ChatEngine {
         io.execute { run(app, chat, a, b, turn, Access.origin(app, c.origin)) }
         return chat
     }
+
+    // ---- groups ----
+
+    /** Guards every [Round], and which of the [turns] are of groups. */
+    private val rounds = Any()
+
+    /** Everybody who is or was in a group, by id, with what they are called there. Not on the main thread. */
+    fun names(app: Context, chat: Long): Map<String, String> = ChatStore.of(app).members(chat).let { l ->
+        val there = AgentStore.all(app).associateBy { it.id }
+        Round.names(l.map { m -> m.agent to (there[m.agent]?.name ?: m.name.ifEmpty { app.getString(R.string.ai_agent_nameless) }) })
+    }
+
+    /** Who is in the group now: ids and names. */
+    fun present(app: Context, chat: Long): Map<String, String> {
+        val names = names(app, chat)
+        return ChatStore.of(app).members(chat).filter { !it.gone }.associate { it.agent to names.getValue(it.agent) }
+    }
+
+    /** What the user wrote to a group: also while somebody answers there. */
+    private fun said(app: Context, chat: Long, prompt: String): Long? {
+        val store = ChatStore.of(app)
+        val present = present(app, chat)
+        if (present.isEmpty()) return null
+        tidy(store, chat, empty = true)
+        val said = Message(Message.USER, prompt)
+        val id = store.add(chat, said, Who.USER)
+        lastStatus.remove(chat)
+        tell(chat) { it.added(Stored(id, chat, said, System.currentTimeMillis(), Who.USER)) }
+        round(app, chat) { it.wrote(Round.named(prompt, present), present.keys.toList()) }
+        return chat
+    }
+
+    /** Changes who is next in a group ([f]), and has them speak, unless somebody does already. [first]: done before that. */
+    private fun round(app: Context, chat: Long, first: ((Turn) -> Unit)? = null, f: (Round) -> Unit) {
+        val store = ChatStore.of(app)
+        val turn = synchronized(rounds) {
+            val running = turns[chat]
+            val turn = running ?: Turn(Call(), Round.fromJson(store.chat(chat)?.round ?: return)).also { turns[chat] = it }
+            turn.round?.let { f(it); store.round(chat, it.toJson()) }
+            if (running != null) return
+            turn
+        }
+        tell(chat) { it.state(chat) }
+        io.execute { first?.let { runCatching { it(turn) } }; speak(app, chat, turn) }
+    }
+
+    /** One after the other says what they have to say, until it is quiet, the user stops it, or it waits for them. */
+    private fun speak(app: Context, chat: Long, turn: Turn) {
+        val store = ChatStore.of(app)
+        val round = turn.round!!
+        while (true) {
+            val names = names(app, chat); val present = present(app, chat)
+            val next = synchronized(rounds) {
+                var n = if (turn.stopped || store.chat(chat) == null) null else round.next()
+                while (n != null && n.agent !in present) { round.spoke(false); n = round.next() }
+                store.round(chat, round.toJson())
+                if (n == null) turns.remove(chat)
+                turn.call = Call(); turn.speaker = n?.agent.orEmpty()
+                n
+            } ?: break
+            val name = present.getValue(next.agent)
+            val a = AgentStore.get(app, next.agent); val b = a?.let { AgentStore.on(app, it) }
+            turn.status = app.getString(R.string.ai_group_writing, name)
+            tell(chat) { it.state(chat) }
+            val said = if (a == null || b == null) { note(app, chat, next.agent, app.getString(R.string.ai_group_failed, name, app.getString(R.string.ai_agent_no_service))); null }
+                else runCatching { run(app, chat, a, b, turn, null, seat = Seat(next, name, names, present)) }.getOrNull()
+            synchronized(rounds) {
+                round.spoke(said != null, if (said == null || turn.call.cancelled) emptyList() else Round.addressed(said, present))
+                store.round(chat, round.toJson())
+            }
+            if (said != null && !turn.stopped) onNews?.invoke(chat, false, round.said > 1)
+        }
+        if (turn.stopped) lastStatus[chat] = app.getString(R.string.ai_stopped)
+        val after = turn.end()
+        tell(chat) { it.state(chat) }
+        after.forEach { it() }
+    }
+
+    /** A line in the group for the user, about [agent]. */
+    private fun note(app: Context, chat: Long, agent: String, text: String, turn: Long = 0) {
+        val m = Message(Message.NOTE, text)
+        runCatching { ChatStore.of(app).add(chat, m, Who.agent(agent), turn = turn) }.onSuccess { id -> tell(chat) { it.added(Stored(id, chat, m, System.currentTimeMillis(), Who.agent(agent))) } }
+    }
+
+    /** In a group somebody has still to speak: it waits for the user, was stopped with their last message unanswered, or the app went away in the middle. */
+    class Waiting(val names: List<String>, val paused: Boolean)
+    fun waiting(ctx: Context, chat: Long): Waiting? {
+        if (busy(chat)) return null
+        val r = Round.fromJson(ChatStore.of(ctx).chat(chat)?.round.orEmpty())
+        val present = present(ctx, chat)
+        val l = r.waiting.mapNotNull { present[it.agent] }
+        return if (l.isEmpty()) null else Waiting(l, r.paused)
+    }
+
+    /** The app went away while somebody was answering: takes that answer away, or only one [empty] of words. */
+    private fun tidy(store: ChatStore, chat: Long, empty: Boolean = false) {
+        if (busy(chat) || !Round.cut(store.chat(chat)?.round.orEmpty())) return
+        store.messages(chat, 20).lastOrNull { it.message.role == Message.ASSISTANT }?.takeIf { ToolJson.unfinished(it.message) && (!empty || it.message.content.isEmpty()) }
+            ?.let { half -> store.deleteMessage(half.id); tell(chat) { it.removed(chat, half.id) } }
+    }
+
+    /** The user lets the group go on. An answer that was cut off in the middle is written anew. */
+    fun goOn(ctx: Context, chat: Long) {
+        val app = ctx.applicationContext
+        Ai.init(app)
+        val store = ChatStore.of(app)
+        if (busy(chat)) return
+        tidy(store, chat)
+        lastStatus.remove(chat)
+        round(app, chat) { it.goOn() }
+    }
+
+    /** A new group of the user and [agents]; in the list from now on. */
+    fun group(ctx: Context, agents: List<String>): Long = ChatStore.of(ctx).let { s -> s.group(agents).also { s.begin(it); listChanged() } }
+
+    /** The user calls the group [name]; empty: as its members are called. */
+    fun rename(ctx: Context, chat: Long, name: String) { ChatStore.of(ctx).rename(chat, name); tell(chat) { it.state(chat) } }
+
+    /** [agent] is in the group from now on: it is given what was said before, as far as it may read it. */
+    fun joins(ctx: Context, chat: Long, agent: String) { ChatStore.of(ctx).member(chat, agent, true); tell(chat) { it.state(chat) } }
+
+    /** [agent] is not in the group any more; what it is writing ends there. */
+    fun leaves(ctx: Context, chat: Long, agent: String) {
+        val store = ChatStore.of(ctx)
+        store.member(chat, agent, false)
+        synchronized(rounds) {
+            val t = turns[chat]
+            val r = t?.round ?: Round.fromJson(store.chat(chat)?.round.orEmpty())
+            r.without(agent)
+            store.round(chat, r.toJson())
+            // a question that waits ends with it
+            if (t != null && t.speaker == agent) t.call else null
+        }?.cancel()
+        tell(chat) { it.state(chat) }
+    }
+
+    /** One agent's turn in a group: what it is called there, the names of all that are or were in it, and of those that are. */
+    private class Seat(val next: Round.Turn, val name: String, val names: Map<String, String>, val present: Map<String, String>)
 
     // ---- what apps ask ----
 
@@ -266,6 +412,22 @@ object ChatEngine {
         val app = ctx.applicationContext
         Ai.init(app)
         val c = ChatStore.of(app).chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return false
+        if (c.kind == Chat.GROUP) {
+            if (busy(chat)) return false
+            // each member's memory is its own
+            round(app, chat, first = { turn ->
+                val names = names(app, chat); val present = present(app, chat)
+                for ((id, name) in present) {
+                    if (turn.stopped) break
+                    val a = AgentStore.get(app, id) ?: continue; val b = AgentStore.on(app, a) ?: continue
+                    synchronized(rounds) { turn.call = Call(); if (turn.stopped) turn.call.cancel() }
+                    turn.status = app.getString(R.string.ai_group_compacting, name)
+                    tell(chat) { it.state(chat) }
+                    run(app, chat, a, b, turn, null, compact = true, answer = false, seat = Seat(Round.Turn(id), name, names, present))
+                }
+            }) {}
+            return true
+        }
         val a = AgentStore.get(app, c.agent) ?: return false
         val b = AgentStore.on(app, a) ?: return false
         val turn = Turn(Call())
@@ -292,8 +454,9 @@ object ChatEngine {
         }
         val store = ChatStore.of(app)
         val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return
-        val waited = waiting.remove(chat) && !messages
+        val waited = waiting.remove(chat) && !messages && c.kind != Chat.GROUP
         lastStatus.remove(chat)
+        if (c.kind == Chat.GROUP) { store.round(chat, ""); store.forget(chat) }
         // what an app asks this moment would go on where nobody sees it
         if (messages) { halt(chat); store.empty(chat) }
         else {
@@ -313,23 +476,28 @@ object ChatEngine {
     /**
      * One turn: the agent answers what stands last, or, by itself and with nothing said before, [to], which the app
      * [origin] asked; that answer's message is there already. [compact]: the older part is summed up first, or, without
-     * [answer], that is all.
+     * [answer], that is all. [seat]: it is one turn in a group, by whose [speak] the rest is done. Returns what was said.
      */
-    private fun run(app: Context, chat: Long, a: Agent, service: Backend, turn: Turn, origin: AppSubject?, compact: Boolean = false, answer: Boolean = true, to: Stored? = null) {
+    private fun run(app: Context, chat: Long, a: Agent, service: Backend, turn: Turn, origin: AppSubject?, compact: Boolean = false, answer: Boolean = true, to: Stored? = null, seat: Seat? = null): String? {
         val store = ChatStore.of(app)
-        val b = Ai.config(app).withKey(service)
+        val me = Who.agent(a.id)
+        val b = Ai.config(app).withKey(service).let { s -> if (seat == null) s else s.copy(systemPrompt = Memory.groupPrompt(a.purpose, seat.name,
+            seat.present.filterKeys { it != a.id }.map { (id, n) -> n to AgentStore.get(app, id)?.purpose.orEmpty() }, seat.next.must, seat.names[seat.next.by].orEmpty())) }
         val c = turn.call
         val notes = CopyOnWriteArrayList<String>()
         var savedAt = 0L
         var toldAt = 0L
+        /** In a group: the first message of this turn. */
+        var first = 0L
         fun newReply() {
             synchronized(turn.answer) { turn.answer.setLength(0) }
-            val rid = store.add(chat, Message(Message.ASSISTANT, ""), Who.agent(a.id), to?.id ?: 0)
+            val rid = store.add(chat, Message(Message.ASSISTANT, ""), Who.agent(a.id), to?.id ?: 0, turn = first)
+            if (seat != null && first == 0L) first = rid
             turn.replyId = rid
             tell(chat) { it.added(Stored(rid, chat, Message(Message.ASSISTANT, ""), System.currentTimeMillis(), Who.agent(a.id))) }
         }
         fun end() { turns.remove(chat); turn.end().forEach { it() } }
-        if (answer && to == null && runCatching { newReply() }.isFailure) return end() // deleted this moment
+        if (answer && to == null && runCatching { newReply() }.isFailure) { if (seat == null) end(); return null } // deleted this moment
         val who = b.subject()
         val mcp = McpToolbox(if (b.tools && Access.gate.rule(who, Capability.MCP) != Rule.DENY) Ai.config(app).mcpReady() else emptyList())
         c.alsoCancel += { mcp.cancel() }
@@ -346,33 +514,48 @@ object ChatEngine {
             if (c.cancelled) return Reply.NO
             turn.pending = ask to f
             tell(chat) { it.state(chat) }
-            onNews?.invoke(chat, true)
+            onNews?.invoke(chat, true, false)
             val reply = runCatching { f.get() }.getOrDefault(Reply.NO)
             if (turn.pending?.second === f) turn.pending = null
             tell(chat) { it.state(chat) }
             return reply
         }
+        val words = Access.words(app)
+        val by = seat?.names?.get(seat.next.by).orEmpty()
+        val handed = if (seat == null) null else Handed.fromJson(store.members(chat).firstOrNull { it.who == me }?.given.orEmpty(), who.destination)
+        fun ids(what: Map<Capability, Set<String>?>) = what.mapKeys { it.key.id }
+        val group = if (handed == null) null else InGroup(by, hand = { m, what ->
+            handed.said(ids(what)) ?: when (ask(words.hand(seat!!.name, ToolJson.agent(m).orEmpty(), what.keys, b))) {
+                // stopped, not refused
+                Reply.NO -> { if (!c.cancelled) { handed.say(ids(what), false); store.given(chat, a.id, handed.toJson()) }; false }
+                else -> { handed.say(ids(what), true); store.given(chat, a.id, handed.toJson()); true }
+            }
+        }, left = { m, what ->
+            if (handed.tell(ids(what))) { store.given(chat, a.id, handed.toJson()); note(app, chat, a.id, app.getString(R.string.ai_group_left_out, seat!!.name, ToolJson.agent(m).orEmpty()), first) }
+        })
         val guard = ToolGuard(Access.gate, who, origin, { Ai.messages?.kinds() ?: setOf(Capability.TEXTS) },
-            ask = { q -> ask(Access.words(app).ask(q, b, origin, toolbox.recipient(q.call), toolbox.describe(q.call))) },
+            ask = { q -> ask(words.ask(q, b, origin, toolbox.recipient(q.call), toolbox.describe(q.call), seat?.name.orEmpty(), by)) },
             within = { id, p -> Ai.messages?.within(id, p) == true },
             used = { caps, yes -> Access.history.add(who, a.name, caps, yes) },
-            person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends)
+            person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends, group = group)
 
         // ---- room ----
-        fun given() = if (to != null) Memory.Given(null, listOf(to.copy(message = Message(Message.USER, to.message.content)))) else store.points(chat).let { p -> Memory.given(store.remembered(chat, p), p, answering = answer) }
+        fun given() = if (to != null) Memory.Given(null, listOf(to.copy(message = Message(Message.USER, to.message.content)))) else if (seat == null) store.points(chat).let { p -> Memory.given(store.remembered(chat, p), p, answering = answer) }
+            else store.points(chat).filter { it.agent.isEmpty() || it.agent == a.id }.let { p -> Memory.given(Memory.group(store.remembered(chat, p), me, seat.names.mapKeys { Who.agent(it.key) }), p) }
         /** Sums up what is older than about [keep] tokens. False when there is less than [least] of it; throws when no summary comes of it. */
         fun shorten(keep: Int, room: Int, least: Int = 0): Boolean {
             val g = given()
             val at = Memory.cut(g.messages, keep)
             if (at == 0 || g.messages.take(at).sumOf { Memory.tokens(it.message) } < least) return false
-            turn.status = app.getString(R.string.ai_compacting); tell(chat) { it.state(chat) }
+            val status = turn.status
+            turn.status = if (seat == null) app.getString(R.string.ai_compacting) else app.getString(R.string.ai_group_compacting, seat.name); tell(chat) { it.state(chat) }
             try {
                 val all = Memory.Given(g.summary, g.messages.take(at)).all()
                 val may = guard.outgoing(all)
                 val text = Memory.sum(may, room) { Client.chat(b.copy(systemPrompt = Memory.INSTRUCTION, tools = false), it, b.model, c) }
                 if (c.cancelled) return false
-                store.add(Point(0, chat, g.messages[at - 1].id, Point.COMPACT, text, ToolJson.summary(all, may, who.destination)))
-            } finally { turn.status = "" }
+                store.add(Point(0, chat, g.messages[at - 1].at, Point.COMPACT, text, ToolJson.summary(all, may, who.destination, seat != null), agent = if (seat == null) "" else a.id))
+            } finally { turn.status = if (seat == null) "" else status }
             tell(chat) { it.points(chat); it.state(chat) }
             return true
         }
@@ -409,6 +592,10 @@ object ChatEngine {
             return if (most != null && size > most) Memory.shorter(messages).takeIf { it != messages } else null
         }
 
+        /** What this agent's words are marked with in a group: all that it was given for them. */
+        var marks = "{}"
+        /** The words of an answer in a group: without the name in front, and none when it has nothing to add. */
+        fun words(text: String) = Round.clean(text, seat!!.name).let { if (!seat.next.must && Round.passes(it)) "" else it }
         val loop = ToolLoop(b, b.model, toolbox, c, object : ToolLoop.Listener {
             override fun text(piece: String) {
                 // the user took the leave to ask away meanwhile
@@ -416,47 +603,72 @@ object ChatEngine {
                 val now = synchronized(turn.answer) { turn.answer.append(piece); turn.answer.toString() }
                 val rid = turn.replyId
                 val t = System.currentTimeMillis()
+                // it may turn out to be nothing
+                if (seat != null && !seat.next.must && Round.mayPass(now)) return
                 if (t - savedAt > 1000) { store.setContent(rid, now); savedAt = t }
                 if (t - toldAt < 80) return
                 toldAt = t
                 tell(chat) { it.changed(chat, rid, now, null) }
             }
             override fun answered(text: String, calls: List<ToolCall>) {
+                @Suppress("NAME_SHADOWING") val text = if (seat == null) text else words(text)
                 val rid = turn.replyId; val extra = written(ToolJson.calls(calls))
+                synchronized(turn.answer) { turn.answer.setLength(0); turn.answer.append(text) }
                 if (text.isEmpty() && calls.isEmpty()) { store.deleteMessage(rid); tell(chat) { it.removed(chat, rid) }; return }
                 store.setContent(rid, text); store.setExtra(rid, extra)
                 tell(chat) { it.changed(chat, rid, text, extra) }
             }
-            override fun written(extra: String) = ToolJson.by(extra, who.destination)
+            override fun written(extra: String) = if (seat == null) ToolJson.by(extra, who.destination) else ToolJson.marked(extra, marks)
             override fun running(call: ToolCall, line: String) { turn.status = "$line…"; tell(chat) { it.state(chat) } }
             override fun result(call: ToolCall, line: String, result: ToolResult): Message {
                 val tm = ToolJson.result(call, result, line, who.destination)
-                val tid = store.add(chat, tm, Who.agent(a.id), to?.id ?: 0)
-                turn.status = ""
+                val tid = store.add(chat, tm, Who.agent(a.id), to?.id ?: 0, turn = first)
+                turn.status = if (seat == null) "" else app.getString(R.string.ai_group_writing, seat.name)
                 tell(chat) { it.added(Stored(tid, chat, tm, System.currentTimeMillis(), Who.agent(a.id))); it.state(chat) }
                 return tm
             }
             override fun nextAnswer() = newReply()
             override fun toolsDropped() { notes += app.getString(R.string.ai_tools_dropped) }
-        }, guard, fit = ::fit)
+        }, guard, fit = ::fit, turn = { messages, tools, on ->
+            if (seat == null) Client.turn(b, messages, b.model, c, tools, on)
+            else {
+                // kept before the first word comes: also half an answer has its marks
+                marks = ToolJson.given(messages, who.destination)
+                store.setExtra(turn.replyId, ToolJson.given(messages, who.destination, unfinished = true))
+                Client.turn(b, Memory.joined(messages), b.model, c, tools, on)
+            }
+        })
         var summed = !compact
         val result = runCatching {
             if (compact) {
                 val done = shorten(0, Rooms.ask(b, c) ?: Rooms.careful(b))
-                if (!done && !c.cancelled && !answer) notes += app.getString(R.string.ai_compact_nothing)
+                if (!done && !c.cancelled && !answer && seat == null) notes += app.getString(R.string.ai_compact_nothing)
                 summed = true
             }
             if (answer && !c.cancelled) loop.run(given().all())
         }
         runCatching { toolbox.close() }
-        if (guard.withheld) notes += app.getString(R.string.access_withheld)
+        if (guard.withheld && seat == null) notes += app.getString(R.string.access_withheld)
         mcp.failures.forEach { notes += app.getString(R.string.ai_mcp_failed, it) }
         // what was streamed before a failure or Stop stays; an empty answer goes
         val full = result.exceptionOrNull() is Full || (answer && !summed)
-        val left = synchronized(turn.answer) { turn.answer.toString() }
+        val left = synchronized(turn.answer) { turn.answer.toString() }.let { if (seat == null) it else if (c.cancelled && !seat.next.must && Round.mayPass(it)) "" else words(it) }
         val lastId = turn.replyId
         val keep = store.message(lastId)
         var gone = false
+        if (seat != null) {
+            if (answer) {
+                if (keep != null && left.isEmpty() && ToolJson.calls(keep.message).isEmpty()) { store.deleteMessage(lastId); gone = true }
+                else if (keep != null && ToolJson.unfinished(keep.message)) { store.setContent(lastId, left); store.setExtra(lastId, marks) }
+            }
+            turn.replyId = 0
+            val why = if (c.cancelled) null else if (full) app.getString(R.string.ai_group_full, seat.name) else result.exceptionOrNull()?.let { e ->
+                app.getString(if (answer) R.string.ai_group_failed else R.string.ai_group_not_compacted, seat.name, e.message ?: app.getString(R.string.ai_no_answer)) }
+            (listOfNotNull(why) + notes.map { "${seat.name}: $it" }).forEach { note(app, chat, a.id, it, first) }
+            if (guard.withheld && !handed!!.told()) { store.given(chat, a.id, handed.toJson()) ; note(app, chat, a.id, "${seat.name}: " + app.getString(R.string.access_withheld), first) }
+            tell(chat) { if (gone) it.removed(chat, lastId) else it.changed(chat, lastId, left, null); it.state(chat) }
+            return left.ifEmpty { null }
+        }
         if (keep != null && left.isEmpty() && keep.message.extra.isEmpty() && keep.message.content.isEmpty()) { store.deleteMessage(lastId); gone = true }
         else if (keep != null && left.isNotEmpty()) {
             if (keep.message.content.isEmpty()) store.setContent(lastId, left)
@@ -480,14 +692,16 @@ object ChatEngine {
             if (gone) it.removed(chat, lastId) else if (left.isNotEmpty()) it.changed(chat, lastId, left, null)
             it.state(chat)
         }
-        if (answer && to == null && !c.cancelled) onNews?.invoke(chat, false)
+        if (answer && to == null && !c.cancelled) onNews?.invoke(chat, false, false)
         after.forEach { it() }
+        return left
     }
 
     /** Deletes a chat (its turn stopped first). The agent stays, and begins anew with the next message. */
     fun delete(ctx: Context, chat: Long) {
         halt(chat)
         ChatStore.of(ctx.applicationContext).delete(chat)
+        AgentStore.tidy(ctx.applicationContext)
         lastStatus.remove(chat); waiting.remove(chat)
         tell(chat) { it.state(chat) }
     }

@@ -107,7 +107,7 @@
     <string name="ai_agent_photo_bad">That picture can\'t be used</string>
     <string name="ai_agent_delete">Delete this agent</string>
     <string name="ai_agent_delete_q">Delete %1$s?</string>
-    <string name="ai_agent_delete_q_text">All its conversations are deleted too, and what you allowed it.</string>
+    <string name="ai_agent_delete_q_text">All its conversations are deleted too, and what you allowed it. What it wrote in groups stays there.</string>
     <string name="ai_purpose">What it is for</string>
     <string name="ai_purpose_none">Nothing special. Say here what it should do, and how.</string>
     <string name="ai_runs">Runs on</string>
@@ -130,6 +130,14 @@
     </plurals>
     <string name="ai_earlier_note">To read and search. The agent does not remember them.</string>
     <!-- a conversation an app has with an agent; %1$s: the app -->
+    <string name="ai_notify">Notifications</string>
+    <string name="ai_agents_note">The agent you name answers. If you name nobody, each one is asked in turn. After %1$d messages of theirs they wait for you.</string>
+    <string name="ai_agents_here">In this group</string>
+    <string name="ai_agents_page">Open its page</string>
+    <string name="ai_agents_remove">Remove from the group</string>
+    <string name="ai_agents_add">Add an agent</string>
+    <string name="ai_agents_add_yes">Add</string>
+    <string name="ai_agents_add_summary">Begins a group with %1$s. This conversation stays as it is.</string>
     <string name="ai_group_note">%1$s asks here and gets the answers. You can write here too: %1$s doesn\'t get to read that.</string>
     <string name="ai_group_app">What this app may do</string>
     <string name="ai_group_app_gone">Not on the phone any more</string>
@@ -284,6 +292,17 @@
     <string name="access_q_do">%1$s?</string>
     <string name="access_q_send">Send this to %1$s?</string>
     <string name="access_q_send_encrypted">encrypted</string>
+    <string name="access_q_asked_by">%1$s, asked by %2$s</string>
+    <string name="access_q_after">It was given what was written here by: %1$s</string>
+    <string name="access_q_hand">Give %1$s what %2$s wrote?</string>
+    <string name="access_q_hand_read">%1$s used this before writing it: %2$s</string>
+    <string name="access_q_hand_for">Your answer holds for the same messages in this group, until you clear it.</string>
+    <string name="ai_group_writing">%1$s is writing…</string>
+    <string name="ai_group_compacting">Summing up for %1$s…</string>
+    <string name="ai_group_failed">%1$s could not answer: %2$s</string>
+    <string name="ai_group_not_compacted">Not summed up for %1$s: %2$s</string>
+    <string name="ai_group_full">%1$s has no room left for this conversation, and older parts are not summed up by themselves for it. Compact or Clear makes room.</string>
+    <string name="ai_group_left_out">%1$s was not given all that %2$s wrote here: it came from messages %1$s may not read.</string>
     <string name="access_q_started">%1$s is in this conversation too.</string>
     <string name="access_always_agent">Always for this agent</string>
     <string name="access_q_app">Allow %1$s?</string>

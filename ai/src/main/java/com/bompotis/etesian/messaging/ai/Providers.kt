@@ -131,5 +131,7 @@ data class Message(val role: String, val content: String, val extra: String = ""
         const val ASSISTANT = "assistant"
         /** A tool's result ([ToolJson]): the call it answers is in [extra]. */
         const val TOOL = "tool"
+        /** A line for the user alone in a group (an agent that could not answer): no model is given it. */
+        const val NOTE = "note"
     }
 }

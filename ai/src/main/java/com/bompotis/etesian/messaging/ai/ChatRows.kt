@@ -19,7 +19,8 @@ object ChatRows {
      * A message as the chat shows it ([MESSAGE_COLUMNS]; an answer also as simple HTML: [Markdown.html]): the user's and
      * the model's words (the text still being written when [live]), a tool step as its line with what it was given and
      * gave back; an answer that only called tools is left out (its steps follow it). What an app asked is its title, with
-     * the whole of it as the detail, or, without a title, just what it is; the error says that there was no answer.
+     * the whole of it as the detail, or, without a title, just what it is; the error says that there was no answer. A note
+     * is Messaging's own word to the user.
      */
     fun row(st: Stored, live: String?): Array<Any?>? {
         val m = st.message
@@ -30,6 +31,7 @@ object ChatRows {
             ToolJson.app(m) != null -> ToolJson.title(m).let { t ->
                 arrayOf(st.id, "app", t.ifEmpty { m.content }, if (t.isEmpty()) "" else m.content, if (ToolJson.failed(m) == null) 0 else 1, st.created, "")
             }
+            m.role == Message.NOTE -> arrayOf(st.id, "note", m.content, "", 0, st.created, "")
             m.role == Message.USER -> arrayOf(st.id, "user", m.content, "", 0, st.created, "")
             m.role == Message.ASSISTANT -> {
                 val text = live ?: m.content

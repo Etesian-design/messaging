@@ -94,7 +94,7 @@ class McpTest {
         val specs = box.specs()
         assertEquals(listOf("home_lab__lights_on", "home_lab__status"), specs.map { it.name })
         assertEquals(listOf(true, false), specs.map { it.confirm })
-        assertEquals(ToolResult("All fine"), box.run(ToolCall("x", "home_lab__status", "{}")))
+        assertEquals(ToolResult("All fine", mcp = true), box.run(ToolCall("x", "home_lab__status", "{}")))
         assertEquals("Called Home Lab · status", box.describe(ToolCall("x", "home_lab__status", "{}")))
         box.close()
     }

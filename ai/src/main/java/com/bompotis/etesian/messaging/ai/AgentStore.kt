@@ -64,14 +64,23 @@ object AgentStore {
 
     fun setMain(ctx: Context, id: String) { ChatStore.of(ctx).setMain(id); changed() }
 
-    /** The agent, its conversations, its photo and what it was allowed. */
+    /** The agent, its conversations, its photo and what it was allowed. In groups its messages stay, with its name and photo. */
     fun remove(ctx: Context, id: String) {
         val store = ChatStore.of(ctx)
-        store.with(id).forEach { ChatEngine.halt(it) }
-        store.agents().firstOrNull { it.id == id }?.let { photoFile(ctx, it)?.delete() }
+        store.with(id, groups = false).forEach { ChatEngine.halt(it) }
+        store.with(id, groups = true).forEach { ChatEngine.leaves(ctx, it, id) }
         store.remove(id)
+        tidy(ctx)
         Access.gate.forget { key, _ -> key == AgentSubject.PREFIX + id }
         changed()
+    }
+
+    /** Photos that nothing shows any more go. */
+    internal fun tidy(ctx: Context) {
+        val store = ChatStore.of(ctx)
+        val used = store.agents().map { it.photo }.toSet() + store.photos()
+        // one that was just chosen is saved a moment later
+        File(ctx.filesDir, PHOTOS).listFiles()?.filter { it.name !in used && System.currentTimeMillis() - it.lastModified() > 60_000 }?.forEach { it.delete() }
     }
 
     /** Something the agents run on changed. */
@@ -84,7 +93,8 @@ object AgentStore {
 
     // ---- photos ----
 
-    fun photoFile(ctx: Context, a: Agent): File? = a.photo.takeIf { it.isNotEmpty() }?.let { File(File(ctx.filesDir, PHOTOS), File(it).name) }
+    fun photoFile(ctx: Context, a: Agent): File? = photoFile(ctx, a.photo)
+    fun photoFile(ctx: Context, photo: String): File? = photo.takeIf { it.isNotEmpty() }?.let { File(File(ctx.filesDir, PHOTOS), File(it).name) }
 
     /** Keeps a copy of the picture at [uri], made small, for [a]; false when it is no picture. */
     fun setPhoto(ctx: Context, a: Agent, uri: android.net.Uri): Boolean = runCatching {

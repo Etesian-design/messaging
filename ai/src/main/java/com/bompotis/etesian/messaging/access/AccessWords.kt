@@ -142,9 +142,18 @@ class AccessWords(private val ctx: Context) {
     /** The row an app shows to lead to the question. */
     fun row(q: Question): String = s(R.string.access_row, app(q.app), list(q.caps, ", ").replaceFirstChar { it.lowercase() })
 
-    /** The question in a chat before a tool runs. [recipient]: who else is sent what the call is given; [line]: what it does. */
-    fun ask(q: ToolQuestion, b: Backend, origin: AppSubject?, recipient: String?, line: String): ChatEngine.Ask {
-        if (q.to != null) return ChatEngine.Ask(s(R.string.access_q_send, q.to.name), (listOf(address(q.to)) + cautions(q.cautions) +
+    /** Whether an agent of a group, called [name], may have what [other] wrote after it had read [caps]. */
+    fun hand(name: String, other: String, caps: Set<Capability>, b: Backend) = ChatEngine.Ask(s(R.string.access_q_hand, name, other),
+        listOf(s(R.string.access_q_hand_read, other, list(caps, ", ")), name + ": " + runs(Place.of(b)), s(R.string.access_q_hand_for)).joinToString("\n"), false)
+
+    /**
+     * The question in a chat before a tool runs. [recipient]: who else is sent what the call is given; [line]: what it does.
+     * In a group, [name]: the agent that wants it, and [by]: the one that asked it to.
+     */
+    fun ask(q: ToolQuestion, b: Backend, origin: AppSubject?, recipient: String?, line: String, name: String = "", by: String = ""): ChatEngine.Ask {
+        val who = listOfNotNull(if (name.isEmpty()) null else if (by.isEmpty()) name else s(R.string.access_q_asked_by, name, by),
+            (q.after - by).takeIf { it.isNotEmpty() }?.let { s(R.string.access_q_after, it.joinToString(", ")) })
+        if (q.to != null) return ChatEngine.Ask(s(R.string.access_q_send, q.to.name), (who + address(q.to) + cautions(q.cautions) +
             listOfNotNull(origin?.let { s(R.string.access_q_started, app(it)) })).joinToString("\n"), false, Sending.text(q.call.args().optString("text")))
         val search = q.spec.capability == Capability.TEXTS || q.spec.capability == Capability.PHONE
         val title = when {
@@ -152,7 +161,7 @@ class AccessWords(private val ctx: Context) {
             recipient != null -> s(R.string.access_q_mcp, q.spec.name.substringAfter("__"), recipient)
             else -> s(R.string.access_q_do, line.take(500))
         }
-        val detail = listOfNotNull(
+        val detail = who + listOfNotNull(
             listWhose(q.caps) { q.whose[it].orEmpty() }.takeIf { search },
             sent(Place.of(b)).takeIf { search },
             recipient?.let { s(R.string.access_q_mcp_sent, q.call.arguments.ifBlank { "{}" }.take(600)) },

@@ -205,7 +205,7 @@ class McpToolbox(private val servers: List<McpServer>, private val only: Set<Tic
     override fun specs() = entries.map { it.spec }
     override fun run(call: ToolCall, scope: Scope): ToolResult {
         val e = entries.firstOrNull { it.spec.name == call.name } ?: return ToolResult("No such tool: ${call.name}", true)
-        return e.client.call(e.tool.name, call.args())
+        return e.client.call(e.tool.name, call.args()).copy(mcp = true)
     }
     override fun recipient(call: ToolCall): String? = entries.firstOrNull { it.spec.name == call.name }?.server?.let { "${it.label} (${Place.host(it.url)})" }
     override fun describe(call: ToolCall): String {

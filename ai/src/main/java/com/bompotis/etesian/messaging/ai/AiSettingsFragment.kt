@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
  * servers. The services are shown read-only when Etesian Settings manages them ([EtesianAiConfig]).
  *
  * One fragment per page ([page]: "ai", "ai_new", "ai_agent:<id>", "ai_earlier:<agent>", "ai_group:<chat>" (a conversation of an app, an
- * agent and the user) and "ai_group_earlier:<chat>", "ai_add" and "ai_add:agent" (an
+ * agent and the user, or a group of agents) and "ai_group_earlier:<chat>", "ai_add" and "ai_add:agent" (an
  * agent with it), "ai_backend:<id>", "ai_mcp:<id>"); the host activity only shows it.
  */
 class AiSettingsFragment : PreferenceFragmentCompat() {
@@ -95,7 +95,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
             p == NEW -> s(R.string.ai_agent_new)
             p.startsWith("ai_agent:") -> AgentStore.get(requireContext(), p.substringAfter(':'))?.name ?: s(R.string.ai_assistants)
             p.startsWith("ai_earlier:") || p.startsWith("ai_group_earlier:") -> s(R.string.ai_earlier)
-            p.startsWith("ai_group:") -> chat()?.let { it.name(AgentStore.get(requireContext(), it.agent)?.name.orEmpty()) } ?: s(R.string.ai_conversation)
+            p.startsWith("ai_group:") -> chat()?.let { if (it.kind == Chat.GROUP) it.title.ifEmpty { ChatEngine.present(requireContext(), it.id).values.joinToString(", ").ifEmpty { s(R.string.ai_assistants) } } else it.name(AgentStore.get(requireContext(), it.agent)?.name.orEmpty()) } ?: s(R.string.ai_conversation)
             p.startsWith("ai_add") -> s(R.string.ai_add)
             p.startsWith("ai_backend:") -> config.backend(p.substringAfter(':'))?.label ?: s(R.string.ai_assistants)
             p.startsWith("ai_mcp:") -> config.mcpServers().firstOrNull { it.id == p.substringAfter(':') }?.label ?: s(R.string.ai_mcp)
@@ -267,6 +267,12 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
 
         val more = screen.header(s(R.string.ai_conversation))
         more.row(s(R.string.ai_conversation_open), key = "conversation") { Ai.host?.let { startActivity(it.chat(c, ChatStore.of(c).conversation(id))) } }
+        val others = AgentStore.all(c).filter { it.id != id }
+        // this conversation stays as it is
+        if (others.isNotEmpty()) more.row(s(R.string.ai_agents_add), s(R.string.ai_agents_add_summary, a.name), key = "add") {
+            choose(others) { ids -> Ai.host?.let { startActivity(it.chat(c, ChatEngine.group(c, listOf(id) + ids))) } }
+        }
+        notifies(more, ChatStore.of(c).with(id, groups = false).firstOrNull { ChatStore.of(c).chat(it)?.kind == Chat.AGENT } ?: 0) { ChatStore.of(c).conversation(id) }
         val earlier = ChatStore.of(c).earlier(id).size
         if (earlier > 0) more.row(s(R.string.ai_earlier), resources.getQuantityString(R.plurals.ai_earlier_n, earlier, earlier), key = "earlier") { open("ai_earlier:$id") }
         if (AgentStore.main(c)?.id == id) more.row(s(R.string.ai_is_default), s(R.string.ai_default_summary), tap = null)
@@ -324,6 +330,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
     private fun group(screen: PreferenceGroup) {
         val c = requireContext()
         val chat = chat() ?: return
+        if (chat.kind == Chat.GROUP) return agents(screen, chat)
         val app = AppSubject.fromJson(chat.origin)
         val there = app?.let { Access.app(c, it.pkg) }
         screen.note(s(R.string.ai_group_note, chat.app))
@@ -333,6 +340,38 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         screen.row(a.name, s(R.string.ai_group_agent), key = "agent", icon = Ai.host?.tile(c, a)) { open(agent(a.id)) }
         val earlier = ChatStore.of(c).earlier(chat).size
         if (earlier > 0) screen.row(s(R.string.ai_earlier), resources.getQuantityString(R.plurals.ai_group_earlier, earlier, earlier, chat.app), key = "earlier") { open("ai_group_earlier:${chat.id}") }
+    }
+
+    /** A group of agents: what it is called, and who is in it. */
+    private fun agents(screen: PreferenceGroup, chat: Chat) {
+        val c = requireContext()
+        val present = ChatEngine.present(c, chat.id)
+        screen.note(s(R.string.ai_agents_note, Round.MOST))
+        screen.field("name", s(R.string.ai_label), chat.title, hint = present.values.joinToString(", "), words = true) { v -> ChatEngine.rename(c, chat.id, v.take(100)) }
+        notifies(screen, chat.id)
+        val here = screen.header(s(R.string.ai_agents_here))
+        present.forEach { (id, name) ->
+            val a = AgentStore.get(c, id) ?: return@forEach
+            here.row(name, a.purpose.trim().substringBefore('\n').ifEmpty { null }, key = "agent_$id", icon = Ai.host?.tile(c, a.copy(name = name))) {
+                menu(name, listOf(s(R.string.ai_agents_page) to { open(agent(id)) }, s(R.string.ai_agents_remove) to { ChatEngine.leaves(c, chat.id, id); build() }))
+            }
+        }
+        val others = AgentStore.all(c).filter { it.id !in present }
+        if (others.isNotEmpty()) here.row(s(R.string.ai_agents_add), key = "add") { choose(others) { ids -> ids.forEach { ChatEngine.joins(c, chat.id, it) }; build() } }
+    }
+
+    /** Whether the conversation makes notifications; [chat] 0: it has not begun yet. */
+    private fun notifies(screen: PreferenceGroup, chat: Long, begin: () -> Long = { chat }) {
+        val store = ChatStore.of(requireContext())
+        screen.switch(s(R.string.ai_notify), null, store.chat(chat)?.muted != true, enabled = true) { on -> store.mute(begin(), !on) }
+    }
+
+    /** Some of [all], by their ids. */
+    private fun choose(all: List<Agent>, chosen: (List<String>) -> Unit) {
+        val on = BooleanArray(all.size)
+        AlertDialog.Builder(requireContext()).setTitle(R.string.ai_agents_add).setMultiChoiceItems(all.map { it.name }.toTypedArray(), on) { _, i, yes -> on[i] = yes }
+            .setPositiveButton(R.string.ai_agents_add_yes) { _, _ -> all.filterIndexed { i, _ -> on[i] }.map { it.id }.let { if (it.isNotEmpty()) chosen(it) } }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** The chats from before there was one conversation: read, not written in. */

@@ -36,7 +36,9 @@ data class ToolCall(val id: String, val name: String, val arguments: String) {
  * else, and a message a model sends after it is shown to the user first: so a tool that says nothing here counts as that.
  */
 data class ToolResult(val content: String, val isError: Boolean = false, val reads: Set<Capability> = emptySet(),
-                      val from: Map<Capability, Set<String>>? = null, val own: Boolean = false)
+                      val from: Map<Capability, Set<String>>? = null, val own: Boolean = false,
+                      /** It came from one of the user's MCP servers. */
+                      val mcp: Boolean = false)
 
 /** The tools offered in one chat: their specs, and running a call (off the main thread). */
 interface Toolbox {
@@ -79,6 +81,9 @@ class Toolboxes(private val all: List<Toolbox>) : Toolbox {
  *   "own" is there when it is [ToolResult.own].
  * - the summary of older messages ([Memory]): `{"summary": true, "held", "reads", "from", "outside"}`: "reads" is what the
  *   one who wrote it was given, "held" all that there was in those messages.
+ * - in a group, an agent's own words: `{"given": {"reads", "from", "outside"}, "unfinished"}`: what all that it was given
+ *   for them had been read from, itself or by another agent, with [Capability.MCP] for the user's servers; and the same
+ *   words as another agent gets them (role "user"): `{"agent", "reads", "from"}`.
  * All also hold "by", the agent that wrote it or was given it ([AgentSubject.destination]).
  */
 object ToolJson {
@@ -98,7 +103,7 @@ object ToolJson {
     fun result(call: ToolCall, r: ToolResult, line: String = "", by: String = ""): Message = Message(Message.TOOL, r.content,
         JSONObject().put("tool_call_id", call.id).put("name", call.name).put("arguments", call.arguments).put("is_error", r.isError)
             .put("line", line).put("reads", JSONArray(r.reads.map { it.id })).put("by", by)
-            .apply { if (r.own) put("own", true) }
+            .apply { if (r.own) put("own", true); if (r.mcp) put("mcp", true) }
             .apply { r.from?.let { f -> put("from", JSONObject().apply { f.forEach { (c, ids) -> put(c.id, JSONArray(ids)) } }) } }.toString())
 
     /** [extra] with the model that wrote the message. */
@@ -110,9 +115,10 @@ object ToolJson {
 
     /**
      * The marks of a summary written by [by] from [given], which is what the rules let it have of [all]. What each kind
-     * was read from is known only when it is for every message of it.
+     * was read from is known only when it is for every message of it. [group]: MCP servers count as well.
      */
-    fun summary(all: List<Message>, given: List<Message>, by: String): String {
+    fun summary(all: List<Message>, given: List<Message>, by: String, group: Boolean = false): String {
+        fun reads(m: Message) = this.reads(m) + if (group && mcp(m)) setOf(Capability.MCP) else emptySet()
         val reads = given.flatMap { m -> if (isSummary(m)) inside(m) else if (m.content == ToolGuard.LEFT_OUT) emptySet() else reads(m) }.toSet()
         val held = all.flatMap { reads(it) }.toSet()
         val from = JSONObject()
@@ -120,7 +126,8 @@ object ToolJson {
             val l = all.filter { c in reads(it) }.map { from(it, c) }
             if (l.none { it == null }) from.put(c.id, JSONArray(l.flatMap { it!! }.distinct()))
         }
-        return JSONObject().put("summary", true).put("reads", JSONArray(reads.map { it.id })).put("held", JSONArray(held.map { it.id }))
+        val agents = all.flatMap { m -> listOfNotNull(agent(m)) + if (isSummary(m)) agents(m) else emptySet() }.distinct()
+        return JSONObject().put("summary", true).apply { if (agents.isNotEmpty()) put("agents", JSONArray(agents)) }.put("reads", JSONArray(reads.map { it.id })).put("held", JSONArray(held.map { it.id }))
             .put("from", from).put("outside", all.any { outside(it) }).put("by", by).toString()
     }
 
@@ -136,6 +143,56 @@ object ToolJson {
     fun keptBy(m: Message): String? = if (m.role != Message.ASSISTANT || m.extra.isEmpty()) null else runCatching { JSONObject(m.extra).optString("kept_by") }.getOrNull()?.ifEmpty { null }
     fun keptBy(app: String): String = JSONObject().put("kept_by", app).toString()
 
+    // ---- in a group ----
+
+    private val ALL = Capability.MESSAGES + Capability.PHONE + Capability.MCP
+    private fun mcp(m: Message) = m.role == Message.TOOL && runCatching { JSONObject(m.extra).optBoolean("mcp") }.getOrDefault(false)
+
+    /** Marks as they are kept: the kinds, and the conversations of each where they are known. */
+    private fun JSONObject.marks(what: Map<Capability, Set<String>?>) = put("reads", JSONArray(what.keys.map { it.id }))
+        .put("from", JSONObject().apply { what.forEach { (c, l) -> if (l != null) put(c.id, JSONArray(l)) } })
+
+    /**
+     * What an agent's words in a group are marked with that it writes at [by], given [messages] (as they are sent, so without
+     * what was left out): all that any of them was read from. [unfinished]: until the last word is written.
+     */
+    fun given(messages: List<Message>, by: String, unfinished: Boolean = false): String {
+        val what = HashMap<Capability, Set<String>?>()
+        var outside = false
+        for (m in messages) {
+            if (m.content == ToolGuard.LEFT_OUT) continue
+            val kinds = when {
+                m.role == Message.TOOL -> reads(m) + if (mcp(m)) setOf(Capability.MCP) else emptySet()
+                isSummary(m) -> inside(m)
+                agent(m) != null -> reads(m)
+                m.role == Message.ASSISTANT && m.content.isNotEmpty() -> marks(m).keys
+                else -> continue
+            }
+            outside = outside || outside(m) || m.role == Message.ASSISTANT && m.extra.isNotEmpty() && runCatching { JSONObject(m.extra).getJSONObject("given").getBoolean("outside") }.getOrDefault(true)
+            val from = if (m.role == Message.ASSISTANT) marks(m) else kinds.associateWith { from(m, it) }
+            for (c in kinds) what[c] = if (c in what && what[c] == null) null else from[c]?.let { what[c].orEmpty() + it }
+        }
+        return JSONObject().put("given", JSONObject().marks(what).put("outside", outside)).put("by", by).apply { if (unfinished) put("unfinished", true) }.toString()
+    }
+
+    /** What an agent had been given for its words [m]; all there is when that was not kept. */
+    fun marks(m: Message): Map<Capability, Set<String>?> = runCatching {
+        val o = JSONObject(m.extra).getJSONObject("given"); val from = o.getJSONObject("from")
+        caps(o, "reads")!!.associateWith { c -> from.optJSONArray(c.id)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }
+    }.getOrDefault(ALL.associateWith { null })
+    fun unfinished(m: Message) = m.extra.isNotEmpty() && runCatching { JSONObject(m.extra).optBoolean("unfinished") }.getOrDefault(false)
+    /** [extra] with the marks of [marks], another extra. */
+    fun marked(extra: String, marks: String): String = JSONObject(marks).let { o -> if (extra.isNotEmpty()) JSONObject(extra).optJSONArray("tool_calls")?.let { o.put("tool_calls", it) }; o.toString() }
+
+    /** The words [m] of the agent called [name] as another agent is given them. */
+    fun quoted(name: String, m: Message, content: String) = Message(Message.USER, content, JSONObject().put("agent", name).marks(marks(m)).put("by", by(m)).toString())
+    /** The other agents whose words went into a summary. */
+    fun agents(m: Message): Set<String> = runCatching { JSONObject(m.extra).optJSONArray("agents")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull().orEmpty()
+    /** The same without what it said. */
+    fun quotedNothing(m: Message, content: String) = Message(Message.USER, content, JSONObject().put("agent", agent(m)).marks(emptyMap()).toString())
+    /** The agent another agent's words are of, as it is given them; null for all else. */
+    fun agent(m: Message): String? = if (m.role != Message.USER || m.extra.isEmpty()) null else runCatching { JSONObject(m.extra).optString("agent") }.getOrNull()?.ifEmpty { null }
+
     fun isSummary(m: Message): Boolean = m.role == Message.USER && m.extra.isNotEmpty() &&
         runCatching { JSONObject(m.extra).optBoolean("summary") }.getOrDefault(false)
     /** What the one who wrote a summary had been given, itself: less than what there was in the messages ([reads]). */
@@ -144,6 +201,7 @@ object ToolJson {
     /** What a tool message's result, or the messages of a summary, were read from. One from before this was kept is told by its tool's name. */
     fun reads(m: Message): Set<Capability> {
         if (isSummary(m)) return runCatching { caps(JSONObject(m.extra), "held") }.getOrNull() ?: Capability.MESSAGES
+        if (agent(m) != null) return runCatching { caps(JSONObject(m.extra), "reads") }.getOrNull() ?: ALL
         if (m.role != Message.TOOL) return emptySet()
         val o = runCatching { JSONObject(m.extra) }.getOrNull() ?: return Capability.MESSAGES
         o.optJSONArray("reads")?.let { a -> return (0 until a.length()).mapNotNull { Capability.of(a.optString(it)) }.toSet() }
@@ -155,8 +213,8 @@ object ToolJson {
         }
     }
 
-    /** Whether a tool message, or what an app asked, holds what somebody else wrote, other than the user's messages ([reads]); in doubt it does. */
-    fun outside(m: Message): Boolean = app(m) != null || if (isSummary(m)) runCatching { JSONObject(m.extra).getBoolean("outside") }.getOrDefault(true) else m.role == Message.TOOL &&
+    /** Whether a tool message, what an app asked or what another agent wrote, holds what somebody else wrote, other than the user's messages ([reads]); in doubt it does. */
+    fun outside(m: Message): Boolean = app(m) != null || agent(m) != null || if (isSummary(m)) runCatching { JSONObject(m.extra).getBoolean("outside") }.getOrDefault(true) else m.role == Message.TOOL &&
         !runCatching { JSONObject(m.extra).optBoolean("own") }.getOrDefault(false) && reads(m).let { r -> r.isEmpty() || r.any { it !in Capability.MESSAGES } }
 
     /** The conversations of the kind [c] a tool message's result was read from; null when that is not known. */
