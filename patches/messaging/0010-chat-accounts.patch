@@ -1095,9 +1095,18 @@ index 27b663f..8f4fdbb 100644
                  // Etesian: the AI assistant's settings pages
                  startActivity(new Intent(getContext(),
 diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
-index 022e4bb..5c5e7c4 100644
+index 022e4bb..636058d 100644
 --- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
 +++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -298,7 +298,7 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+         mUnfilteredCursor = mArchiveMode || mForwardMessageMode ? cursor
+                 : com.android.messaging.etesian.Chats.INSTANCE.merge(getActivity(), cursor);
+         applySearchFilter();
+-        updateEmptyListUi(cursor == null || cursor.getCount() == 0);
++        updateEmptyListUi(mUnfilteredCursor == null || mUnfilteredCursor.getCount() == 0);
+         if (mListState != null && cursor != null && firstLoad) {
+             mRecyclerView.getLayoutManager().onRestoreInstanceState(mListState);
+         } else if (cursor != null && firstLoad && mSearchAdapter != null) {
 @@ -452,6 +452,8 @@ public class ConversationListFragment extends Fragment implements ConversationLi
          v.setVisibility(show ? View.VISIBLE : View.GONE);
          v.findViewById(R.id.n9_send_text).setOnClickListener(b -> mHost.onCreateConversationClick());
