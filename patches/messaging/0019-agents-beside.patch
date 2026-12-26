@@ -846,10 +846,10 @@ index 5cf1ec3..0b72ad9 100644
      <item android:id="@+id/etesian_chat_keys" android:title="@string/etesian_chat_keys" />
      <item android:id="@+id/etesian_chat_delete" android:title="@string/etesian_ai_delete" />
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index a905e94..6bef381 100644
+index a905e94..844a745 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
-@@ -806,13 +806,31 @@
+@@ -806,13 +806,33 @@
      <string name="etesian_group_go_on">Go on</string>
      <string name="etesian_agent_clear_also">Also delete the messages</string>
      <!-- Etesian: chats of the phone's own accounts (etesian/OwnChats) -->
@@ -874,6 +874,8 @@ index a905e94..6bef381 100644
 +    <string name="etesian_beside_back_people">Write to the others again</string>
 +    <string name="etesian_beside_not_asked"><xliff:g id="agent">%1$s</xliff:g> was not asked. It may not read this conversation, or can\'t be reached.</string>
 +    <string name="etesian_beside_not_over">There is something in your message already</string>
++    <string name="etesian_beside_cleared">Your agents remember nothing of what you wrote them above</string>
++    <string name="etesian_beside_delete">Delete</string>
 +    <string name="etesian_beside_copy">Copy</string>
 +    <string name="etesian_beside_whom">Who is this for?</string>
 +    <string name="etesian_beside_whom_text">It begins like a message to an agent, so nothing was sent. Agents are only asked in their own text field.</string>
@@ -885,7 +887,7 @@ index a905e94..6bef381 100644
      <string name="etesian_hint_dismiss">Dismiss</string>
      <string name="etesian_hint_replies">Replies to choose from</string>
      <string name="etesian_hint_looked">Looked up: <xliff:g id="what">%1$s</xliff:g></string>
-@@ -825,10 +843,10 @@
+@@ -825,10 +845,10 @@
      <string name="etesian_hint_link">Open <xliff:g id="address">%1$s</xliff:g></string>
      <string name="etesian_hint_no_app">No app on this phone opens that</string>
      <string name="etesian_summarise">Summarise unread messages</string>
@@ -2068,7 +2070,7 @@ index 0000000..e5354df
 +}
 diff --git a/src/com/android/messaging/etesian/beside/BesideRows.kt b/src/com/android/messaging/etesian/beside/BesideRows.kt
 new file mode 100644
-index 0000000..87a56a0
+index 0000000..6d1703f
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/BesideRows.kt
 @@ -0,0 +1,148 @@
@@ -2201,7 +2203,7 @@ index 0000000..87a56a0
 +        }
 +        // where an agent's memory was summed up or cleared
 +        store.points(chat).forEach { p ->
-+            val text = if (p.kind == Point.CLEAR) app.getString(R.string.etesian_group_cleared) else app.getString(R.string.etesian_agent_summed, name(p.agent))
++            val text = if (p.kind == Point.CLEAR) app.getString(R.string.etesian_beside_cleared) else app.getString(R.string.etesian_agent_summed, name(p.agent))
 +            val row = BesideRow(POINT + p.id, BesideRow.Kind.NOTE, "", null, text, "", p.created, null, false, false, false, if (p.kind == Point.CLEAR) "" else p.summary)
 +            out.add(out.indexOfLast { it.time <= p.created } + 1, row)
 +        }
@@ -2222,7 +2224,7 @@ index 0000000..87a56a0
 +}
 diff --git a/src/com/android/messaging/etesian/beside/BesideView.kt b/src/com/android/messaging/etesian/beside/BesideView.kt
 new file mode 100644
-index 0000000..28e9965
+index 0000000..14b6691
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/beside/BesideView.kt
 @@ -0,0 +1,119 @@
@@ -2337,7 +2339,7 @@ index 0000000..28e9965
 +        val app = context.applicationContext
 +        // one that is still written is stopped first
 +        val what = listOfNotNull((R.string.etesian_beside_copy to { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, r.text)) }).takeIf { r.text.isNotEmpty() },
-+            R.string.etesian_ai_delete to { thread(name = "beside-delete") { ChatEngine.deleteMessage(app, r.id) }; Unit })
++            R.string.etesian_beside_delete to { thread(name = "beside-delete") { ChatEngine.deleteMessage(app, r.id) }; Unit })
 +        AlertDialog.Builder(context).setItems(what.map { context.getString(it.first) }.toTypedArray()) { _, i -> what[i].second() }.show()
 +    }
 +
