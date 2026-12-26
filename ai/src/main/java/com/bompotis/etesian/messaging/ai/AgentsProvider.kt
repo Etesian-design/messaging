@@ -37,8 +37,14 @@ object Agents {
     const val EXTRA_MESSAGE = "message"
     const val EXTRA_PROMPT = "prompt"
     const val EXTRA_BACKEND = "backend"
+    /** A few words for what a long request is, for the user. */
+    const val EXTRA_TITLE = "title"
+    /** Somebody is still typing: an answer that is only looked at, and not kept. */
+    const val EXTRA_TYPING = "typing"
+    const val MAX_TITLE = 80
 
     const val ENABLED = "enabled"
+    const val AGENTS = "agents"
     const val ANSWER = "answer"
     const val CANCEL = "cancel"
     const val ASK = "ask"
@@ -49,6 +55,8 @@ object Agents {
     const val MAX_LIMIT = 50
     /** A question longer than this is not one typed by a person. */
     const val MAX_TEXT = 32_000
+
+    fun title(given: String?) = given.orEmpty().filter { !it.isISOControl() || it.isWhitespace() }.replace(Regex("\\s+"), " ").trim().let { if (it.length <= MAX_TITLE) it else it.take(MAX_TITLE - 1).trimEnd() + "…" }
 
     fun limit(param: String?) = (param?.trim()?.toIntOrNull() ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
 
@@ -63,14 +71,15 @@ object Agents {
     fun answerUri(authority: String, request: String) = "content://$authority/$PATH_ANSWERS/$request"
 
     fun searchRow(n: Int, h: Hit, backendLabel: String, pkg: String): Array<Any?> =
-        arrayOf(n.toLong(), h.chat.id, h.messageId, h.chat.title, h.snippet, h.chat.updated, backendLabel, openUri(pkg, h.chat.id, h.messageId))
+        arrayOf(n.toLong(), h.chat.id, h.messageId, if (h.chat.kind == Chat.APP) h.chat.name(backendLabel) else h.chat.title, h.snippet, h.chat.updated, backendLabel, openUri(pkg, h.chat.id, h.messageId))
 }
 
 /**
- * The assistant for other Etesian apps (docs/agents-api.md): whether it is set up, a one-shot answer streamed through a
- * pipe (asked for with a call, read by opening its URI), starting a chat with a prompt, keeping a finished question and
- * answer as a chat, and searching the chats. Only apps holding [Agents.PERMISSION] (signature) get in, and each does
- * only what the user lets it ([Access], docs/access.md); no key and no setting ever leaves through here.
+ * The agents for other Etesian apps (docs/agents-api.md): which there are, an answer streamed through a pipe (asked for
+ * with a call, read by opening its URI), a request answered in the conversation alone, keeping a finished question and
+ * answer there, and searching the conversations. What an app asks stands in its conversation with the agent and the user.
+ * Only apps holding [Agents.PERMISSION] (signature) get in, and each does only what the user lets it ([Access],
+ * docs/access.md); no key and no setting ever leaves through here.
  */
 open class AgentsProvider : ContentProvider() {
     private val pool = Executors.newCachedThreadPool()
@@ -99,13 +108,14 @@ open class AgentsProvider : ContentProvider() {
         val who = Access.caller(this)
         if (method == Agents.CANCEL) return Bundle().apply { putBoolean("cancelled", answers.cancel(arg, owner(who))) }
         val v = Access.gate.check(who, setOf(Doors.call(method) ?: return null))
-        // whether there is an assistant is asked at every keystroke and is no use of it
-        if (method != Agents.ENABLED) Access.used(app, who, v)
+        // whether there is an agent is asked at every keystroke and is no use of it
+        if (method != Agents.ENABLED && method != Agents.AGENTS) Access.used(app, who, v)
         Access.told(app, who, v)?.let { told ->
             // the words an app that knows nothing of access already understands
             when (method) {
                 Agents.ENABLED -> told.putBoolean("enabled", false)
                 Agents.ANSWER -> told.putString("error", app.getString(R.string.access_told))
+                Agents.AGENTS -> {}
                 else -> told.putLong("chat", 0L)
             }
             return told
@@ -116,7 +126,7 @@ open class AgentsProvider : ContentProvider() {
         val out = Bundle()
         when (method) {
             Agents.ENABLED -> {
-                val b = AgentStore.main(app)?.let { AgentStore.on(app, it) }
+                val b = AgentStore.find(app, extras?.getString(Agents.EXTRA_BACKEND), null)?.let { AgentStore.on(app, it) }
                 out.putBoolean("enabled", b != null)
                 if (b != null) {
                     out.putString("backend", b.agent); out.putString("backend_label", b.label); out.putString("model", b.model)
@@ -125,31 +135,41 @@ open class AgentsProvider : ContentProvider() {
                     out.putBoolean("on_phone", b.preset.style == ApiStyle.ON_DEVICE)
                 }
             }
+            // an app gets to know their names, and nothing else of them
+            Agents.AGENTS -> AgentStore.all(app).filter { AgentStore.on(app, it) != null }.let { l ->
+                out.putStringArray("agents", l.map { it.id }.toTypedArray()); out.putStringArray("names", l.map { it.name }.toTypedArray())
+            }
             Agents.ANSWER -> {
                 val text = extras?.getString("text")?.trim().orEmpty()
                 if (text.isEmpty() || text.length > Agents.MAX_TEXT) return out.apply { putString("error", "Nothing to answer") }
-                val b = AgentStore.find(app, extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"))
-                    ?.let { AgentStore.on(app, it) }?.let { Ai.config(app).withKey(it) }
+                val a = AgentStore.find(app, extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"))
+                val b = a?.let { AgentStore.on(app, it) }?.let { Ai.config(app).withKey(it) }
                     ?: return out.apply { putString("error", "No agent is set up in Messaging") }
-                // the answer is asked for when its stream is opened (openFile)
-                val id = answers.prepare(b, b.model, text, owner(who))
+                // only an app of ours is believed that this is not worth keeping
+                val typing = origin != null && !origin.foreign && extras?.get(Agents.EXTRA_TYPING).let { it == true || it == "true" }
+                val keep = origin?.takeIf { !typing }?.let { o -> { call: Call -> ChatEngine.asked(app, a, b, o, text, title(extras), call) } }
+                // the answer is asked for when its stream is opened (openFile), and kept from then on
+                val id = answers.prepare(b, b.model, text, owner(who), keep)
+                if (keep != null) opened(out, ChatEngine.conversation(app, a, origin), 0)
                 out.putString("request", id); out.putString("stream", Agents.answerUri(app.packageName + suffix, id))
                 out.putString("backend", b.agent); out.putString("backend_label", b.label); out.putString("model", b.model)
             }
-            Agents.ASK -> {
-                val id = ChatEngine.send(app, 0, extras?.getString("text").orEmpty(), extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
-                out.putLong("chat", id(id ?: 0L))
-                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id(id))))
-            }
-            Agents.SAVE -> {
-                val id = ChatEngine.create(app, extras?.getString("question").orEmpty(), extras?.getString("answer").orEmpty(),
-                    extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model"), origin)
-                out.putLong("chat", id(id ?: 0L))
-                if (id != null) out.putString("open", openUri(Agents.openUri(app.packageName, id(id))))
-            }
+            Agents.ASK -> origin?.let { ChatEngine.ask(app, it, extras?.getString("text").orEmpty(), title(extras), extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model")) }
+                .let { opened(out, it?.first ?: 0, it?.second ?: 0) }
+            Agents.SAVE -> origin?.let { ChatEngine.keep(app, it, extras?.getString("question").orEmpty(), extras?.getString("answer").orEmpty(), title(extras),
+                    extras?.getString(Agents.EXTRA_BACKEND), extras?.getString("model")) }
+                .let { opened(out, it?.first ?: 0, it?.second ?: 0) }
             else -> return null
         }
         return out
+    }
+
+    private fun title(extras: Bundle?) = Agents.title(extras?.getString(Agents.EXTRA_TITLE))
+
+    /** The conversation, and the way to it: at [message], when it is known. */
+    private fun opened(out: Bundle, chat: Long, message: Long) {
+        out.putLong("chat", if (chat == 0L) 0L else id(chat))
+        if (chat > 0) out.putString("open", openUri(Agents.openUri(ctx().packageName, id(chat), if (message == 0L) 0L else id(message))))
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor? {
@@ -165,8 +185,9 @@ open class AgentsProvider : ContentProvider() {
         Access.told(app, who, v)?.let { out.extras = it; return out }
         val agents = AgentStore.all(app).associateBy { it.id }
         val store = ChatStore.of(app)
-        val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }) { store.messages(it) }
-        store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), shown::may).forEachIndexed { n, found ->
+        val shown = Readback(Access.gate, who!!, { id, p -> Ai.messages?.within(id, p) == true }) { store.steps(it) }
+        val users = store.users(who.key)   // what the user writes where the app asks is not for the app
+        store.search(q, Agents.limit(uri.getQueryParameter(Agents.PARAM_LIMIT)), { chat, m -> m !in users && shown.may(chat, m) }).forEachIndexed { n, found ->
             val h = found.copy(chat = found.chat.copy(id = id(found.chat.id)), messageId = id(found.messageId))
             val row = Agents.searchRow(n, h, agents[found.chat.agent]?.name.orEmpty(), app.packageName)
             row[row.size - 1] = openUri(row.last() as String)

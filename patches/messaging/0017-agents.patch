@@ -612,7 +612,7 @@ index 397d721..d3e1f90 100644
      <color name="contact_list_text_secondary">#999999</color>
  
 diff --git a/res/values/strings.xml b/res/values/strings.xml
-index a61776c..fc5e864 100644
+index a61776c..cc26a73 100644
 --- a/res/values/strings.xml
 +++ b/res/values/strings.xml
 @@ -755,7 +755,7 @@
@@ -624,7 +624,7 @@ index a61776c..fc5e864 100644
      <string name="n9_to_label">To:</string>
      <string name="n9_empty_text">Send texts or chat via your favourite online services</string>
      <string name="n9_send_a_text">Send a text</string>
-@@ -764,25 +764,35 @@
+@@ -764,25 +764,37 @@
      <string name="n9_send">Send</string>
      <!-- Etesian: the squircle on a conversation that comes through Cloud Companion -->
      <string name="etesian_via_cloud_companion">Through Cloud Companion</string>
@@ -659,6 +659,8 @@ index a61776c..fc5e864 100644
 +    <string name="etesian_agent_reply">Reply</string>
 +    <string name="etesian_agent_mark_read">Mark as read</string>
 +    <string name="etesian_agent_earlier">Your earlier chats are in People &amp; options</string>
++    <string name="etesian_agent_no_answer">Not answered: <xliff:g id="why">%1$s</xliff:g></string>
++    <string name="etesian_agent_not_finished">The answer was not finished: <xliff:g id="why">%1$s</xliff:g></string>
 +    <string name="etesian_agent_closed">An earlier chat with <xliff:g id="agent">%1$s</xliff:g>, only to read</string>
 +    <string name="etesian_agent_no_service">The AI service it ran on is gone. Choose another one in People &amp; options.</string>
 +    <string name="etesian_agent_compact">Compact now</string>
@@ -699,10 +701,10 @@ index 0000000..3c6d438
 +}
 diff --git a/src/com/android/messaging/etesian/AgentNotifier.kt b/src/com/android/messaging/etesian/AgentNotifier.kt
 new file mode 100644
-index 0000000..c152ccd
+index 0000000..4d9ec9c
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/AgentNotifier.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,131 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -727,13 +729,15 @@ index 0000000..c152ccd
 +import androidx.core.graphics.drawable.IconCompat
 +import com.android.messaging.R
 +import com.bompotis.etesian.messaging.ai.AgentStore
++import com.bompotis.etesian.messaging.ai.Chat
 +import com.bompotis.etesian.messaging.ai.ChatEngine
 +import com.bompotis.etesian.messaging.ai.ChatStore
++import com.bompotis.etesian.messaging.ai.ToolJson
 +import java.util.concurrent.Executors
 +
 +/**
 + * Etesian: what an agent wrote, as a notification like anyone's, with Reply and Mark as read, while its conversation is
-+ * not on the screen. Also when it waits for the user's yes: that is only ever given in the conversation.
++ * not on the screen. What an app asked and was answered there is no news. Also when it waits for the user's yes: that is only ever given in the conversation.
 + */
 +object AgentNotifier {
 +    private const val TAG = "etesian_agent"
@@ -761,7 +765,7 @@ index 0000000..c152ccd
 +        val store = ChatStore.of(ctx)
 +        val c = store.chat(chat) ?: return
 +        val a = AgentStore.get(ctx, c.agent) ?: return
-+        val lines = store.messages(chat, 60).mapNotNull { AgentThread.line(ctx, it, a.name) }.filter { it.side != ChatThread.Side.NOTE && it.text.isNotEmpty() }
++        val lines = store.messages(chat, 60).filter { it.answers == 0L && ToolJson.app(it.message) == null }.mapNotNull { AgentThread.line(ctx, it, a.name) }.filter { it.side != ChatThread.Side.NOTE && it.text.isNotEmpty() }
 +        val last = lines.indexOfLast { it.side == ChatThread.Side.OUT }
 +        val news = if (quiet) lines.takeLast(2) else lines.drop(last + 1).takeLast(LINES)
 +        val question = if (asks) ChatEngine.pending(chat)?.title else null
@@ -770,6 +774,7 @@ index 0000000..c152ccd
 +        val px = (48 * ctx.resources.displayMetrics.density).toInt()
 +        val it = Person.Builder().setName(a.name).setKey("agent:${a.id}").setBot(true).setIcon(Tile.read(ctx, AiChats.picture(ctx, a), px)?.let(IconCompat::createWithBitmap)).build()
 +        val style = NotificationCompat.MessagingStyle(Person.Builder().setName(ctx.getString(R.string.etesian_agent_me)).setKey("me").build())
++        if (c.kind == Chat.APP) style.setConversationTitle(AiChats.name(ctx, c, a)).setGroupConversation(true)
 +        news.forEach { l -> style.addMessage(if (l.html.isEmpty()) l.text else Html.fromHtml(l.html, Html.FROM_HTML_MODE_COMPACT).toString().trim(), l.time, if (l.side == ChatThread.Side.OUT) null else it) }
 +        (question ?: said)?.let { q -> style.addMessage(q, System.currentTimeMillis(), it) }
 +        val n = chat.toInt()
@@ -819,7 +824,7 @@ index 0000000..c152ccd
 +        private const val JOB = 1004
 +        /** Any thread. */
 +        fun keep(ctx: Context, chat: Long) {
-+            if (ChatEngine.busy(chat) && ChatEngine.pending(chat) == null)
++            if (ChatEngine.writing(chat))
 +                ctx.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(JOB, ComponentName(ctx, AgentJob::class.java)).setExpedited(true).build())
 +        }
 +    }
@@ -979,10 +984,10 @@ index 0000000..22109a6
 +}
 diff --git a/src/com/android/messaging/etesian/AgentThread.kt b/src/com/android/messaging/etesian/AgentThread.kt
 new file mode 100644
-index 0000000..8c53e43
+index 0000000..59e8b96
 --- /dev/null
 +++ b/src/com/android/messaging/etesian/AgentThread.kt
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,214 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Etesian
 + * SPDX-License-Identifier: Apache-2.0
@@ -1010,22 +1015,28 @@ index 0000000..8c53e43
 +import com.bompotis.etesian.messaging.ai.Local
 +import com.bompotis.etesian.messaging.ai.Point
 +import com.bompotis.etesian.messaging.ai.Stored
++import com.bompotis.etesian.messaging.ai.ToolJson
 +import java.util.concurrent.Executors
 +
 +/**
 + * Etesian: a conversation with an agent on Messaging's conversation screen. Its turns run in ChatEngine, away from the
-+ * screen, so an answer goes on when the screen is left. Beside the messages there are quiet lines: what a tool did, and
-+ * where the agent's memory was summed up or cleared; those with more to say open when tapped.
++ * screen, so an answer goes on when the screen is left. Beside the messages there are quiet lines: what a tool did, why
++ * an app got no answer, and where the agent's memory was summed up or cleared; those with more to say open when tapped.
++ * With an app in it, it looks as a group does.
 + */
 +class AgentThread(ctx: Context, val chat: Long) : ChatThread {
 +    companion object {
 +        private val io = Executors.newCachedThreadPool()
++        /** The ids of the lines that say why there is no answer: away from those of points. */
++        private const val FAILED = -(1L shl 40)
 +
 +        /** A message as a line; null for an answer that only called tools (their lines follow it). [by]: the agent. */
 +        fun line(ctx: Context, st: Stored, by: String): ChatThread.Line? {
 +            val r = ChatRows.row(st, ChatEngine.live(st.id)) ?: return null
 +            val text = r[2] as String
 +            return when (r[1]) {
++                // it came from elsewhere: nothing in it is a link
++                "app" -> ChatThread.Line(st.id, ChatThread.Side.IN, text, st.created, ToolJson.app(st.message).orEmpty(), detail = r[3] as String, plain = true)
 +                "tool" -> ChatThread.Line(st.id, ChatThread.Side.NOTE, if (r[4] != 0) text + " · " + ctx.getString(R.string.etesian_ai_tool_failed) else text, st.created, detail = r[3] as String)
 +                "user" -> ChatThread.Line(st.id, ChatThread.Side.OUT, text, st.created)
 +                else -> ChatThread.Line(st.id, ChatThread.Side.IN, text, st.created, by, html = r[6] as String)
@@ -1045,9 +1056,12 @@ index 0000000..8c53e43
 +    @Volatile private var seen = -1L
 +    override val name get() = info?.let { AiChats.name(app, it, agent) }.orEmpty()
 +    // the picture is made as in the list, from the name alone
-+    override fun avatar(who: String): String = agent?.id ?: id
++    override fun avatar(who: String): String = if (other(who)) who else agent?.id ?: id
 +    override val author get() = agent?.name
-+    override fun photo(who: String): Uri? = AiChats.photo(app, agent).takeIf { it.isNotEmpty() }?.let(Uri::parse)
++    override val room get() = info?.kind == Chat.APP
++    /** Whether that is the app's name. */
++    private fun other(who: String) = room && who != agent?.name
++    override fun photo(who: String): Uri? = (if (other(who)) info?.let { AiChats.appPhoto(app, it) }.orEmpty() else AiChats.photo(app, agent)).takeIf { it.isNotEmpty() }?.let(Uri::parse)
 +
 +    /** The lines as made last: an answer that is being written makes only its own anew. Read on one thread at a time. */
 +    private class Kept(val text: String, val extra: String, val line: ChatThread.Line?)
@@ -1073,7 +1087,7 @@ index 0000000..8c53e43
 +        val lines = ArrayList<ChatThread.Line>()
 +        val who = a?.name ?: AiChats.nameless(app)
 +        fun note(id: Long, text: String, at: Long = 0, detail: String = "") { lines += ChatThread.Line(id, ChatThread.Side.NOTE, text, at, detail = detail) }
-+        if (c.kind == Chat.AGENT && all.size <= limit && store.earlier(c.agent).isNotEmpty()) note(Long.MIN_VALUE, app.getString(R.string.etesian_agent_earlier))
++        if (!closed && all.size <= limit && store.earlier(c).isNotEmpty()) note(Long.MIN_VALUE, app.getString(R.string.etesian_agent_earlier))
 +        // a point stands below the last message it holds; of what is older than the lines here it is with those
 +        val points = store.points(chat).filter { p -> all.size <= limit || p.upto >= l.first().id }.toMutableList()
 +        fun mark(before: Long) { while (points.isNotEmpty() && points[0].upto < before) points.removeAt(0).let { p ->
@@ -1081,7 +1095,24 @@ index 0000000..8c53e43
 +            else note(-p.id, app.getString(R.string.etesian_agent_summed, who), p.created, p.summary)
 +        } }
 +        points.sortWith(compareBy({ it.upto }, { it.id }))
-+        for (st in l) { mark(st.id); line(st)?.takeIf { it.side != ChatThread.Side.IN || it.text.isNotEmpty() || busy }?.let { lines += it } }
++        fun why(st: Stored) {
++            val answer = l.firstOrNull { it.answers == st.id }
++            // an answer says where it was written once it is over: this one never was (the phone was switched off)
++            val lost = answer == null || answer.message.extra.isEmpty() && ChatEngine.live(answer.id) == null
++            val words = ToolJson.failed(st.message) ?: if (lost) app.getString(com.bompotis.etesian.messaging.ai.R.string.ai_stopped) else return
++            note(FAILED - st.id, app.getString(if (answer == null || answer.message.content.isEmpty()) R.string.etesian_agent_no_answer else R.string.etesian_agent_not_finished, words))
++        }
++        var asked: Stored? = null
++        for (st in l) {
++            // below what there is of the answer, which stands right after what was asked
++            asked?.takeIf { st.answers != it.id }?.let { why(it); asked = null }
++            mark(st.id)
++            val line = line(st) ?: continue
++            if (line.side != ChatThread.Side.IN || line.text.isNotEmpty() || busy && st.answers == 0L) lines += line
++            else if (ChatEngine.live(st.id) != null) lines += ChatThread.Line(st.id, line.side, app.getString(R.string.etesian_ai_writing), line.time, line.sender, dim = true)
++            if (ToolJson.app(st.message) != null) asked = st
++        }
++        asked?.let { why(it) }
 +        mark(Long.MAX_VALUE)
 +        if (closed) note(Long.MAX_VALUE, app.getString(R.string.etesian_agent_closed, who))
 +        return ChatThread.Page(name, lines, all.size > limit, AiChats.tag(app, c, a), now = now(a, busy, closed), closed = closed)
@@ -1126,7 +1157,7 @@ index 0000000..8c53e43
 +        io.execute { ChatStore.of(app).markSeen(chat); AiChats.refresh() }
 +    }
 +    /** A model on the phone leaves memory with the screen, unless it is still answering. */
-+    override fun left() { if (!ChatEngine.busy(chat)) Local.release() }
++    override fun left() { if (!ChatEngine.busy(chat) && !ChatEngine.working()) Local.release() }
 +
 +    // ---- the menu ----
 +
@@ -1134,7 +1165,7 @@ index 0000000..8c53e43
 +    override fun prepare(menu: Menu) {
 +        val c = info
 +        val open = c != null && c.kind != Chat.EARLIER
-+        menu.findItem(R.id.action_people_and_options)?.isVisible = agent != null
++        menu.findItem(R.id.action_people_and_options)?.isVisible = agent != null || room
 +        menu.findItem(R.id.etesian_agent_compact)?.setVisible(open)?.setEnabled(said && !ChatEngine.busy(chat))
 +        menu.findItem(R.id.etesian_agent_clear)?.setVisible(open)?.setEnabled(said)
 +        menu.findItem(R.id.action_archive)?.isVisible = open && c?.archived == false
@@ -1155,8 +1186,8 @@ index 0000000..8c53e43
 +        return true
 +    }
 +
-+    /** The agent's page, as People & options is a person's. */
-+    private fun options(a: ChatActivity) { agent?.let { a.startActivity(AiSettingsActivity.page(a, AiSettingsFragment.agent(it.id))) } }
++    /** The agent's page, as People & options is a person's; with an app in it, who is there. */
++    private fun options(a: ChatActivity) { (if (room) AiSettingsFragment.group(chat) else agent?.let { AiSettingsFragment.agent(it.id) })?.let { a.startActivity(AiSettingsActivity.page(a, it)) } }
 +    private fun compact() = io.execute { ChatEngine.compact(app, chat) }
 +
 +    private fun clear(a: ChatActivity) {
@@ -1615,10 +1646,10 @@ index 922722a..0000000
 -    private fun CharSequence.trimEnd(): CharSequence { var e = length; while (e > 0 && this[e - 1].isWhitespace()) e--; return subSequence(0, e) }
 -}
 diff --git a/src/com/android/messaging/etesian/AiChats.kt b/src/com/android/messaging/etesian/AiChats.kt
-index 2ea9473..a54665a 100644
+index 2ea9473..7dfce58 100644
 --- a/src/com/android/messaging/etesian/AiChats.kt
 +++ b/src/com/android/messaging/etesian/AiChats.kt
-@@ -1,34 +1,36 @@
+@@ -1,34 +1,41 @@
  /*
 - * Etesian: chats with AI models in Messaging, beside the texts and the other networks' chats. Messaging keeps everything
 - * to do with AI itself (etesian-messaging-ai: the backends and their keys, the tools, the chats) and runs every turn in
@@ -1631,8 +1662,9 @@ index 2ea9473..a54665a 100644
 + * to do with AI itself (etesian-messaging-ai: the agents, the services they run on and their keys, the tools, the
 + * conversations) and runs every turn in this process; this is what the list and the widgets read and do. AgentThread is
 + * the conversation on its screen.
-+ *  - A chat an app began stands on its own, under its first words and with the agent's name in the place of "Agent".
-+ *  - Chats from before there were agents are on the agent's page, not in the list.
++ *  - What an app asks an agent is a conversation of the two and the user, called and pictured as a group: "Glance, News
++ *    editor". What the app does there is never news.
++ *  - Chats from before there were such conversations are under People & options, not in the list.
 + *  - Once, what Etesian Glance kept while the assistant was there is brought over (GlanceImport).
   */
  package com.android.messaging.etesian
@@ -1646,12 +1678,14 @@ index 2ea9473..a54665a 100644
  import android.util.Log
  import com.android.messaging.R
  import com.android.messaging.datamodel.MessagingContentProvider
--import com.bompotis.etesian.messaging.access.AppSubject
--import com.bompotis.etesian.messaging.access.Reply
 +import com.android.messaging.etesian.send.Drafts
++import com.android.messaging.util.AvatarUriUtil
+ import com.bompotis.etesian.messaging.access.AppSubject
+-import com.bompotis.etesian.messaging.access.Reply
 +import com.bompotis.etesian.messaging.ai.Agent
 +import com.bompotis.etesian.messaging.ai.AgentStore
  import com.bompotis.etesian.messaging.ai.Ai
++import com.bompotis.etesian.messaging.ai.AppFaces
 +import com.bompotis.etesian.messaging.ai.Chat
  import com.bompotis.etesian.messaging.ai.ChatEngine
  import com.bompotis.etesian.messaging.ai.ChatRows
@@ -1662,12 +1696,13 @@ index 2ea9473..a54665a 100644
 +import com.bompotis.etesian.messaging.ai.Markdown
  import com.bompotis.etesian.messaging.ai.Message
 -import com.bompotis.etesian.messaging.ai.Providers
++import com.bompotis.etesian.messaging.ai.ToolJson
  import java.util.concurrent.ConcurrentHashMap
 -import java.util.concurrent.CopyOnWriteArraySet
  import java.util.concurrent.Executors
  
  object AiChats : ChatSource {
-@@ -37,31 +39,20 @@ object AiChats : ChatSource {
+@@ -37,31 +44,20 @@ object AiChats : ChatSource {
      const val PREFIX = ChatList.AI
      override val prefix get() = PREFIX
  
@@ -1707,19 +1742,21 @@ index 2ea9473..a54665a 100644
      fun chatOf(id: String) = id.removePrefix(PREFIX).toLongOrNull() ?: 0L
  
      override fun init(ctx: Context) {
-@@ -69,6 +60,11 @@ object AiChats : ChatSource {
+@@ -69,6 +65,13 @@ object AiChats : ChatSource {
          val a = ctx.applicationContext
          app = a
          Ai.init(a)
 +        Ai.host = object : Ai.Host {
 +            override fun tile(ctx: Context, a: Agent) = Tile(ctx, picture(ctx, a))
 +            override fun chat(ctx: Context, chat: Long) = ChatActivity.agent(ctx, chat)
++            override fun app(ctx: Context, chat: Chat) = Tile(ctx, picture(ctx, chat))
 +        }
++        ChatEngine.onWork = { AgentJob.keep(a, it) }
 +        ChatEngine.onNews = { chat, asks -> AgentNotifier.news(a, chat, asks) }
          // a streaming answer changes many times a second: the list is read at most twice a second
          ChatEngine.onChange {
              main.post {
-@@ -80,10 +76,7 @@ object AiChats : ChatSource {
+@@ -80,10 +83,7 @@ object AiChats : ChatSource {
          refresh()
      }
  
@@ -1731,7 +1768,7 @@ index 2ea9473..a54665a 100644
      fun refresh() = io.execute {
          val a = app ?: return@execute
          // what Glance kept while the assistant lived there: once; until it has come over whole it is tried again when
-@@ -91,115 +84,88 @@ object AiChats : ChatSource {
+@@ -91,115 +91,98 @@ object AiChats : ChatSource {
          runCatching { GlanceImport.runIfDue(a) }.onFailure { Log.w(TAG, "import: $it") }.getOrNull()?.let { r ->
              if (r.backends + r.mcp + r.chats > 0) Log.i(TAG, "from Glance: ${r.backends} backends, ${r.mcp} MCP servers, ${r.chats} chats; done=${r.done}")
          }
@@ -1751,8 +1788,8 @@ index 2ea9473..a54665a 100644
 +        }.onFailure { Log.w(TAG, "chats: $it") }
          runCatching { MessagingContentProvider.notifyConversationListChanged() }
 -        main.post { listeners.forEach { it.run() } }
-     }
- 
+-    }
+-
 -    fun listen(r: Runnable) { listeners += r }
 -    fun unlisten(r: Runnable) { listeners -= r }
 -
@@ -1770,39 +1807,61 @@ index 2ea9473..a54665a 100644
 -            Chat(s.chat.id, s.chat.title, s.chat.backend, b?.label ?: p.name, p.name, s.chat.model.ifEmpty { b?.model.orEmpty() },
 -                live?.ifEmpty { null } ?: s.last, s.lastRole, s.chat.updated, s.unread, busy)
 -        }
--    }
--
+     }
+ 
 -    // ---- what the chat screen reads and does (never on the main thread) ----
--
--    fun chat(id: Long): Chat? = read(id).firstOrNull()
--
--    fun messages(id: Long): List<Msg> = store().messages(id).mapNotNull { st ->
--        ChatRows.row(st, ChatEngine.live(st.id))?.let { r ->
--            Msg(r[0] as Long, r[1] as String, r[2] as String, r[3] as String, r[4] != 0, r[5] as Long, r[6] as String)
--        }
--    }
 +    /** Whether there is an agent. */
 +    fun shown(): Boolean = agents.isNotEmpty()
 +    /** The agents as last read. */
 +    fun agents(): List<Agent> = agents
++
++    // ---- names and pictures ----
++
++    /** The agent's photo or, as contacts have it, its letter. */
++    fun picture(ctx: Context, a: Agent): Uri = Chats.picture(photo(ctx, a), a.name, a.id)
++    fun photo(ctx: Context, a: Agent?): String = a?.let { AgentStore.photoFile(ctx, it) }?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }.orEmpty()
++    fun nameless(ctx: Context) = ctx.getString(com.bompotis.etesian.messaging.ai.R.string.ai_agent_nameless)
++    /** The app in a conversation: its icon as it was when it last asked, or its letter. */
++    fun appPhoto(ctx: Context, c: Chat): String = AppSubject.fromJson(c.origin)?.let { AppFaces.file(ctx, it) }?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }.orEmpty()
++    fun picture(ctx: Context, c: Chat): Uri = Chats.picture(appPhoto(ctx, c), c.app, c.app)
++    /** What a conversation is called: by its agent, and the app in it; an earlier one by its first words. */
++    fun name(ctx: Context, c: Chat, a: Agent?) = if (c.kind == Chat.EARLIER) c.title else c.name(a?.name ?: nameless(ctx))
++    /** What stands in the place of a network's name. */
++    fun tag(ctx: Context, c: Chat, a: Agent?) = if (c.kind == Chat.EARLIER) a?.name ?: nameless(ctx) else ctx.getString(R.string.etesian_agent)
+ 
+-    fun chat(id: Long): Chat? = read(id).firstOrNull()
++    // ---- the conversation list ----
+ 
+-    fun messages(id: Long): List<Msg> = store().messages(id).mapNotNull { st ->
+-        ChatRows.row(st, ChatEngine.live(st.id))?.let { r ->
+-            Msg(r[0] as Long, r[1] as String, r[2] as String, r[3] as String, r[4] != 0, r[5] as Long, r[6] as String)
++    /** The conversations ([one]: only that one, whatever it is), newest first, each with its newest words (those still being written too). */
++    private fun read(ctx: Context, archived: Boolean = false, one: Long = 0, earlier: Boolean = false): List<ChatRow> {
++        val by = AgentStore.all(ctx).associateBy { it.id }
++        val store = ChatStore.of(ctx)
++        return store.summaries(if (earlier) 1000 else 200, archived, one, earlier).map { s ->
++            val c = s.chat; val a = by[c.agent]
++            val live = if (!ChatEngine.writing(c.id)) null else store.messages(c.id, 5).lastOrNull { it.message.role == Message.ASSISTANT }?.let { ChatEngine.live(it.id) }
++            labels[id(c.id)] = tag(ctx, c, a)
++            val last = when {
++                !live.isNullOrEmpty() -> Markdown.plain(live.take(500))
++                s.last.role == Message.ASSISTANT -> Markdown.plain(s.last.content)
++                else -> ToolJson.title(s.last).ifEmpty { s.last.content }
++            }
++            ChatRow(id(c.id), name(ctx, c, a), a?.name ?: nameless(ctx), last.ifEmpty { if (c.kind != Chat.EARLIER && store.earlier(c).isNotEmpty()) ctx.getString(R.string.etesian_agent_earlier) else "" },
++                c.updated, s.unread, s.last.role == Message.USER && ToolJson.app(s.last) == null, ChatKind.CHAT,
++                if (c.kind != Chat.APP || a == null) photo(ctx, a) else AvatarUriUtil.joinAvatarUriToGroup(listOf(picture(ctx, c), picture(ctx, a))).toString(), c.archived)
+         }
+     }
  
 -    fun state(id: Long): State = State(ChatEngine.busy(id), ChatEngine.status(id), ChatEngine.pending(id))
-+    // ---- names and pictures ----
- 
+-
 -    fun backends(): List<Backend> {
 -        val config = config()
 -        val def = config.default()?.id
 -        return config.backends().map { b -> Backend(b.id, b.label, Providers.of(b.provider).name, b.model, b.id == def) }
 -    }
-+    /** The agent's photo or, as contacts have it, its letter. */
-+    fun picture(ctx: Context, a: Agent): Uri = Chats.picture(photo(ctx, a), a.name, a.id)
-+    fun photo(ctx: Context, a: Agent?): String = a?.let { AgentStore.photoFile(ctx, it) }?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }.orEmpty()
-+    fun nameless(ctx: Context) = ctx.getString(com.bompotis.etesian.messaging.ai.R.string.ai_agent_nameless)
-+    /** What a conversation is called: by its agent, or, begun by an app, by its first words. */
-+    fun name(ctx: Context, c: Chat, a: Agent?) = if (c.kind == Chat.AGENT) a?.name ?: nameless(ctx) else c.title
-+    /** What stands in the place of a network's name. */
-+    fun tag(ctx: Context, c: Chat, a: Agent?) = if (c.kind == Chat.AGENT) ctx.getString(R.string.etesian_agent) else a?.name ?: nameless(ctx)
- 
+-
 -    /** The backend's models from its server: ids and names, or the error in words. */
 -    fun models(backend: String): Pair<List<Pair<String, String>>, String?> {
 -        val config = config()
@@ -1811,8 +1870,7 @@ index 2ea9473..a54665a 100644
 -            { ms -> ms.map { it.id to (if (it.name == it.id) CloudCompanion.modelName(b, it.id) else it.name) } to null },
 -            { emptyList<Pair<String, String>>() to (it.message ?: "The models could not be listed") })
 -    }
-+    // ---- the conversation list ----
- 
+-
 -    /** Sends [text] (to a new chat when [chat] is 0, for the app [origin] when one asked); the chat's id, 0 when nothing was sent. */
 -    fun send(chat: Long, text: String, backend: String? = null, model: String? = null, origin: AppSubject? = null): Long =
 -        ChatEngine.send(app!!, chat, text, backend, model, origin) ?: 0L
@@ -1824,19 +1882,8 @@ index 2ea9473..a54665a 100644
 -    fun setBackend(chat: Long, backend: String, model: String?) {
 -        val b = config().backend(backend) ?: return
 -        ChatEngine.setBackend(app!!, chat, b.id, model?.ifEmpty { null } ?: b.model)
-+    /** The conversations ([one]: only that one, whatever it is), newest first, each with its newest words (those still being written too). */
-+    private fun read(ctx: Context, archived: Boolean = false, one: Long = 0, earlier: Boolean = false): List<ChatRow> {
-+        val by = AgentStore.all(ctx).associateBy { it.id }
-+        val store = ChatStore.of(ctx)
-+        return store.summaries(if (earlier) 1000 else 200, archived, one, earlier).map { s ->
-+            val c = s.chat; val a = by[c.agent]
-+            val live = if (!ChatEngine.busy(c.id)) null else store.messages(c.id, 5).lastOrNull { it.message.role == Message.ASSISTANT }?.let { ChatEngine.live(it.id) }
-+            labels[id(c.id)] = tag(ctx, c, a)
-+            ChatRow(id(c.id), name(ctx, c, a), a?.name ?: nameless(ctx), (live?.ifEmpty { null } ?: s.last).let { if (s.lastRole == Message.ASSISTANT || live != null) Markdown.plain(it.take(500)) else it }.ifEmpty { if (c.kind == Chat.AGENT && store.earlier(c.agent).isNotEmpty()) ctx.getString(R.string.etesian_agent_earlier) else "" },
-+                c.updated, s.unread, s.lastRole == Message.USER, ChatKind.CHAT, photo(ctx, a), c.archived)
-+        }
-     }
- 
+-    }
+-
 -    // ---- the conversation list ----
 -
      override fun resumed() { refresh() }
@@ -1878,7 +1925,7 @@ index 2ea9473..a54665a 100644
 +    private fun strict(ctx: Context, r: ChatRow): ChatRow {
 +        val chat = chatOf(r.id)
 +        val from = known[chat]?.takeIf { it.first == r.time }?.second
-+            ?: (ChatRows.encryptedFrom(ChatStore.of(ctx).messages(chat)) ?: 0L).also { known[chat] = r.time to it }
++            ?: (ChatRows.encryptedFrom(ChatStore.of(ctx).steps(chat)) ?: 0L).also { known[chat] = r.time to it }
 +        return if (from == 0L) r else ChatRow(r.id, r.name, r.avatar, r.last, r.time, r.unread, r.outgoing, ChatKind.ENCRYPTED, r.photo, r.archived)
      }
 -    /** Each chat's answer to that with the time it was last written in: not read again until there is more. */
@@ -1892,9 +1939,10 @@ index 2ea9473..a54665a 100644
 +        val store = ChatStore.of(ctx)
 +        val c = store.chat(chatOf(id)) ?: return null
 +        val a = AgentStore.get(ctx, c.agent)
-+        val all = store.messages(c.id)
-+        val secret = ChatRows.encryptedFrom(all) ?: Long.MAX_VALUE
-+        val busy = ChatEngine.busy(c.id)
++        // tool steps are among them, and not shown there
++        val all = store.messages(c.id, limit * 5)
++        val secret = ChatRows.encryptedFrom(store.steps(c.id)) ?: Long.MAX_VALUE
++        val busy = ChatEngine.writing(c.id)
          // an answer without words is one being written, or one that never came
 -        return ChatThread.Page(c.title, messages(c.id).filter { it.kind != "tool" && (it.text.isNotEmpty() || c.busy) }.takeLast(limit).map { m ->
 -            val mine = m.kind == "user"
@@ -1955,7 +2003,7 @@ index 6f4ed57..f8f3d25 100644
  
      override fun onOptionsItemSelected(item: MenuItem): Boolean {
 diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
-index c289203..4c9c0ee 100644
+index c289203..b3f9673 100644
 --- a/src/com/android/messaging/etesian/ChatActivity.kt
 +++ b/src/com/android/messaging/etesian/ChatActivity.kt
 @@ -1,19 +1,25 @@
@@ -2007,13 +2055,14 @@ index c289203..4c9c0ee 100644
  import com.bompotis.etesian.messaging.chat.Account
  import com.bompotis.etesian.messaging.chat.Chat
  import com.bompotis.etesian.messaging.chat.Drivers
-@@ -61,12 +73,25 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -61,12 +73,26 @@ class ChatActivity : BugleActionBarActivity() {
          private const val CONN = "conn"
          private const val PEER = "peer"
          private const val ACCOUNT = "account"
 +        private const val CHAT = "chat"
 +        private const val MESSAGE = "message"
 +        private const val PROMPT = "prompt"
++        private const val TITLE = "title"
 +        private const val AGENT = "agent"
 +        private const val ORIGIN = "origin"
          /** As many lines are read at first, and more with each look at older ones. */
@@ -2026,14 +2075,14 @@ index c289203..4c9c0ee 100644
 +        fun agent(ctx: Context, chat: Long, message: Long = 0): Intent = to(ctx).putExtra(CHAT, chat).putExtra(MESSAGE, message)
 +        /**
 +         * For the app [origin]: the conversation with [agent] (an id apps know; none: the user's main one), or, with a
-+         * [prompt], a chat of its own begun with that.
++         * [prompt], the one the app has with that agent, where it is asked ([title]: a few words of it).
 +         */
-+        fun asked(ctx: Context, agent: String?, prompt: String?, origin: AppSubject?): Intent =
-+            to(ctx).putExtra(CHAT, 0L).putExtra(AGENT, agent).putExtra(PROMPT, prompt).putExtra(ORIGIN, origin?.toJson())
++        fun asked(ctx: Context, agent: String?, prompt: String?, origin: AppSubject?, title: String): Intent =
++            to(ctx).putExtra(CHAT, 0L).putExtra(AGENT, agent).putExtra(PROMPT, prompt).putExtra(TITLE, title).putExtra(ORIGIN, origin?.toJson())
          private fun to(ctx: Context) = Intent(ctx, ChatActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
      }
  
-@@ -85,6 +110,14 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -85,6 +111,14 @@ class ChatActivity : BugleActionBarActivity() {
      private var page: ChatThread.Page? = null
      private var limit = PAGE
      private var resumed = false
@@ -2048,7 +2097,7 @@ index c289203..4c9c0ee 100644
      private var stripHosted = false // the Etesian keyboard shows the strip itself, one line above its keys
  
      override fun followsEtesianBackground() = true
-@@ -92,10 +125,11 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -92,10 +126,11 @@ class ChatActivity : BugleActionBarActivity() {
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
          val conn = intent.getStringExtra(CONN)
@@ -2062,7 +2111,7 @@ index c289203..4c9c0ee 100644
          setContentView(R.layout.etesian_chat_activity)
          list = findViewById(R.id.chat_messages)
          list.adapter = adapter
-@@ -107,8 +141,11 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -107,8 +142,11 @@ class ChatActivity : BugleActionBarActivity() {
          text = findViewById(R.id.compose_message_text)
          strip = findViewById(R.id.n9_ime_strip)
          send = findViewById(R.id.send_message_button)
@@ -2076,7 +2125,7 @@ index c289203..4c9c0ee 100644
          findViewById<View>(R.id.n9_emoticon).setOnClickListener { emoticon() }
          text.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { sendNow(); true } else false }
          text.setPrivateImeCommandListener { action, _ ->
-@@ -122,11 +159,12 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -122,11 +160,12 @@ class ChatActivity : BugleActionBarActivity() {
          text.addTextChangedListener(object : TextWatcher {
              override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
              override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -2091,7 +2140,7 @@ index c289203..4c9c0ee 100644
              conn != null -> with(CompanionThread(conn, peer))
              peer.isNotEmpty() -> with(OwnThread(this, account, peer))
              else -> newChat()
-@@ -136,6 +174,31 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -136,6 +175,32 @@ class ChatActivity : BugleActionBarActivity() {
      override fun onSaveInstanceState(out: Bundle) {
          super.onSaveInstanceState(out)
          (thread as? OwnThread)?.let { out.putString(PEER, it.peer); out.putLong(ACCOUNT, it.account) }
@@ -2110,7 +2159,8 @@ index c289203..4c9c0ee 100644
 +        val app = applicationContext
 +        val named = intent.getStringExtra(AGENT)
 +        io.execute {
-+            val id = if (prompt != null) ChatEngine.send(app, 0, prompt, named, origin = AppSubject.fromJson(intent.getStringExtra(ORIGIN).orEmpty()))
++            val by = AppSubject.fromJson(intent.getStringExtra(ORIGIN).orEmpty())
++            val id = if (prompt != null) by?.let { ChatEngine.ask(app, it, prompt, intent.getStringExtra(TITLE).orEmpty(), named)?.first }
 +                else AgentStore.find(app, named, null)?.let { ChatStore.of(app).conversation(it.id) }
 +            runOnUiThread {
 +                if (isFinishing) return@runOnUiThread
@@ -2123,7 +2173,7 @@ index c289203..4c9c0ee 100644
      }
  
      private fun with(t: ChatThread) {
-@@ -145,7 +208,9 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -145,7 +210,9 @@ class ChatActivity : BugleActionBarActivity() {
          findViewById<ImageView>(R.id.n9_service_icon).apply {
              setImageResource(t.icon)
              contentDescription = t.service; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -2133,7 +2183,7 @@ index c289203..4c9c0ee 100644
          restore()
          findViewById<HintView>(R.id.etesian_hint).bind(t.id, text)
          if (resumed) { t.show(true, reload); load() }
-@@ -232,21 +297,81 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -232,21 +299,81 @@ class ChatActivity : BugleActionBarActivity() {
      private fun load() {
          val t = thread ?: return
          if (io.isShutdown) return
@@ -2217,7 +2267,7 @@ index c289203..4c9c0ee 100644
      // ---- the menu ----
  
      private fun updateToolbar() {
-@@ -279,14 +404,14 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -279,14 +406,14 @@ class ChatActivity : BugleActionBarActivity() {
          return true
      }
  
@@ -2235,7 +2285,7 @@ index c289203..4c9c0ee 100644
      }
  
      // ---- what is written and not sent ----
-@@ -306,7 +431,9 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -306,7 +433,9 @@ class ChatActivity : BugleActionBarActivity() {
      private fun keep() {
          val t = thread ?: return
          kept = text.text?.toString().orEmpty()
@@ -2246,7 +2296,25 @@ index c289203..4c9c0ee 100644
      }
  
      /** The conversation was deleted, and what was written in it. */
-@@ -366,11 +493,14 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -359,6 +488,17 @@ class ChatActivity : BugleActionBarActivity() {
+         override fun getItemId(p: Int) = list[p].id
+         override fun hasStableIds() = true
+ 
++        /** Opens or closes what [m], shown as [v], has more to say. It stays where it is: a long text is read from its beginning. */
++        private fun toggle(v: View, m: ChatThread.Line) {
++            if (!opened.add(m.id)) opened.remove(m.id)
++            val l = this@ChatActivity.list
++            val mode = l.transcriptMode
++            l.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
++            notifyDataSetChanged()
++            l.setSelectionFromTop(list.indexOfFirst { it.id == m.id }, v.top - l.paddingTop)
++            l.post { l.transcriptMode = mode }
++        }
++
+         override fun getView(p: Int, convert: View?, parent: ViewGroup): View {
+             val v = convert ?: LayoutInflater.from(parent.context).inflate(R.layout.etesian_chat_message, parent, false)
+             val m = list[p]
+@@ -366,11 +506,14 @@ class ChatActivity : BugleActionBarActivity() {
              note.visibility = if (m.side == ChatThread.Side.NOTE) View.VISIBLE else View.GONE
              v.findViewById<View>(R.id.chat_bubble).visibility = if (m.side == ChatThread.Side.NOTE) View.GONE else View.VISIBLE
              if (m.side == ChatThread.Side.NOTE) {
@@ -2259,11 +2327,11 @@ index c289203..4c9c0ee 100644
                  v.findViewById<View>(R.id.chat_icon_end).visibility = View.GONE
 -                v.setOnClickListener(null); v.isClickable = false
 +                if (m.detail.isEmpty()) { v.setOnClickListener(null); v.isClickable = false }
-+                else v.setOnClickListener { if (!opened.add(m.id)) opened.remove(m.id); notifyDataSetChanged() }
++                else v.setOnClickListener { toggle(v, m) }
                  return v
              }
              val incoming = m.side == ChatThread.Side.IN
-@@ -388,12 +518,12 @@ class ChatActivity : BugleActionBarActivity() {
+@@ -388,23 +531,32 @@ class ChatActivity : BugleActionBarActivity() {
              bubble.setPaddingRelative(side + if (onLeft) arrow else 0, bubble.paddingTop, side + if (onLeft) 0 else arrow, bubble.paddingBottom)
              (v as LinearLayout).gravity = if (onLeft) Gravity.START else Gravity.END
              // the sender's picture beside what they wrote (the letter tile of the list, or their own in a room)
@@ -2278,7 +2346,9 @@ index c289203..4c9c0ee 100644
              val sender = v.findViewById<TextView>(R.id.chat_sender)
              sender.visibility = if (room && incoming && m.sender.isNotEmpty()) View.VISIBLE else View.GONE
              sender.text = m.sender
-@@ -402,9 +532,16 @@ class ChatActivity : BugleActionBarActivity() {
+             val body = v.findViewById<TextView>(R.id.message_text)
++            val open = m.id in opened
+             // the picture comes after a received bubble, so a long text has to leave room for it by itself
              val picture = resources.getDimensionPixelSize(R.dimen.conversation_message_contact_icon_size) + (8 * resources.displayMetrics.density).toInt()
              val row = parent.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
              body.maxWidth = row - v.paddingStart - v.paddingEnd - picture - 2 * side - arrow
@@ -2286,8 +2356,9 @@ index c289203..4c9c0ee 100644
 +            // set again below, where there is a link
 +            body.movementMethod = null
 +            // an answer brings its links; looking for some would take those away
-+            body.autoLinkMask = if (m.html.isEmpty()) Linkify.WEB_URLS else 0
-+            body.text = if (m.html.isEmpty()) m.text.ifEmpty { if (incoming && now.busy) getString(R.string.etesian_ai_writing) else "" }
++            body.autoLinkMask = if (m.html.isEmpty() && !m.plain) Linkify.WEB_URLS else 0
++            body.text = if (m.detail.isNotEmpty()) if (open) "▾ " + m.text + "\n\n" + m.detail else "▸ " + m.text
++                else if (m.html.isEmpty()) m.text.ifEmpty { if (incoming && now.busy) getString(R.string.etesian_ai_writing) else "" }
 +                else Html.fromHtml(m.html, Html.FROM_HTML_MODE_COMPACT).trimEnd()
 +            if (m.html.isNotEmpty()) body.movementMethod = LinkMovementMethod.getInstance()
              body.setTypeface(null, if (m.dim) Typeface.ITALIC else Typeface.NORMAL)
@@ -2296,6 +2367,16 @@ index c289203..4c9c0ee 100644
              val status = v.findViewById<TextView>(R.id.message_status)
              val by = if (m.by.isEmpty()) "" else " | " + m.by
              when {
+@@ -418,7 +570,8 @@ class ChatActivity : BugleActionBarActivity() {
+                     status.setTextColor(getColor(if (incoming) R.color.timestamp_text_incoming else R.color.timestamp_text_outgoing))
+                 }
+             }
+-            if (!m.failed) v.setOnClickListener(null)
++            if (m.detail.isNotEmpty()) v.setOnClickListener { toggle(v, m) }
++            else if (!m.failed) { v.setOnClickListener(null); v.isClickable = false }
+             return v
+         }
+     }
 diff --git a/src/com/android/messaging/etesian/AiChatLayout.kt b/src/com/android/messaging/etesian/ChatLayout.kt
 similarity index 81%
 rename from src/com/android/messaging/etesian/AiChatLayout.kt
@@ -2352,7 +2433,7 @@ index 449e5aa..c4a15c0 100644
          if (draft.isNotEmpty()) { it[SHOW_DRAFT] = 1; it[DRAFT] = draft }
      }
 diff --git a/src/com/android/messaging/etesian/ChatThread.kt b/src/com/android/messaging/etesian/ChatThread.kt
-index 9e8acee..966e8e0 100644
+index 9e8acee..78c1400 100644
 --- a/src/com/android/messaging/etesian/ChatThread.kt
 +++ b/src/com/android/messaging/etesian/ChatThread.kt
 @@ -4,9 +4,12 @@
@@ -2368,18 +2449,19 @@ index 9e8acee..966e8e0 100644
  
  /** Etesian: a conversation as its screen ([ChatActivity]) shows it, whatever network it is on. */
  interface ChatThread {
-@@ -15,23 +18,34 @@ interface ChatThread {
+@@ -15,23 +18,35 @@ interface ChatThread {
      /**
       * One line: a message, or (NOTE) a few words about the chat. [after]: a word behind the time, such as "Read".
       * [encrypted]: end-to-end encrypted, or written in a conversation that is. [by]: who wrote it for the user, in words
 -     * ("By the assistant"); empty when they did themselves.
 +     * ("By the assistant"); empty when they did themselves. [html]: the words as simple HTML, where they are more than
-+     * text. [detail]: what a NOTE opens to show.
++     * text. [detail]: what a tap opens to show: more of a NOTE, or the whole of a message whose [text] says only what it is.
++     * [plain]: addresses in it are no links.
       */
      class Line(val id: Long, val side: Side, val text: String, val time: Long, val sender: String = "", val after: String = "",
                 val sending: Boolean = false, val failed: Boolean = false, val dim: Boolean = false,
 -               val encrypted: Boolean = false, val by: String = "")
-+               val encrypted: Boolean = false, val by: String = "", val html: String = "", val detail: String = "")
++               val encrypted: Boolean = false, val by: String = "", val html: String = "", val detail: String = "", val plain: Boolean = false)
  
      /**
       * The conversation as last read. [more]: there are older lines. [badge]: a word at the end of the title bar, grey
@@ -2407,7 +2489,7 @@ index 9e8acee..966e8e0 100644
      /** It comes through Cloud Companion, whose squircle is then at the end of the title bar. */
      val companion: Boolean get() = false
      /** Several people write in it. */
-@@ -41,16 +55,29 @@ interface ChatThread {
+@@ -41,16 +56,29 @@ interface ChatThread {
  
      /** What the letter tile of [who] is made from. */
      fun avatar(who: String): String = id
@@ -2439,7 +2521,7 @@ index 9e8acee..966e8e0 100644
  
      /** The conversation's menu; 0: none. */
      val menu: Int get() = 0
-@@ -80,7 +107,7 @@ class CompanionThread(private val conn: String, private val peer: String) : Chat
+@@ -80,7 +108,7 @@ class CompanionThread(private val conn: String, private val peer: String) : Chat
                  by = if (m.dir == "in") "" else CompanionChat.by(m.seq, id))
          }, false)
      }
@@ -2449,7 +2531,7 @@ index 9e8acee..966e8e0 100644
          if (on) {
              CompanionChat.open = id
 diff --git a/src/com/android/messaging/etesian/Chats.kt b/src/com/android/messaging/etesian/Chats.kt
-index 905da05..7363ac1 100644
+index 905da05..12f7bd9 100644
 --- a/src/com/android/messaging/etesian/Chats.kt
 +++ b/src/com/android/messaging/etesian/Chats.kt
 @@ -10,6 +10,7 @@ import android.database.Cursor
@@ -2496,8 +2578,8 @@ index 905da05..7363ac1 100644
 +    fun archive(ctx: Context, id: String, on: Boolean): Boolean = of(id)?.also { it.archive(ctx, id, on) } != null
 +    fun delete(ctx: Context, id: String): Boolean = of(id)?.also { it.delete(ctx, id) } != null
 +
-+    /** The picture of [name]: the photo at [photo], or, where that is empty, their letter. */
-+    fun picture(photo: String, name: String, id: String): Uri = AvatarUriUtil.createAvatarUri(photo.takeIf { it.isNotEmpty() }?.let(Uri::parse), name, id, null)
++    /** The picture of [name]: the photo at [photo] (or a picture made already, as a group's), or, where that is empty, their letter. */
++    fun picture(photo: String, name: String, id: String): Uri = photo.takeIf { it.isNotEmpty() }?.let(Uri::parse)?.takeIf { AvatarUriUtil.isAvatarUri(it) } ?: AvatarUriUtil.createAvatarUri(photo.takeIf { it.isNotEmpty() }?.let(Uri::parse), name, id, null)
 +
      /**
 -     * The conversation list with the chats in it, newest first as Messaging sorts it. [base] stays the cursor
@@ -2589,7 +2671,7 @@ index 0000000..b48086b
 +    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
 +}
 diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
-index 79afb2c..3ac1286 100644
+index 79afb2c..ed319e0 100644
 --- a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
 +++ b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
 @@ -8,8 +8,8 @@ import android.app.Activity
@@ -2623,7 +2705,7 @@ index 79afb2c..3ac1286 100644
 -                if (prompt != null) i.putExtra(Agents.EXTRA_PROMPT, prompt).putExtra(AiChatActivity.ORIGIN, (who as? AppSubject)?.toJson())
 +            Agents.ACTION_CHAT -> id(Agents.EXTRA_CHAT).let { chat ->
 +                (if (chat > 0) ChatActivity.agent(this, chat, id(Agents.EXTRA_MESSAGE))
-+                    else ChatActivity.asked(this, intent.getStringExtra(Agents.EXTRA_BACKEND), prompt, (who as? AppSubject)?.takeIf { prompt != null })).setFlags(0)
++                    else ChatActivity.asked(this, intent.getStringExtra(Agents.EXTRA_BACKEND), prompt, (who as? AppSubject)?.takeIf { prompt != null }, Agents.title(intent.getStringExtra(Agents.EXTRA_TITLE)))).setFlags(0)
              }
              else -> Intent(this, AiSettingsActivity::class.java)
          }

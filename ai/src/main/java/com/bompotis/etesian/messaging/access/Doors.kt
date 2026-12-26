@@ -11,7 +11,7 @@ object Doors {
 
     /** The agents API's calls. `cancel` needs none: it only stops a request of the caller's own. */
     fun call(method: String): Capability? = when (method) {
-        Agents.ENABLED, Agents.ANSWER -> Capability.ASSISTANT
+        Agents.ENABLED, Agents.AGENTS, Agents.ANSWER -> Capability.ASSISTANT
         Agents.ASK, Agents.SAVE -> Capability.START_AI
         else -> null
     }

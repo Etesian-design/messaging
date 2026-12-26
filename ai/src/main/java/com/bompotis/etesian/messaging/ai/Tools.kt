@@ -124,6 +124,18 @@ object ToolJson {
             .put("from", from).put("outside", all.any { outside(it) }).put("by", by).toString()
     }
 
+    /** What an app asked: marked with the app's name, and with a short [title] for it, if it gave one. */
+    fun asked(app: String, title: String): String = JSONObject().put("app", app).apply { if (title.isNotEmpty()) put("title", title) }.toString()
+    /** The app that wrote the message, by name; null when it was none. */
+    fun app(m: Message): String? = if (m.role != Message.USER || m.extra.isEmpty()) null else runCatching { JSONObject(m.extra).optString("app") }.getOrNull()?.ifEmpty { null }
+    fun title(m: Message): String = runCatching { JSONObject(m.extra).optString("title") }.getOrDefault("")
+    /** Why an app's request has no answer, or not all of it; null when it has. */
+    fun failed(m: Message): String? = runCatching { JSONObject(m.extra).optString("failed") }.getOrNull()?.ifEmpty { null }
+    fun failed(extra: String, why: String): String = JSONObject(extra).put("failed", why).toString()
+    /** The app that gave an answer to be kept, which nobody saw the agent write; null when the agent wrote it here. */
+    fun keptBy(m: Message): String? = if (m.role != Message.ASSISTANT || m.extra.isEmpty()) null else runCatching { JSONObject(m.extra).optString("kept_by") }.getOrNull()?.ifEmpty { null }
+    fun keptBy(app: String): String = JSONObject().put("kept_by", app).toString()
+
     fun isSummary(m: Message): Boolean = m.role == Message.USER && m.extra.isNotEmpty() &&
         runCatching { JSONObject(m.extra).optBoolean("summary") }.getOrDefault(false)
     /** What the one who wrote a summary had been given, itself: less than what there was in the messages ([reads]). */
@@ -143,8 +155,8 @@ object ToolJson {
         }
     }
 
-    /** Whether a tool message holds what somebody else wrote, other than the user's messages ([reads]); in doubt it does. */
-    fun outside(m: Message): Boolean = if (isSummary(m)) runCatching { JSONObject(m.extra).getBoolean("outside") }.getOrDefault(true) else m.role == Message.TOOL &&
+    /** Whether a tool message, or what an app asked, holds what somebody else wrote, other than the user's messages ([reads]); in doubt it does. */
+    fun outside(m: Message): Boolean = app(m) != null || if (isSummary(m)) runCatching { JSONObject(m.extra).getBoolean("outside") }.getOrDefault(true) else m.role == Message.TOOL &&
         !runCatching { JSONObject(m.extra).optBoolean("own") }.getOrDefault(false) && reads(m).let { r -> r.isEmpty() || r.any { it !in Capability.MESSAGES } }
 
     /** The conversations of the kind [c] a tool message's result was read from; null when that is not known. */

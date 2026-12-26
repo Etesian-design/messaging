@@ -56,12 +56,17 @@ object ChatEngine {
         @Volatile var then: (() -> Unit)? = null
     }
 
+    /** The answer to a request of an app's, which has nothing to do with the turns: any number of them can be written at once. */
+    private class Asked(val chat: Long, val call: Call) { val text = StringBuilder() }
+
     /** The model has no room left, and the user does not want older parts summed up by themselves. */
     private class Full(why: String) : AiException(why)
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newCachedThreadPool()
     private val turns = ConcurrentHashMap<Long, Turn>()
+    /** By the answer's message. */
+    private val asked = ConcurrentHashMap<Long, Asked>()
     /** What the last turn of a chat left to say (an error, Stopped, tools dropped), until the next one. */
     private val lastStatus = ConcurrentHashMap<Long, String>()
     /** The chats whose last message waits: there was no room for it ([full]). */
@@ -85,7 +90,9 @@ object ChatEngine {
 
     fun busy(chat: Long) = turns.containsKey(chat)
     /** Whether any answer is being written, and does not wait for the user. */
-    fun working() = turns.values.any { it.pending?.second?.isDone != false }
+    fun working() = asked.isNotEmpty() || turns.values.any { it.pending?.second?.isDone != false }
+    /** Whether an answer is being written there, to the user or an app, that does not wait for the user. */
+    fun writing(chat: Long) = asked.values.any { it.chat == chat } || turns[chat]?.let { it.pending?.second?.isDone != false } == true
     /** Whether the last message was not answered because the model has no room for more: [compact] or [clear] goes on with it. */
     fun full(chat: Long) = chat in waiting
     fun status(chat: Long): String = turns[chat]?.status?.takeIf { it.isNotEmpty() } ?: lastStatus[chat].orEmpty()
@@ -93,6 +100,7 @@ object ChatEngine {
     fun pending(chat: Long): Ask? = turns[chat]?.pending?.takeIf { !it.second.isDone }?.first
     /** The text of an answer still being written (the store has it only every second or so). */
     fun live(id: Long): String? = turns.values.firstOrNull { it.replyId == id }?.let { t -> synchronized(t.answer) { t.answer.toString() } }
+        ?: asked[id]?.let { a -> synchronized(a.text) { a.text.toString() } }
 
     fun answer(chat: Long, reply: Reply) {
         val t = turns[chat] ?: return
@@ -108,32 +116,126 @@ object ChatEngine {
     }
 
     /**
-     * Sends [text] to [chat] and has its agent answer. 0: a chat that [origin], an app, begins with [agent] (else the
-     * user's main one; [model]: see [AgentStore.find]); the app's rules hold in that chat from then on.
-     * The chat and the message are saved before this returns; the answer comes on a worker. Returns the chat, or null
-     * when there is nothing to send, no agent that could answer, or the chat is still answering or only there to be read.
+     * Sends what the user wrote, [text], to [chat] and has its agent answer; where an app is in the conversation, its rules
+     * hold too. The message is saved before this returns; the answer comes on a worker. Returns the chat, or null when
+     * there is nothing to send, no agent that could answer, or the chat is still answering or only there to be read.
      */
-    fun send(ctx: Context, chat: Long, text: String, agent: String? = null, model: String? = null, origin: AppSubject? = null): Long? {
+    fun send(ctx: Context, chat: Long, text: String): Long? {
         val app = ctx.applicationContext
         Ai.init(app)
         val prompt = text.trim()
-        if (prompt.isEmpty() || (chat > 0 && busy(chat))) return null
+        if (prompt.isEmpty() || busy(chat)) return null
         val store = ChatStore.of(app)
-        val existing = if (chat > 0) store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return null else null
-        val a = (if (existing != null) AgentStore.get(app, existing.agent) else AgentStore.find(app, agent, model)) ?: return null
+        val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return null
+        val a = AgentStore.get(app, c.agent) ?: return null
         val b = AgentStore.on(app, a) ?: return null
-        val id = existing?.id ?: store.create(prompt, a, b.model, origin = origin?.toJson().orEmpty())
         val turn = Turn(Call())
-        if (turns.putIfAbsent(id, turn) != null) return null
-        lastStatus.remove(id); waiting.remove(id)
-        val by = if (existing == null) origin else Access.origin(app, existing.origin)
-        val sender = if (existing == null && origin != null) origin.key else Who.USER
+        if (turns.putIfAbsent(chat, turn) != null) return null
+        lastStatus.remove(chat); waiting.remove(chat)
         val said = Message(Message.USER, prompt)
-        val userId = store.add(id, said, sender)
-        tell(id) { it.added(Stored(userId, id, said, System.currentTimeMillis(), sender)); it.state(id) }
-        io.execute { run(app, id, a, b, turn, by) }
-        return id
+        val userId = store.add(chat, said, Who.USER)
+        tell(chat) { it.added(Stored(userId, chat, said, System.currentTimeMillis(), Who.USER)); it.state(chat) }
+        io.execute { run(app, chat, a, b, turn, Access.origin(app, c.origin)) }
+        return chat
     }
+
+    // ---- what apps ask ----
+
+    /** The conversation of the agent [a] with the app [by], and the user. */
+    fun conversation(ctx: Context, a: Agent, by: AppSubject): Long {
+        AppFaces.keep(ctx, by)
+        return ChatStore.of(ctx).conversation(a.id, by, Access.words(ctx).app(by))
+    }
+
+    /**
+     * [text] is asked now by the app [by], through [call]: it stands in their conversation from here on, with [title] for
+     * a few words of it and the answer as it is written. It tells nobody: what an app does is no news to the user.
+     */
+    internal fun asked(app: Context, a: Agent, b: Backend, by: AppSubject, text: String, title: String, call: Call): Kept = Asking(app, a, b, by, text, title, call)
+
+    private class Asking(private val app: Context, a: Agent, b: Backend, by: AppSubject, text: String, title: String, call: Call) : Kept {
+        private val store = ChatStore.of(app)
+        private val place = b.subject().destination
+        val chat = conversation(app, a, by)
+        private val extra = ToolJson.asked(Access.words(app).app(by), title)
+        private val ids = store.ask(chat, Message(Message.USER, text, extra), by.key, Message(Message.ASSISTANT, ""), a.id)
+        val request get() = ids.first
+        private val reply get() = ids.second
+        private val now = Asked(chat, call).also { asked[ids.second] = it }
+        private var savedAt = 0L
+        private var toldAt = 0L
+        init { tell(chat) { it.state(chat) } }
+
+        override fun text(piece: String) {
+            val all = synchronized(now.text) { now.text.append(piece); now.text.toString() }
+            val t = System.currentTimeMillis()
+            if (t - savedAt > 1000) { store.setContent(reply, all); savedAt = t }
+            if (t - toldAt > 80) { toldAt = t; tell(chat) { it.changed(chat, reply, all, null) } }
+        }
+
+        override fun over(failure: String?, stopped: Boolean) {
+            val all = synchronized(now.text) { now.text.toString() }
+            try {
+                if (all.isEmpty()) store.deleteMessage(reply) else { store.setContent(reply, all); store.setExtra(reply, ToolJson.by("", place)) }
+                val why = failure ?: if (stopped) app.getString(R.string.ai_stopped) else if (all.isEmpty()) app.getString(R.string.ai_no_answer) else null
+                if (why != null) store.setExtra(request, ToolJson.failed(extra, why))
+            } finally { asked.remove(reply) }
+            tell(chat) { it.state(chat) }
+        }
+    }
+
+    /**
+     * What the app [by] asks an agent ([agent], [model]: see [AgentStore.find]) for the user to read in their conversation:
+     * the app gets no answer. As with every request of an app's the model is given nothing else, and no tools. Returns the
+     * conversation and the message, or null when there is nothing to ask or nobody who could answer.
+     */
+    fun ask(ctx: Context, by: AppSubject, text: String, title: String = "", agent: String? = null, model: String? = null): Pair<Long, Long>? {
+        val app = ctx.applicationContext
+        Ai.init(app)
+        val prompt = text.trim()
+        if (prompt.isEmpty() || prompt.length > Agents.MAX_TEXT) return null
+        val a = AgentStore.find(app, agent, model) ?: return null
+        val b = AgentStore.on(app, a) ?: return null
+        val call = Call()
+        // deleted this moment
+        val k = runCatching { Asking(app, a, b, by, prompt, title, call) }.getOrNull() ?: return null
+        io.execute {
+            var failure: String? = null
+            try { Client.chat(Ai.config(app).withKey(b), listOf(Message(Message.USER, prompt)), b.model, call) {
+                if (Access.gate.now(by, Capability.START_AI) == Rule.DENY) { failure = Answers.NOT_ALLOWED; call.cancel() } else k.text(it)
+            } }
+            catch (e: Exception) { if (!call.cancelled) failure = e.message ?: app.getString(R.string.ai_no_answer) }
+            k.over(failure, call.cancelled)
+        }
+        onWork?.invoke(k.chat)
+        return k.chat to k.request
+    }
+
+    /** Told when an answer is begun that no screen and no other app waits for: the app has to stay awake for it. */
+    @Volatile var onWork: ((chat: Long) -> Unit)? = null
+
+    /**
+     * Keeps a [question] and its [answer], which [by] has already, in their conversation: nothing is sent. What stands
+     * there as it is, is not written again. Returns the conversation and the message; null when there is no agent or nothing to keep.
+     */
+    fun keep(ctx: Context, by: AppSubject, question: String, answer: String, title: String = "", agent: String? = null, model: String? = null): Pair<Long, Long>? {
+        val app = ctx.applicationContext
+        val q = question.trim(); val said = answer.trim()
+        if (q.isEmpty() || said.isEmpty() || q.length > Agents.MAX_TEXT) return null
+        val a = AgentStore.find(app, agent, model) ?: return null
+        val store = ChatStore.of(app)
+        val chat = conversation(app, a, by)
+        val last = store.messages(chat, 20)
+        val there = last.filter { it.answers > 0 && it.message.content.trim() == said }.map { it.answers }
+        last.lastOrNull { it.id in there && it.message.content == q }?.let { return chat to it.id }
+        val name = Access.words(app).app(by)
+        val id = store.ask(chat, Message(Message.USER, q, ToolJson.asked(name, title)), by.key, Message(Message.ASSISTANT, said, ToolJson.keptBy(name)), a.id).first
+        tell(chat) { it.state(chat) }
+        return chat to id
+    }
+
+    /** Whatever is written there stops. */
+    fun halt(chat: Long) { asked.values.filter { it.chat == chat }.forEach { it.call.cancel() }; stop(chat) }
 
     /**
      * Sums up all but the last exchange now, for the model only; when a message waited for room ([full]) it is
@@ -173,11 +275,11 @@ object ChatEngine {
         val c = store.chat(chat)?.takeIf { it.kind != Chat.EARLIER } ?: return
         val waited = waiting.remove(chat) && !messages
         lastStatus.remove(chat)
-        if (messages) store.empty(chat)
+        // what an app asks this moment would go on where nobody sees it
+        if (messages) { halt(chat); store.empty(chat) }
         else {
-            val all = store.messages(chat)
-            val upto = if (waited) all.lastOrNull { it.message.role == Message.USER }?.let { u -> all.lastOrNull { it.id < u.id }?.id } else all.lastOrNull()?.id
-            if (upto != null && upto > (store.points(chat).lastOrNull { it.kind == Point.CLEAR }?.upto ?: 0)) store.add(Point(0, chat, upto, Point.CLEAR))
+            val upto = if (waited) store.newest(chat, users = true) - 1 else store.newest(chat)
+            if (upto > (store.points(chat).lastOrNull { it.kind == Point.CLEAR }?.upto ?: 0)) store.add(Point(0, chat, upto, Point.CLEAR))
         }
         // a model on the phone holds what was said in its memory
         Local.release()
@@ -233,7 +335,7 @@ object ChatEngine {
             person = { toolbox.person(it) }, among = { to, p -> Ai.outbox?.within(to, p) == true }, sends = Access.sends)
 
         // ---- room ----
-        fun given() = Memory.given(store.messages(chat), store.points(chat))
+        fun given() = store.points(chat).let { p -> Memory.given(store.remembered(chat, p), p, answering = answer) }
         /** Sums up what is older than about [keep] tokens. False when there is less than [least] of it; throws when no summary comes of it. */
         fun shorten(keep: Int, room: Int, least: Int = 0): Boolean {
             val g = given()
@@ -326,7 +428,7 @@ object ChatEngine {
         val full = result.exceptionOrNull() is Full || (answer && !summed)
         val left = synchronized(turn.answer) { turn.answer.toString() }
         val lastId = turn.replyId
-        val keep = store.messages(chat).firstOrNull { it.id == lastId }
+        val keep = store.message(lastId)
         var gone = false
         if (keep != null && left.isEmpty() && keep.message.extra.isEmpty() && keep.message.content.isEmpty()) { store.deleteMessage(lastId); gone = true }
         else if (keep != null && left.isNotEmpty()) {
@@ -348,27 +450,9 @@ object ChatEngine {
         turn.then?.let { turn.then = null; it() }
     }
 
-    /**
-     * A chat made from a question already answered elsewhere (another app's one-shot answer, [AgentsProvider]): saved as
-     * it is, nothing is sent. Returns the chat, or null when there is no agent or nothing to save.
-     */
-    fun create(ctx: Context, question: String, answer: String, agent: String? = null, model: String? = null,
-               origin: AppSubject? = null): Long? {
-        val app = ctx.applicationContext
-        val q = question.trim()
-        if (q.isEmpty() || answer.isBlank()) return null
-        val a = AgentStore.find(app, agent, model) ?: return null
-        val store = ChatStore.of(app)
-        val id = store.create(q, a, AgentStore.on(app, a)?.model.orEmpty(), origin = origin?.toJson().orEmpty())
-        store.add(id, Message(Message.USER, q), origin?.key ?: Who.USER)
-        store.add(id, Message(Message.ASSISTANT, answer), Who.agent(a.id))
-        tell(0) { }
-        return id
-    }
-
     /** Deletes a chat (its turn stopped first). The agent stays, and begins anew with the next message. */
     fun delete(ctx: Context, chat: Long) {
-        stop(chat)
+        halt(chat)
         ChatStore.of(ctx.applicationContext).delete(chat)
         lastStatus.remove(chat); waiting.remove(chat)
         tell(chat) { it.state(chat) }

@@ -55,6 +55,8 @@ object Ai {
         fun tile(ctx: Context, a: Agent): android.graphics.drawable.Drawable?
         /** Opens a conversation with an agent, by its number. */
         fun chat(ctx: Context, chat: Long): android.content.Intent
+        /** The picture of the app in a conversation. */
+        fun app(ctx: Context, chat: Chat): android.graphics.drawable.Drawable?
     }
     @Volatile var host: Host? = null
 

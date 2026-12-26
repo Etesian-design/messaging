@@ -14,6 +14,7 @@ import androidx.preference.PreferenceGroup
 import androidx.preference.SwitchPreferenceCompat
 import com.bompotis.etesian.messaging.access.Access
 import com.bompotis.etesian.messaging.access.AccessFragment
+import com.bompotis.etesian.messaging.access.AppSubject
 import com.bompotis.etesian.messaging.access.Place
 import java.util.concurrent.Executors
 
@@ -23,7 +24,8 @@ import java.util.concurrent.Executors
  * AI services they run on (address, key, test; Cloud Companion's own page part; the models on the phone), and the MCP
  * servers. The services are shown read-only when Etesian Settings manages them ([EtesianAiConfig]).
  *
- * One fragment per page ([page]: "ai", "ai_new", "ai_agent:<id>", "ai_earlier:<agent>", "ai_add" and "ai_add:agent" (an
+ * One fragment per page ([page]: "ai", "ai_new", "ai_agent:<id>", "ai_earlier:<agent>", "ai_group:<chat>" (a conversation of an app, an
+ * agent and the user) and "ai_group_earlier:<chat>", "ai_add" and "ai_add:agent" (an
  * agent with it), "ai_backend:<id>", "ai_mcp:<id>"); the host activity only shows it.
  */
 class AiSettingsFragment : PreferenceFragmentCompat() {
@@ -32,6 +34,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         const val MAIN = "ai"
         const val NEW = "ai_new"
         fun agent(id: String) = "ai_agent:$id"
+        fun group(chat: Long) = "ai_group:$chat"
         fun page(id: String) = AiSettingsFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
 
         /** What Cloud Companion last said, by backend: shown on its page. */
@@ -74,7 +77,9 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         when {
             p == NEW -> newAgent(screen)
             p.startsWith("ai_agent:") -> agent(screen, p.substringAfter(':'))
-            p.startsWith("ai_earlier:") -> earlier(screen, p.substringAfter(':'))
+            p.startsWith("ai_earlier:") -> earlier(screen, ChatStore.of(requireContext()).earlier(p.substringAfter(':')))
+            p.startsWith("ai_group:") -> group(screen)
+            p.startsWith("ai_group_earlier:") -> earlier(screen, chat()?.let { ChatStore.of(requireContext()).earlier(it) }.orEmpty())
             p.startsWith("ai_add") -> aiAdd(screen, agent = p.endsWith(":agent"))
             p.startsWith("ai_backend:") -> aiBackend(screen, p.substringAfter(':'))
             p.startsWith("ai_mcp:") -> aiMcp(screen, p.substringAfter(':'))
@@ -89,7 +94,8 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         return when {
             p == NEW -> s(R.string.ai_agent_new)
             p.startsWith("ai_agent:") -> AgentStore.get(requireContext(), p.substringAfter(':'))?.name ?: s(R.string.ai_assistants)
-            p.startsWith("ai_earlier:") -> s(R.string.ai_earlier)
+            p.startsWith("ai_earlier:") || p.startsWith("ai_group_earlier:") -> s(R.string.ai_earlier)
+            p.startsWith("ai_group:") -> chat()?.let { it.name(AgentStore.get(requireContext(), it.agent)?.name.orEmpty()) } ?: s(R.string.ai_conversation)
             p.startsWith("ai_add") -> s(R.string.ai_add)
             p.startsWith("ai_backend:") -> config.backend(p.substringAfter(':'))?.label ?: s(R.string.ai_assistants)
             p.startsWith("ai_mcp:") -> config.mcpServers().firstOrNull { it.id == p.substringAfter(':') }?.label ?: s(R.string.ai_mcp)
@@ -312,11 +318,28 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         }, "messaging-agent-photo").start()
     }
 
-    /** The chats from before the agent had one conversation: read, not written in. */
-    private fun earlier(screen: PreferenceGroup, id: String) {
+    private fun chat() = page.substringAfter(':').toLongOrNull()?.let { ChatStore.of(requireContext()).chat(it) }
+
+    /** Who is in a conversation that an app has with an agent: each with the page of its own. */
+    private fun group(screen: PreferenceGroup) {
+        val c = requireContext()
+        val chat = chat() ?: return
+        val app = AppSubject.fromJson(chat.origin)
+        val there = app?.let { Access.app(c, it.pkg) }
+        screen.note(s(R.string.ai_group_note, chat.app))
+        screen.row(chat.app, s(if (there == null) R.string.ai_group_app_gone else R.string.ai_group_app), key = "app", icon = Ai.host?.app(c, chat),
+            tap = there?.let { t -> { access(AccessFragment.page(AppSubject.PREFIX + t.pkg)) } })
+        val a = AgentStore.get(c, chat.agent) ?: return
+        screen.row(a.name, s(R.string.ai_group_agent), key = "agent", icon = Ai.host?.tile(c, a)) { open(agent(a.id)) }
+        val earlier = ChatStore.of(c).earlier(chat).size
+        if (earlier > 0) screen.row(s(R.string.ai_earlier), resources.getQuantityString(R.plurals.ai_group_earlier, earlier, earlier, chat.app), key = "earlier") { open("ai_group_earlier:${chat.id}") }
+    }
+
+    /** The chats from before there was one conversation: read, not written in. */
+    private fun earlier(screen: PreferenceGroup, chats: List<Chat>) {
         val c = requireContext()
         screen.note(s(R.string.ai_earlier_note))
-        ChatStore.of(c).earlier(id).forEach { ch ->
+        chats.forEach { ch ->
             screen.row(ch.title.ifEmpty { s(R.string.ai_conversation) }, android.text.format.DateUtils.formatDateTime(c, ch.updated, android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_YEAR or android.text.format.DateUtils.FORMAT_SHOW_TIME),
                 key = "chat_${ch.id}") { Ai.host?.let { startActivity(it.chat(c, ch.id)) } }
         }

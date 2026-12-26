@@ -8,7 +8,7 @@ object ChatRows {
 
     /**
      * The message from which on a chat may hold what was read in end-to-end encrypted chats: the first tool step that
-     * searched them ([ToolJson.reads]); null when none did.
+     * searched them ([ToolJson.reads]); null when none did. [messages]: at least its tool steps.
      */
     fun encryptedFrom(messages: List<Stored>): Long? = messages.firstOrNull { Capability.ENCRYPTED in ToolJson.reads(it.message) }?.id
 
@@ -18,7 +18,8 @@ object ChatRows {
     /**
      * A message as the chat shows it ([MESSAGE_COLUMNS]; an answer also as simple HTML: [Markdown.html]): the user's and
      * the model's words (the text still being written when [live]), a tool step as its line with what it was given and
-     * gave back; an answer that only called tools is left out (its steps follow it).
+     * gave back; an answer that only called tools is left out (its steps follow it). What an app asked is its title, with
+     * the whole of it as the detail, or, without a title, just what it is; the error says that there was no answer.
      */
     fun row(st: Stored, live: String?): Array<Any?>? {
         val m = st.message
@@ -26,6 +27,9 @@ object ChatRows {
         return when {
             tool != null -> arrayOf(st.id, "tool", ToolJson.line(m).ifEmpty { tool.first.name }, detail(tool.first.arguments, m.content),
                 if (tool.second) 1 else 0, st.created, "")
+            ToolJson.app(m) != null -> ToolJson.title(m).let { t ->
+                arrayOf(st.id, "app", t.ifEmpty { m.content }, if (t.isEmpty()) "" else m.content, if (ToolJson.failed(m) == null) 0 else 1, st.created, "")
+            }
             m.role == Message.USER -> arrayOf(st.id, "user", m.content, "", 0, st.created, "")
             m.role == Message.ASSISTANT -> {
                 val text = live ?: m.content

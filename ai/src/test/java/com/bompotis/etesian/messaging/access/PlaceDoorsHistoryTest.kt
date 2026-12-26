@@ -32,7 +32,7 @@ class PlaceDoorsHistoryTest {
     }
 
     @Test fun everyWayInNeedsSomethingAndOthersAreClosed() {
-        assertEquals(Capability.ASSISTANT, Doors.call(Agents.ANSWER)); assertEquals(Capability.START_AI, Doors.call(Agents.SAVE))
+        assertEquals(Capability.ASSISTANT, Doors.call(Agents.ANSWER)); assertEquals(Capability.ASSISTANT, Doors.call(Agents.AGENTS)); assertEquals(Capability.START_AI, Doors.call(Agents.SAVE))
         assertNull(Doors.call("drop_everything")); assertNull(Doors.open(null)); assertNull(Doors.open("android.intent.action.VIEW"))
         assertEquals(Capability.OPEN, Doors.open(Agents.ACTION_CHAT)); assertEquals(Capability.START_AI, Doors.open(Agents.ACTION_CHAT, prompt = true))
     }

@@ -17,6 +17,14 @@ class ChatRowsTest {
             ChatRows.row(st(2, Message(Message.ASSISTANT, "**hello**")), null))
     }
 
+    @Test fun whatAnAppAskedIsItsTitleWithTheWholeOfItBehind() {
+        val m = Message(Message.USER, "Sum up: …", ToolJson.asked("Glance", "Summarise 8 stories"))
+        assertArrayEquals(arrayOf<Any?>(1L, "app", "Summarise 8 stories", "Sum up: …", 0, 1001L, ""), ChatRows.row(st(1, m), null))
+        // without a title it is shown itself, and nothing is behind it
+        assertArrayEquals(arrayOf<Any?>(1L, "app", "Sum up: …", "", 1, 1001L, ""), ChatRows.row(st(1, m.copy(extra = ToolJson.failed(ToolJson.asked("Glance", ""), "No"))), null))
+        assertEquals("Glance", ToolJson.app(m)); assertNull(ToolJson.app(Message(Message.USER, "hi"))); assertNull(ToolJson.failed(m))
+    }
+
     @Test fun anAnswerStillBeingWrittenShowsItsTextSoFar() {
         assertEquals("Paris is", ChatRows.row(st(3, Message(Message.ASSISTANT, "")), "Paris is")!![2])
         // an empty answer with nothing yet stays (the screen shows it as being written)

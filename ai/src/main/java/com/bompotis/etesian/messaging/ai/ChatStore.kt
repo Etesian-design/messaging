@@ -4,25 +4,43 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.bompotis.etesian.messaging.access.Access
+import com.bompotis.etesian.messaging.access.AppSubject
+import org.json.JSONObject
 
 /**
- * A conversation with an agent ([agent], one of its members). [kind]: the one ongoing conversation of the agent, one that
- * an app began, or one from before there were agents. [title] is its first prompt. [backend] and [model]: the service
- * and model it was begun with. [origin]: the app that started it ([com.bompotis.etesian.messaging.access.AppSubject]
- * as JSON), whose rules hold in it too; empty when the user did. [updated] is 0 while nothing was ever said in it.
+ * A conversation with an agent ([agent], one of its members). [kind]: the one ongoing conversation of the agent with the
+ * user, the one it has with an app and the user, or one from before there were either. [title] is its first prompt.
+ * [backend] and [model]: the service and model an earlier one was held with. [origin]: the app in it
+ * ([com.bompotis.etesian.messaging.access.AppSubject] as JSON, and its name), whose rules hold in it too; empty when there
+ * is none. [updated] is 0 while nothing was ever said in it.
  */
 data class Chat(val id: Long, val title: String, val backend: String, val model: String, val created: Long, val updated: Long,
                 val origin: String = "", val kind: String = AGENT, val archived: Boolean = false, val agent: String = "") {
     companion object {
         const val AGENT = "agent"
+        /** What an app asked the agent, where the user can read it and join in. */
         const val APP = "app"
         /** Only read: the agent's own conversation goes on. */
         const val EARLIER = "earlier"
+        private const val NAME = "name"
+
+        /** [app] as an [origin]: with its [name], which is there also when the app is not any more. */
+        fun origin(app: AppSubject, name: String): String = JSONObject(app.toJson()).put(NAME, name).toString()
     }
+
+    /** What it is called, with its agent called [agent]: "Glance, News editor". */
+    fun name(agent: String) = if (kind == APP) "$app, $agent" else agent
+
+    /** The app in it, by name; empty when there is none. */
+    val app: String get() = if (origin.isEmpty()) "" else runCatching { JSONObject(origin).let { it.optString(NAME).ifEmpty { it.getString("package") } } }.getOrDefault("?")
 }
 
-/** A message as kept: [Message] with where it is and who wrote it ([Who], or an app's key; empty when it was not kept). */
-data class Stored(val id: Long, val chat: Long, val message: Message, val created: Long, val sender: String = "")
+/**
+ * A message as kept: [Message] with where it is and who wrote it ([Who], or an app's key; empty when it was not kept).
+ * [answers]: the request of an app's it is the answer to; 0 for all others.
+ */
+data class Stored(val id: Long, val chat: Long, val message: Message, val created: Long, val sender: String = "", val answers: Long = 0)
 
 /**
  * From where on the model remembers a conversation: all up to the message [upto] is given to it as [summary], or, for a
@@ -44,7 +62,7 @@ data class Hit(val chat: Chat, val messageId: Long, val snippet: String)
  * which a model remembers, and a full-text index (FTS4) over the messages for search. Older phones'
  * SQLite without the unicode61 tokenizer fall back to the simple one; without FTS at all, LIKE.
  */
-class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats.db", null, 4), Moving.Book {
+class ChatStore private constructor(private val app: Context) : SQLiteOpenHelper(app, "chats.db", null, 4), Moving.Book {
     companion object {
         @Volatile private var one: ChatStore? = null
         fun of(ctx: Context): ChatStore = one ?: synchronized(this) { one ?: ChatStore(ctx.applicationContext).also { one = it } }
@@ -52,6 +70,8 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
         private const val TITLE_MAX = 80
         /** How many columns a chat has ([chatCols]). */
         private const val COLS = 10
+        /** As much of the newest words as a list can show. */
+        private const val LAST = 500
 
         /** A chat's title from its first prompt: one line, trimmed, cut at a word. */
         fun title(prompt: String): String {
@@ -85,7 +105,7 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             "model TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, " +
             "origin TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'agent', archived INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE, " +
-            "role TEXT NOT NULL, content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, sender TEXT NOT NULL DEFAULT '')")
+            "role TEXT NOT NULL, content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, sender TEXT NOT NULL DEFAULT '', answers INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE INDEX messages_chat ON messages(chat, id)")
         createIndex(db)
         createAgents(db)
@@ -130,8 +150,9 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
         if (old < 4) {
             db.execSQL("ALTER TABLE chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'agent'")
             db.execSQL("ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("UPDATE chats SET kind = CASE WHEN origin = '' THEN 'earlier' ELSE 'app' END")
+            db.execSQL("UPDATE chats SET kind = 'earlier'")
             db.execSQL("ALTER TABLE messages ADD COLUMN sender TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE messages ADD COLUMN answers INTEGER NOT NULL DEFAULT 0")
             createAgents(db)
         }
     }
@@ -184,29 +205,43 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
             // the first words of an app's chat are the app's
             app(chat(chat)?.origin.orEmpty())?.let { db.execSQL("UPDATE messages SET sender = ? WHERE id = (SELECT MIN(id) FROM messages WHERE chat = ? AND role = 'user')", arrayOf<Any>(it, chat)) }
         }
-        // where they stood in the list, the agent's own conversation stands from now on
-        for (agent in chats.values.toSet()) {
-            val last = db.rawQuery("SELECT MAX(c.updated) FROM chats c JOIN members m ON m.chat = c.id WHERE m.who = ? AND c.kind = 'earlier'", arrayOf(Who.agent(agent)))
-                .use { if (it.moveToFirst()) it.getLong(0) else 0L }
-            if (last > 0) conversation(agent).let { id -> db.execSQL("UPDATE chats SET updated = MAX(updated, ?) WHERE id = ?", arrayOf<Any>(last, id)) }
+        // where they stood in the list, the agent's own conversation stands from now on, and the one with each app
+        for ((chat, agent) in chats) {
+            val c = chat(chat) ?: continue
+            val by = AppSubject.fromJson(c.origin)
+            by?.let { AppFaces.keep(app, it) }
+            val now = if (by == null) conversation(agent) else conversation(agent, by, Access.words(app).app(by))
+            db.execSQL("UPDATE chats SET updated = MAX(updated, ?) WHERE id = ?", arrayOf<Any>(c.updated, now))
         }
     }
 
-    private fun app(origin: String) = com.bompotis.etesian.messaging.access.AppSubject.fromJson(origin)?.key
+    private fun app(origin: String) = AppSubject.fromJson(origin)?.key
 
     private fun join(db: SQLiteDatabase, chat: Long, agent: String, origin: String) =
         listOfNotNull(Who.USER, Who.agent(agent), app(origin)).forEach { db.execSQL("INSERT OR IGNORE INTO members(chat, who, added) VALUES (?, ?, ?)",
             arrayOf<Any>(chat, it, System.currentTimeMillis())) }
 
     /** The one ongoing conversation with [agent], made when there is none yet; it is in no list before something is said in it. */
-    fun conversation(agent: String): Long {
-        fun there(db: SQLiteDatabase) = db.rawQuery("SELECT c.id FROM chats c JOIN members m ON m.chat = c.id WHERE m.who = ? AND c.kind = 'agent'", arrayOf(Who.agent(agent)))
-            .use { if (it.moveToFirst()) it.getLong(0) else 0L }
+    fun conversation(agent: String): Long = conversation(Chat.AGENT, agent, "", "SELECT c.id FROM chats c JOIN members m ON m.chat = c.id WHERE m.who = ? AND c.kind = 'agent'",
+        arrayOf(Who.agent(agent)))
+
+    /** The one ongoing conversation of [agent] with [app], called [name], and the user. */
+    fun conversation(agent: String, app: AppSubject, name: String): Long {
+        val origin = Chat.origin(app, name)
+        val id = conversation(Chat.APP, agent, origin, "SELECT c.id FROM chats c JOIN members m ON m.chat = c.id JOIN members n ON n.chat = c.id " +
+            "WHERE m.who = ? AND n.who = ? AND c.kind = 'app'", arrayOf(Who.agent(agent), app.key))
+        // the app as it is now: it may have been installed anew, or have another name
+        writableDatabase.execSQL("UPDATE chats SET origin = ? WHERE id = ? AND origin <> ?", arrayOf<Any>(origin, id, origin))
+        return id
+    }
+
+    private fun conversation(kind: String, agent: String, origin: String, find: String, who: Array<String>): Long {
+        fun there(db: SQLiteDatabase) = db.rawQuery(find, who).use { if (it.moveToFirst()) it.getLong(0) else 0L }
         there(readableDatabase).let { if (it > 0) return it }
         return write { db ->
             there(db).takeIf { it > 0 } ?: db.insertOrThrow("chats", null, ContentValues().apply {
-                put("title", ""); put("backend", ""); put("model", ""); put("created", System.currentTimeMillis()); put("updated", 0L); put("kind", Chat.AGENT)
-            }).also { join(db, it, agent, "") }
+                put("title", ""); put("backend", ""); put("model", ""); put("created", System.currentTimeMillis()); put("updated", 0L); put("kind", kind); put("origin", origin)
+            }).also { join(db, it, agent, origin) }
         }
     }
 
@@ -215,8 +250,17 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
         buildList { while (c.moveToNext()) add(c.getLong(0)) }
     }
 
-    /** The conversations with [agent] from before there were agents, newest first. */
-    fun earlier(agent: String): List<Chat> = chats("c.kind = 'earlier' AND $agentCol = ?", arrayOf(agent))
+    /**
+     * The earlier chats of the conversation [of], newest first: the user's with its agent, or those its app began with
+     * it. An app's are the agent's own as long as they have no conversation: it was deleted.
+     */
+    fun earlier(of: Chat): List<Chat> = app(of.origin).let { app ->
+        val with = "c.kind = 'earlier' AND EXISTS (SELECT 1 FROM members a WHERE a.chat = c.id AND a.who = ?) AND "
+        if (app != null) chats(with + "EXISTS (SELECT 1 FROM members p WHERE p.chat = c.id AND p.who = ?)", arrayOf(Who.agent(of.agent), app))
+        else chats(with + "NOT EXISTS (SELECT 1 FROM members p JOIN members q ON q.who = p.who JOIN chats o ON o.id = q.chat JOIN members r ON r.chat = o.id " +
+            "WHERE p.chat = c.id AND p.who LIKE 'app:%' AND o.kind = 'app' AND r.who = ?)", arrayOf(Who.agent(of.agent), Who.agent(of.agent)))
+    }
+    fun earlier(agent: String): List<Chat> = earlier(Chat(0, "", "", "", 0, 0, agent = agent))
 
     private fun <T> write(what: (SQLiteDatabase) -> T): T {
         val db = writableDatabase
@@ -246,24 +290,22 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
 
     fun archive(chat: Long, on: Boolean) = writableDatabase.execSQL("UPDATE chats SET archived = ? WHERE id = ?", arrayOf<Any>(if (on) 1 else 0, chat))
 
-    /** A chat for a list: its newest words (an answer's or the user's; tool steps skipped) and whether an answer came unread. */
-    data class Summary(val chat: Chat, val last: String, val lastRole: String, val unread: Boolean)
+    /** A chat for a list: its newest words ([last]: their beginning; tool steps skipped) and whether an answer came unread. What an app asks and is answered never is. */
+    data class Summary(val chat: Chat, val last: Message, val unread: Boolean)
 
     /** The conversations of the list ([archived]: of the archive; [earlier]: those on the agents' pages), or only [one] of any kind. */
     fun summaries(limit: Int = 200, archived: Boolean = false, one: Long = 0, earlier: Boolean = false): List<Summary> = readableDatabase.rawQuery(
-        "SELECT $chatCols, " +
-            "(SELECT m.content FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
-            "(SELECT m.role FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
-            "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.role = 'assistant' AND m.content <> '' AND m.id > c.seen) " +
-            "FROM chats c WHERE ${if (one > 0) "c.id = $one"
+        "SELECT $chatCols, l.role, SUBSTR(l.content, 1, $LAST), l.extra, " +
+            "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.id > c.seen AND m.role = 'assistant' AND m.answers = 0 AND m.content <> '') " +
+            "FROM chats c LEFT JOIN messages l ON l.id = (SELECT m.id FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1) WHERE ${if (one > 0) "c.id = $one"
                 else "${if (earlier) "NOT " else ""}(c.kind <> 'earlier' OR NOT EXISTS (SELECT 1 FROM members w WHERE w.chat = c.id)) AND c.updated > 0 AND c.archived = ${if (archived) 1 else 0}"} " +
             "ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
-        buildList { while (c.moveToNext()) add(Summary(chat(c), c.getString(COLS).orEmpty(), c.getString(COLS + 1).orEmpty(), c.getInt(COLS + 2) != 0)) }
+        buildList { while (c.moveToNext()) add(Summary(chat(c), Message(c.getString(COLS).orEmpty(), c.getString(COLS + 1).orEmpty(), c.getString(COLS + 2).orEmpty()), c.getInt(COLS + 3) != 0)) }
     }
 
     /** The newest answer is not read: it was there, still empty, when the user looked last. */
     fun unread(chat: Long) = writableDatabase.execSQL("UPDATE chats SET seen = MIN(seen, IFNULL((SELECT MAX(id) FROM messages m WHERE m.chat = chats.id " +
-        "AND m.role = 'assistant' AND m.content <> ''), 1) - 1) WHERE id = ?", arrayOf<Any>(chat))
+        "AND m.role = 'assistant' AND m.answers = 0 AND m.content <> ''), 1) - 1) WHERE id = ?", arrayOf<Any>(chat))
 
     /** Everything in the chat so far is read. */
     fun markSeen(chat: Long) {
@@ -287,27 +329,49 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
         .use { if (it.moveToFirst()) chat(it) else null }
 
     /** The conversation's messages, or its [last] ones, oldest first. */
-    fun messages(chat: Long, last: Int = Int.MAX_VALUE): List<Stored> = readableDatabase.rawQuery(
-        "SELECT * FROM (SELECT id, chat, role, content, extra, created, sender FROM messages WHERE chat = ? ORDER BY id DESC LIMIT $last) ORDER BY id", arrayOf(chat.toString())).use { c ->
-        buildList { while (c.moveToNext()) add(Stored(c.getLong(0), c.getLong(1), Message(c.getString(2), c.getString(3), c.getString(4)), c.getLong(5), c.getString(6))) }
+    fun messages(chat: Long, last: Int = Int.MAX_VALUE): List<Stored> = messages("chat = ?", arrayOf(chat.toString()), last)
+    fun message(id: Long): Stored? = messages("id = ?", arrayOf(id.toString())).firstOrNull()
+    /** The newest message, or the newest the user wrote; 0: none. */
+    fun newest(chat: Long, users: Boolean = false): Long = readableDatabase.rawQuery("SELECT IFNULL(MAX(id), 0) FROM messages WHERE chat = ?" +
+        if (users) " AND role = 'user' AND sender NOT LIKE 'app:%'" else "", arrayOf(chat.toString())).use { it.moveToFirst(); it.getLong(0) }
+
+    /** The messages a model can still be given ([Memory.given]): what comes after the last of the [points], without the many an app asked before the newest. */
+    fun remembered(chat: Long, points: List<Point>): List<Stored> = messages("chat = ? AND id > ? AND (answers = 0 AND sender NOT LIKE 'app:%' OR id >= " +
+        "IFNULL((SELECT id FROM messages WHERE chat = ? AND sender LIKE 'app:%' ORDER BY id DESC LIMIT 1 OFFSET ${Memory.ASKED * 3}), 0))",
+        arrayOf(chat.toString(), (points.maxOfOrNull { it.upto } ?: 0L).toString(), chat.toString()))
+
+    private fun messages(where: String, args: Array<String>, last: Int = Int.MAX_VALUE): List<Stored> = readableDatabase.rawQuery(
+        "SELECT * FROM (SELECT id, chat, role, content, extra, created, sender, answers FROM messages WHERE $where ORDER BY id DESC LIMIT $last) ORDER BY id", args).use { c ->
+        buildList { while (c.moveToNext()) add(Stored(c.getLong(0), c.getLong(1), Message(c.getString(2), c.getString(3), c.getString(4)), c.getLong(5), c.getString(6), c.getLong(7))) }
     }
 
-    /** A chat an app begins with [agent] ([origin]; empty: the user, without a conversation of its own to go on), titled by its first prompt. */
-    fun create(firstPrompt: String, agent: Agent, model: String, now: Long = System.currentTimeMillis(), origin: String = ""): Long = write { db ->
-        db.insertOrThrow("chats", null, ContentValues().apply {
-            put("title", title(firstPrompt)); put("backend", agent.service); put("model", model); put("created", now); put("updated", now)
-            put("origin", origin); put("kind", Chat.APP)
-        }).also { join(db, it, agent.id, origin) }
+    /** The tool steps of the conversation, which say what was read for it. */
+    fun steps(chat: Long): List<Stored> = readableDatabase.rawQuery("SELECT id, extra, created FROM messages WHERE chat = ? AND role = 'tool' ORDER BY id", arrayOf(chat.toString())).use { c ->
+        buildList { while (c.moveToNext()) add(Stored(c.getLong(0), chat, Message(Message.TOOL, "", c.getString(1)), c.getLong(2))) }
     }
+
+    /** What the user wrote and got in the conversations of the app [key] with agents: all there but its own requests and their answers. */
+    fun users(key: String): Set<Long> = readableDatabase.rawQuery("SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat JOIN members a ON a.chat = c.id " +
+        "WHERE c.kind = 'app' AND a.who = ? AND m.answers = 0 AND m.sender <> a.who", arrayOf(key)).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
 
     /** A message, which also brings the conversation back from the archive. */
     fun add(chat: Long, m: Message, sender: String, now: Long = System.currentTimeMillis()): Long = write { db ->
-        val id = db.insertOrThrow("messages", null, ContentValues().apply {
-            put("chat", chat); put("role", m.role); put("content", m.content); put("extra", m.extra); put("created", now); put("sender", sender)
-        })
+        val id = insert(db, chat, m, sender, 0, now)
         db.execSQL("UPDATE chats SET updated = ?, archived = 0, title = CASE title WHEN '' THEN ? ELSE title END WHERE id = ?",
             arrayOf<Any>(now, if (m.role == Message.USER) title(m.content) else "", chat))
         id
+    }
+
+    private fun insert(db: SQLiteDatabase, chat: Long, m: Message, sender: String, answers: Long, now: Long) = db.insertOrThrow("messages", null, ContentValues().apply {
+        put("chat", chat); put("role", m.role); put("content", m.content); put("extra", m.extra); put("created", now); put("sender", sender); put("answers", answers)
+    })
+
+    /** What [app] asked and [agent]'s [answer], empty while it is still to come: both ids. An archived conversation stays in the archive. */
+    fun ask(chat: Long, request: Message, app: String, answer: Message, agent: String, now: Long = System.currentTimeMillis()): Pair<Long, Long> = write { db ->
+        val id = insert(db, chat, request, app, 0, now)
+        val reply = insert(db, chat, answer, Who.agent(agent), id, now)
+        db.execSQL("UPDATE chats SET updated = ? WHERE id = ?", arrayOf<Any>(now, chat))
+        id to reply
     }
 
     /** A streamed answer as it grows (kept even if the app goes away mid-answer). */

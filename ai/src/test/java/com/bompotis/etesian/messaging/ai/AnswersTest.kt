@@ -69,6 +69,69 @@ class AnswersTest {
         assertFalse(answers.cancel(id))   // it ended already
     }
 
+    /** What is written down of a request, in the order it happens. */
+    private class Notes : Kept {
+        val said = java.util.Collections.synchronizedList(ArrayList<String>())
+        override fun text(piece: String) { said += piece }
+        override fun over(failure: String?, stopped: Boolean) { said += "over:$failure:$stopped" }
+    }
+
+    @Test fun aRequestIsWrittenDownWhenItIsAskedAndItsAnswerAsItComes() {
+        val model = Model(); val pipe = Pipe(); val notes = Notes(); var made = 0
+        val answers = Answers(pool, model.ask)
+        val id = answers.prepare(b, "m", "News?", keep = { made++; notes })
+        Thread.sleep(50); assertEquals(0, made)   // never opened: never asked, so nothing to write down
+        assertTrue(answers.open(id, pipe))
+        model.pieces += "Two "; model.pieces += "stories"; model.pieces += "<end>"
+        assertTrue(pipe.ended.await(2, TimeUnit.SECONDS))
+        assertEquals(1, made); assertEquals(listOf("Two ", "stories", "over:null:false"), notes.said)
+    }
+
+    @Test fun aFailureAStopAndARefusalAreWrittenDownToo() {
+        val answers = { m: Model -> Answers(pool, m.ask) }
+        Model().let { m -> val p = Pipe(); val n = Notes(); val a = answers(m); a.open(a.prepare(b, "m", "q", keep = { n }), p)
+            m.pieces += "<fail>"; assertTrue(p.ended.await(2, TimeUnit.SECONDS)); assertEquals(listOf("over:The API key was refused: check it in Settings:false"), n.said) }
+        Model().let { m -> val p = Pipe(); val n = Notes(); val a = answers(m); val id = a.prepare(b, "m", "q", keep = { n }); a.open(id, p)
+            m.pieces += "One"; p.read(3); a.cancel(id); assertTrue(p.ended.await(2, TimeUnit.SECONDS)); assertEquals(listOf("One", "over:null:true"), n.said) }
+        // not allowed any longer: what came after that is in neither place
+        Model().let { m -> val p = Pipe(); val n = Notes(); val a = answers(m); var may = true; a.open(a.prepare(b, "m", "q", keep = { n }), p) { may }
+            m.pieces += "One"; p.read(3); may = false; m.pieces += "Two"; assertTrue(p.ended.await(2, TimeUnit.SECONDS))
+            assertEquals(Answers.NOT_ALLOWED, p.failure); assertEquals(listOf("One", "over:${Answers.NOT_ALLOWED}:true"), n.said) }
+    }
+
+    @Test fun stoppedByAnotherThanItsAppIsAFailure() {
+        val model = Model(); val pipe = Pipe(); val notes = Notes()
+        val answers = Answers(pool, model.ask)
+        answers.open(answers.prepare(b, "m", "q", keep = { notes }), pipe)
+        model.pieces += "Half"; assertEquals("Half", pipe.read(4))
+        model.call!!.cancel()   // the user deleted the conversation
+        assertTrue(pipe.ended.await(2, TimeUnit.SECONDS)); assertEquals(Answers.STOPPED, pipe.failure); assertFalse(pipe.closed)
+        assertEquals("over:${Answers.STOPPED}:true", notes.said.last())
+    }
+
+    @Test fun whatCannotBeWrittenDownIsNotAsked() {
+        val model = Model(); val pipe = Pipe()
+        val answers = Answers(pool, model.ask)
+        assertTrue(answers.open(answers.prepare(b, "m", "q", keep = { throw IllegalStateException("The disk is full") }), pipe))
+        assertTrue(pipe.ended.await(2, TimeUnit.SECONDS))
+        assertEquals("The disk is full", pipe.failure); assertNull(model.call); assertEquals(0, answers.active())
+    }
+
+    @Test fun severalRequestsAreAnsweredAtOnce() {
+        val answers = { m: Model -> Answers(pool, m.ask) }
+        val one = Model(); val two = Model(); val p1 = Pipe(); val p2 = Pipe(); val n1 = Notes(); val n2 = Notes()
+        val a = answers(one); val c = answers(two)
+        a.open(a.prepare(b, "m", "1", keep = { n1 }), p1); c.open(c.prepare(b, "m", "2", keep = { n2 }), p2)
+        two.pieces += "zwei"; two.pieces += "<end>"; assertTrue(p2.ended.await(2, TimeUnit.SECONDS))
+        one.pieces += "eins"; one.pieces += "<end>"; assertTrue(p1.ended.await(2, TimeUnit.SECONDS))
+        assertEquals(listOf("eins", "over:null:false"), n1.said); assertEquals(listOf("zwei", "over:null:false"), n2.said)
+    }
+
+    @Test fun aTitleIsOneShortLine() {
+        assertEquals("Summarise 8 stories", Agents.title("  Summarise\n8 \u0000 stories ")); assertEquals("", Agents.title(null))
+        assertEquals(Agents.MAX_TITLE, Agents.title("x".repeat(500)).length)
+    }
+
     @Test fun cancelEndsTheStreamWithWhatCame() {
         val model = Model(); val pipe = Pipe()
         val answers = Answers(pool, model.ask)

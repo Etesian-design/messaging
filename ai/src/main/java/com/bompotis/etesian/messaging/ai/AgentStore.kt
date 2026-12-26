@@ -67,7 +67,7 @@ object AgentStore {
     /** The agent, its conversations, its photo and what it was allowed. */
     fun remove(ctx: Context, id: String) {
         val store = ChatStore.of(ctx)
-        store.with(id).forEach { ChatEngine.stop(it) }
+        store.with(id).forEach { ChatEngine.halt(it) }
         store.agents().firstOrNull { it.id == id }?.let { photoFile(ctx, it)?.delete() }
         store.remove(id)
         Access.gate.forget { key, _ -> key == AgentSubject.PREFIX + id }
