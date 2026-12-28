@@ -58,6 +58,11 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   letters that look like others, or leads to a number and not to a name. The phone finds that out by itself; nothing is sent anywhere.
   It also looks the site up in lists of harmful sites: on your Cloud Companion, in the firewall of an Etesian phone, or on
   other phones in a small list that the app downloads once a day ([HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists), GPL-3.0). You can turn that off in Settings.
+- Texts from strangers that look like a scam go to Spam, in the menu of the list, without a sound: a parcel "on hold" with an
+  odd link, "Hi Mum, this is my new number", prizes, a link to a site on the lists of harmful sites. It knows typical scams in
+  English and Greek, and learns from what you mark: "Mark as spam" also keeps the same text away when it comes from another number.
+  Your contacts and people you have written to never go there by themselves, and neither do codes to sign in with. All of it is
+  decided on your own devices, nothing is deleted, and each one says why it is there. You can turn it off in Settings.
 - An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the
   answers stand in a conversation of the app, the agent and you, such as "Glance, News editor". It makes no sound. You
   can read there all that the app sent, and write there yourself; the app does not get to read that.
