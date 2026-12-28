@@ -33,7 +33,9 @@ android {
             excludes += "**/libLiteRtClGlAccelerator.so"
             // the half of LiteRT that does come for 32-bit ARM runs nothing without the rest
             excludes += listOf("**/armeabi-v7a/libLiteRt.so", "**/armeabi-v7a/liblitert_jni.so")
-            useLegacyPackaging = true
+            // Stored as they are, not compressed: the Etesian ROM carries this APK, and Android takes the libraries of an app
+            // that is part of the system straight from the APK. Elsewhere the phone keeps no second, unpacked copy.
+            useLegacyPackaging = false
         }
     }
 
