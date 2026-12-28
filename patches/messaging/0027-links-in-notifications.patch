@@ -1,0 +1,83 @@
+diff --git a/src/com/android/messaging/datamodel/BugleNotifications.java b/src/com/android/messaging/datamodel/BugleNotifications.java
+index 76b530d..3312093 100644
+--- a/src/com/android/messaging/datamodel/BugleNotifications.java
++++ b/src/com/android/messaging/datamodel/BugleNotifications.java
+@@ -742,6 +742,11 @@ public class BugleNotifications {
+ 
+         // Apply the wearable options and build & post the notification
+         notifBuilder.extend(wearableExtender);
++        // Etesian: Android's own "Open link" would open it without the question before a link; its
++        // "copy the code" stays, where there is no link
++        if (com.android.messaging.etesian.Links.shown(notifBuilder.build())) {
++            notifBuilder.setAllowSystemGeneratedContextualActions(false);
++        }
+         doNotify(notifBuilder.build(), notificationState);
+     }
+ 
+diff --git a/src/com/android/messaging/etesian/AgentNotifier.kt b/src/com/android/messaging/etesian/AgentNotifier.kt
+index 600dac4..6fbaa5a 100644
+--- a/src/com/android/messaging/etesian/AgentNotifier.kt
++++ b/src/com/android/messaging/etesian/AgentNotifier.kt
+@@ -121,6 +121,8 @@ object AgentNotifier {
+             .setData(Uri.fromParts("agent", chat.toString(), null)).putExtra(CHAT, chat),
+             PendingIntent.FLAG_UPDATE_CURRENT or if (change) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
+         val b = NotificationCompat.Builder(ctx, OwnChats.channel(ctx)).setSmallIcon(R.drawable.ic_sms_light).setStyle(style)
++            // Android's own "Open link" would open it without the question before a link
++            .setAllowSystemGeneratedContextualActions(false)
+             .setSubText(ctx.getString(R.string.etesian_agent)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setShowWhen(true).setAutoCancel(true).setSilent(quiet).setOnlyAlertOnce(more)
+             .setContentIntent(PendingIntent.getActivity(ctx, n, ChatActivity.agent(ctx, chat).setData(Uri.fromParts("agent", chat.toString(), null)), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+         if (!asks && !quiet) {
+diff --git a/src/com/android/messaging/etesian/CompanionChat.kt b/src/com/android/messaging/etesian/CompanionChat.kt
+index 587dbe5..24af51a 100644
+--- a/src/com/android/messaging/etesian/CompanionChat.kt
++++ b/src/com/android/messaging/etesian/CompanionChat.kt
+@@ -408,6 +408,8 @@ object CompanionChat : ChatSource {
+             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+         nm.notify(TAG, cv.id.hashCode(), NotificationCompat.Builder(ctx, NotificationsUtil.DEFAULT_CHANNEL_ID)
+             .setSmallIcon(R.drawable.ic_sms_light)
++            // Android's own "Open link" would open it without the question before a link
++            .setAllowSystemGeneratedContextualActions(false)
+             .setContentTitle(cv.name)
+             .setContentText(cv.last)
+             .setSubText(cv.service)
+diff --git a/src/com/android/messaging/etesian/Links.kt b/src/com/android/messaging/etesian/Links.kt
+new file mode 100644
+index 0000000..94a72c4
+--- /dev/null
++++ b/src/com/android/messaging/etesian/Links.kt
+@@ -0,0 +1,22 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++import android.app.Notification
++import android.os.Bundle
++import android.os.Parcelable
++import com.bompotis.etesian.messaging.spam.SpamText
++
++/** Links in notifications. */
++object Links {
++    /** Whether there is a link in what [n] shows. */
++    @JvmStatic fun shown(n: Notification): Boolean {
++        val x = n.extras
++        val texts = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_TITLE).map { x.getCharSequence(it) } +
++            x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty() +
++            x.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java).orEmpty().map { (it as? Bundle)?.getCharSequence("text") }
++        return texts.any { it != null && SpamText.sites(it.toString()).isNotEmpty() }
++    }
++}
+diff --git a/src/com/android/messaging/etesian/send/News.kt b/src/com/android/messaging/etesian/send/News.kt
+index ae81f6c..1f56a50 100644
+--- a/src/com/android/messaging/etesian/send/News.kt
++++ b/src/com/android/messaging/etesian/send/News.kt
+@@ -225,6 +225,8 @@ object News : Desk {
+         val face = AgentStore.get(ctx, by.agent)?.let { Tile.read(ctx, AiChats.picture(ctx, it), (48 * ctx.resources.displayMetrics.density).toInt()) }
+         nm.notify("$TAG:${by.agent}", a.conversation.hashCode(), Notification.Builder(ctx, CHANNEL)
+             .setSmallIcon(R.drawable.ic_sms_light).setContentTitle(by.label).setContentText(line).setStyle(Notification.BigTextStyle().bigText(all.ifEmpty { line }))
++            // Android's own "Open link" would open it without the question before a link
++            .setAllowSystemGeneratedContextualActions(false)
+             .setSubText(title).setLargeIcon(face)
+             .setContentIntent(PendingIntent.getActivity(ctx, a.conversation.hashCode(), open(ctx, a.conversation).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))

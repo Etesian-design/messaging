@@ -44,6 +44,8 @@ internal object ChatNotifier {
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
         nm(ctx).notify(TAG, n, NotificationCompat.Builder(ctx, Chat.host.channel(ctx))
             .setSmallIcon(Chat.host.icon).setStyle(style).setSubText(a.address).setWhen(news.last().time).setShowWhen(true)
+            // Android's own "Open link" would open it without the question before a link
+            .setAllowSystemGeneratedContextualActions(false)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setNumber(c.unread)
             .setContentIntent(PendingIntent.getActivity(ctx, n, Chat.host.conversation(ctx, a.id, peer), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .addAction(reply).addAction(read).setAutoCancel(true).build())
