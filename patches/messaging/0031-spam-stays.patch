@@ -1,0 +1,375 @@
+diff --git a/src/com/android/messaging/datamodel/data/ConversationListData.java b/src/com/android/messaging/datamodel/data/ConversationListData.java
+index c33ebf8..91b65bb 100644
+--- a/src/com/android/messaging/datamodel/data/ConversationListData.java
++++ b/src/com/android/messaging/datamodel/data/ConversationListData.java
+@@ -50,9 +50,30 @@ public class ConversationListData extends BindableData
+ 
+     private static final String WHERE_ARCHIVED =
+             "(" + ConversationListViewColumns.ARCHIVE_STATUS + " = 1)";
+-    public static final String WHERE_NOT_ARCHIVED =
++    private static final String WHERE_NOT_ARCHIVED =
+             "(" + ConversationListViewColumns.ARCHIVE_STATUS + " = 0)";
+ 
++    /** Etesian: the list, without what is in Spam (etesian/Spam). */
++    public static String whereListed(final Context context) {
++        return WHERE_NOT_ARCHIVED + " AND "
++                + com.android.messaging.etesian.Spam.where(context, false);
++    }
++
++    /** Etesian: this list's conversations: Spam's, whether archived or not; the archived; or all the others. */
++    private String where() {
++        return mSpamMode ? com.android.messaging.etesian.Spam.where(mContext, true)
++                : !mArchivedMode ? whereListed(mContext)
++                : WHERE_ARCHIVED + " AND "
++                        + com.android.messaging.etesian.Spam.where(mContext, false);
++    }
++
++    private boolean mSpamMode; // Etesian
++
++    public ConversationListData setSpamMode(final boolean spam) {
++        mSpamMode = spam;
++        return this;
++    }
++
+     public interface ConversationListDataListener {
+         void onConversationListCursorUpdated(ConversationListData data, Cursor cursor);
+         void setBlockedParticipantsAvailable(boolean blockedAvailable);
+@@ -101,9 +122,16 @@ public class ConversationListData extends BindableData
+                     loader = new BoundCursorLoader(bindingId, mContext,
+                             MessagingContentProvider.CONVERSATIONS_URI,
+                             ConversationListItemData.PROJECTION,
+-                            mArchivedMode ? WHERE_ARCHIVED : WHERE_NOT_ARCHIVED,
++                            where(),
+                             null,       // selection args
+-                            SORT_ORDER);
++                            SORT_ORDER) {
++                        @Override
++                        public Cursor loadInBackground() {
++                            // Etesian: what is in Spam may have changed since the last time
++                            setSelection(where());
++                            return super.loadInBackground();
++                        }
++                    };
+                     break;
+                 default:
+                     Assert.fail("Unknown loader id");
+diff --git a/src/com/android/messaging/etesian/Spam.kt b/src/com/android/messaging/etesian/Spam.kt
+index 3a53bca..9885c83 100644
+--- a/src/com/android/messaging/etesian/Spam.kt
++++ b/src/com/android/messaging/etesian/Spam.kt
+@@ -7,14 +7,13 @@ package com.android.messaging.etesian
+ import android.app.Activity
+ import android.content.Context
+ import android.content.SharedPreferences
+-import android.database.Cursor
+-import android.database.CursorWrapper
+ import android.util.Log
+ import android.view.View
+ import com.android.messaging.R
+ import com.android.messaging.datamodel.DataModel
+ import com.android.messaging.datamodel.DatabaseWrapper
+ import com.android.messaging.datamodel.BugleDatabaseOperations
++import com.android.messaging.datamodel.MessagingContentProvider
+ import com.android.messaging.datamodel.action.UpdateConversationArchiveStatusAction
+ import com.android.messaging.datamodel.data.MessageData
+ import com.android.messaging.ui.SnackBar
+@@ -28,9 +27,10 @@ import java.util.concurrent.Executors
+ import java.util.concurrent.TimeUnit
+ 
+ /**
+- * The texts that are kept away as spam. Such a conversation is an archived one whose sender is noted here: it is left out of the
+- * list and of all that reads the list, makes no sound, and is shown under "Spam". Nothing is deleted, and all of it is decided
+- * on the user's own devices.
++ * The texts that are kept away as spam. Such a conversation, or its sender, is noted here: [where] leaves it out of the list and
++ * of all that reads the list, it makes no sound, and it is shown under "Spam". Whether it is archived does not matter: that is
++ * set by a job that waits behind the others, and a sync of the phone's messages may set it back. Nothing is deleted, and all
++ * of it is decided on the user's own devices.
+  */
+ object Spam {
+     private const val TAG = "EtesianSpam"
+@@ -44,12 +44,23 @@ object Spam {
+     /** Whether the texts of [sender] (an address as the database keeps it) are in Spam. */
+     @JvmStatic fun from(ctx: Context, sender: String?): Boolean = !sender.isNullOrEmpty() && prefs(ctx).contains("spam:$sender")
+ 
++    /** Whether [conversation] is in Spam: marked itself, or its [sender] is. */
++    @JvmStatic fun holds(ctx: Context, conversation: String?, sender: String?): Boolean =
++        from(ctx, sender) || !conversation.isNullOrEmpty() && prefs(ctx).contains("conv:$conversation")
++
++    /** The conversations in Spam ([spam]) or not in it, as a condition for the conversations' table or list ([table]: its name in the query, with a dot). */
++    @JvmOverloads @JvmStatic fun where(ctx: Context, spam: Boolean, table: String = ""): String {
++        val keys = prefs(ctx).all.keys
++        fun of(kind: String) = keys.filter { it.startsWith(kind) }.map { it.removePrefix(kind) }
++        return SpamRows.where(of("spam:"), of("conv:"), spam, table)
++    }
++
+     /** Whether a text that just came goes to Spam; notes its sender if so. Never on the main thread; whatever fails here, the text arrives. */
+     @JvmStatic fun holds(ctx: Context, db: DatabaseWrapper, threadId: Long, sender: String?, text: String?): Boolean = try {
+         val p = prefs(ctx)
+         if (sender.isNullOrEmpty()) false else {
+-            val state = p.getString("spam:$sender", null)
+             val conversation = BugleDatabaseOperations.getExistingConversation(db, threadId, false)
++            val state = p.getString("spam:$sender", null) ?: MARKED.takeIf { conversation != null && p.contains("conv:$conversation") }
+             val why = SpamText.hold(
+                 SpamText.Sender(sender, state == MARKED, state?.takeIf { it != MARKED }?.let { Why.valueOf(it) }, p.contains("fine:$sender"), on(ctx)), text.orEmpty(),
+                 known = { contact(ctx, sender) || conversation != null && written(db, conversation) },
+@@ -57,9 +68,7 @@ object Spam {
+                 listed = { listed(ctx, it) },
+                 alike = { new -> prints(p).any { SpamText.alike(new, it) } })
+             if (state == null && why != null) p.edit().putString("spam:$sender", why.name).apply()
+-            else if (state != null && why == null) p.edit().remove("spam:$sender").apply()
+-            // one that was in the list until now leaves it
+-            if (state == null && why != null && conversation != null) archive(conversation, true)
++            else if (state != null && why == null) p.edit().remove("spam:$sender").remove("conv:$conversation").apply()
+             why != null
+         }
+     } catch (e: Exception) {
+@@ -122,12 +131,13 @@ object Spam {
+         UiUtils.showSnackBarWithCustomAction(a, at, a.resources.getQuantityString(if (d.spam) R.plurals.etesian_spam_put else R.plurals.etesian_spam_taken, d.count, d.count),
+             SnackBar.Action.createUndoAction(d.undo), null, place)
+ 
++    /** At once, and for every one of them: one without a sender's address is noted as the conversation it is. */
+     private fun put(app: Context, conversations: Map<String, String?>, spam: Boolean): Done? {
+-        val some = conversations.filterValues { !it.isNullOrEmpty() }.mapValues { it.value!! }
+-        if (some.isEmpty()) return null
++        if (conversations.isEmpty()) return null
+         val p = prefs(app)
+-        val before = some.values.flatMap { s -> listOf("spam:$s", "fine:$s", "like:$s") }.associateWith { p.all[it] }
+-        note(app, some, spam)
++        val senders = conversations.values.filter { !it.isNullOrEmpty() }.map { it!! }.toSet()
++        val before = (senders.flatMap { s -> listOf("spam:$s", "fine:$s", "like:$s") } + conversations.keys.map { "conv:$it" }).associateWith { p.all[it] }
++        note(app, conversations, senders, spam)
+         val undo = Runnable {
+             val e = p.edit()
+             before.forEach { (k, v) ->
+@@ -139,23 +149,27 @@ object Spam {
+                 }
+             }
+             e.apply()
+-            some.keys.forEach { archive(it, !spam) }
++            changed()
+         }
+-        return Done(some.size, spam, undo)
++        return Done(conversations.size, spam, undo)
+     }
+ 
+-    private fun archive(conversation: String, on: Boolean) =
+-        if (on) UpdateConversationArchiveStatusAction.archiveConversation(conversation) else UpdateConversationArchiveStatusAction.unarchiveConversation(conversation)
++    /** All that shows the list reads it again. */
++    private fun changed() = MessagingContentProvider.notifyConversationListChanged()
+ 
+-    private fun note(app: Context, some: Map<String, String>, spam: Boolean) {
++    private fun note(app: Context, conversations: Map<String, String?>, senders: Set<String>, spam: Boolean) {
+         val e = prefs(app).edit()
+-        some.values.forEach { s ->
++        senders.forEach { s ->
+             if (spam) e.putString("spam:$s", MARKED).remove("fine:$s") else e.remove("spam:$s").remove("like:$s").putBoolean("fine:$s", true)
+         }
++        conversations.keys.forEach { c -> if (spam) e.putBoolean("conv:$c", true) else e.remove("conv:$c") }
+         e.apply()
+-        some.keys.forEach { archive(it, spam) }
++        // back in the list: one that Spam once archived, or that came as spam, is archived
++        if (!spam) conversations.keys.forEach { UpdateConversationArchiveStatusAction.unarchiveConversation(it) }
++        changed()
+         if (spam) io.execute {
+-            some.forEach { (c, s) ->
++            conversations.forEach { (c, s) ->
++                if (s.isNullOrEmpty()) return@forEach
+                 runCatching {
+                     val texts = DataModel.get().database.rawQuery("SELECT p.text FROM parts p JOIN messages m ON p.message_id=m._id WHERE m.conversation_id=? AND m.message_status>=? AND p.text IS NOT NULL ORDER BY m.received_timestamp DESC LIMIT 3",
+                         arrayOf(c, MessageData.BUGLE_STATUS_INCOMING_COMPLETE.toString())).use { r -> buildList { while (r.moveToNext()) add(r.getString(0)) } }
+@@ -171,14 +185,14 @@ object Spam {
+     @JvmStatic fun written(ctx: Context, db: DatabaseWrapper, conversation: String?) {
+         if (conversation == null) return
+         val sender = db.rawQuery("SELECT participant_normalized_destination FROM conversations WHERE _id=?", arrayOf(conversation)).use { if (it.moveToFirst()) it.getString(0) else null }
+-        if (from(ctx, sender)) prefs(ctx).edit().remove("spam:$sender").remove("like:$sender").apply()
++        if (holds(ctx, conversation, sender)) prefs(ctx).edit().remove("spam:$sender").remove("like:$sender").remove("conv:$conversation").apply()
+     }
+ 
+     // ---- what the user sees ----
+ 
+     /** Says in an open conversation of Spam why it is there. */
+     @JvmStatic fun explain(a: Activity, conversation: String, sender: String?, at: View, place: SnackBar.Placement) {
+-        val state = prefs(a).getString("spam:${sender ?: return}", null) ?: return
++        val state = prefs(a).getString("spam:$sender", null) ?: MARKED.takeIf { holds(a, conversation, sender) } ?: return
+         val why = when (runCatching { Why.valueOf(state) }.getOrNull()) {
+             Why.SITE -> R.string.etesian_spam_site
+             Why.LINK -> R.string.etesian_spam_link
+@@ -195,33 +209,4 @@ object Spam {
+                 a.findViewById<View>(android.R.id.list)?.let { listOf(com.android.messaging.ui.SnackBarInteraction.BasicSnackBarInteraction(it)) }, place)
+         }
+     }
+-
+-    /** Of the archived conversations those in Spam ([spam]), or the others. */
+-    @JvmStatic fun only(ctx: Context, archived: Cursor?, spam: Boolean): Cursor? {
+-        if (archived == null) return null
+-        val senders = prefs(ctx).all.keys.filter { it.startsWith("spam:") }.map { it.removePrefix("spam:") }.toSet()
+-        if (senders.isEmpty() && !spam) return archived
+-        return Rows(archived, senders, spam)
+-    }
+-
+-    private class Rows(c: Cursor, senders: Set<String>, spam: Boolean) : CursorWrapper(c) {
+-        private val at = c.getColumnIndexOrThrow("participant_normalized_destination")
+-        private val rows = (0 until c.count).filter { c.moveToPosition(it); (c.getString(at) in senders) == spam }
+-        private var pos = -1
+-        override fun getCount() = rows.size
+-        override fun getPosition() = pos
+-        override fun moveToPosition(position: Int): Boolean {
+-            pos = position.coerceIn(-1, rows.size)
+-            return pos in rows.indices && super.moveToPosition(rows[pos])
+-        }
+-        override fun move(offset: Int) = moveToPosition(pos + offset)
+-        override fun moveToFirst() = moveToPosition(0)
+-        override fun moveToLast() = moveToPosition(rows.size - 1)
+-        override fun moveToNext() = moveToPosition(pos + 1)
+-        override fun moveToPrevious() = moveToPosition(pos - 1)
+-        override fun isFirst() = pos == 0 && rows.isNotEmpty()
+-        override fun isLast() = rows.isNotEmpty() && pos == rows.size - 1
+-        override fun isBeforeFirst() = rows.isEmpty() || pos == -1
+-        override fun isAfterLast() = rows.isEmpty() || pos == rows.size
+-    }
+ }
+diff --git a/src/com/android/messaging/etesian/SpamRows.kt b/src/com/android/messaging/etesian/SpamRows.kt
+new file mode 100644
+index 0000000..c77b571
+--- /dev/null
++++ b/src/com/android/messaging/etesian/SpamRows.kt
+@@ -0,0 +1,19 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++/** Which conversations are in Spam, as SQL ([Spam.where]). */
++object SpamRows {
++    fun where(senders: Collection<String>, conversations: Collection<String>, spam: Boolean, table: String = ""): String {
++        // no address is an empty one: with null the row would be on neither side
++        val some = listOfNotNull(
++            senders.takeIf { it.isNotEmpty() }?.let { "IFNULL(${table}participant_normalized_destination,'') IN (${list(it)})" },
++            conversations.takeIf { it.isNotEmpty() }?.let { "${table}_id IN (${list(it.filter { c -> c.toLongOrNull() != null })})" })
++        val any = if (some.isEmpty()) "0" else some.joinToString(" OR ")
++        return if (spam) "($any)" else "(NOT ($any))"
++    }
++
++    private fun list(some: Collection<String>) = some.joinToString(",") { "'" + it.replace("'", "''") + "'" }
++}
+diff --git a/src/com/android/messaging/etesian/search/SearchApi.kt b/src/com/android/messaging/etesian/search/SearchApi.kt
+index 0a98339..35f02db 100644
+--- a/src/com/android/messaging/etesian/search/SearchApi.kt
++++ b/src/com/android/messaging/etesian/search/SearchApi.kt
+@@ -89,13 +89,13 @@ object SearchApi {
+             " ORDER BY m.received_timestamp DESC LIMIT ${limit.coerceIn(1, MAX_LIMIT)}",
+         args(since, words, 3))
+ 
+-    /** The latest conversations that are not archived, each with how many of its messages are unread. */
+-    fun recentTexts(limit: Int, only: Collection<Long>? = null) = Sql(
++    /** The latest conversations that are not archived and [listed] (not in Spam), each with how many of its messages are unread. */
++    fun recentTexts(limit: Int, only: Collection<Long>? = null, listed: String = "1") = Sql(
+         "SELECT c._id, c.name, c.participant_normalized_destination, c.snippet_text, c.sort_timestamp," +
+             " l.message_status, l.message_protocol," +
+             " (SELECT COUNT(*) FROM messages u WHERE u.conversation_id=c._id AND u.read=0 AND u.message_status>=100)" +
+             " FROM conversations c LEFT JOIN messages l ON l._id=c.latest_message_id" +
+-            " WHERE c.archive_status=0 AND c.sort_timestamp>0" + only("c._id", only) +
++            " WHERE c.archive_status=0 AND $listed AND c.sort_timestamp>0" + only("c._id", only) +
+             " ORDER BY c.sort_timestamp DESC LIMIT ${limit.coerceIn(1, MAX_LIMIT)}",
+         emptyArray())
+ 
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+index c95a1b3..d3ac632 100644
+--- a/src/com/android/messaging/etesian/search/SearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -89,7 +89,7 @@ open class SearchProvider : ContentProvider() {
+ 
+     /** The latest conversations in [scope], newest first. */
+     private fun recent(ctx: Context, limit: Int, scope: Scope): List<SearchApi.Hit> =
+-        SearchApi.merge(texts(ctx, scope) { recentTexts(SearchApi.recentTexts(limit, it)) },
++        SearchApi.merge(texts(ctx, scope) { recentTexts(SearchApi.recentTexts(limit, it, com.android.messaging.etesian.Spam.where(ctx, false, "c."))) },
+             chats(ctx, scope, { s, kind, only -> s.recent(ctx, limit, kind, only) }, { it.recent(ctx, SearchApi.MAX_LIMIT) }), limit)
+ 
+     private fun texts(ctx: Context, scope: Scope, block: (Set<Long>?) -> List<SearchApi.Hit>): List<SearchApi.Hit> =
+diff --git a/src/com/android/messaging/etesian/widget/WidgetData.kt b/src/com/android/messaging/etesian/widget/WidgetData.kt
+index a188b9c..2ceb683 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetData.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetData.kt
+@@ -57,7 +57,7 @@ object WidgetData {
+     /** The texts as Messaging's own list has them: the archived ones are not among them. */
+     private fun texts(ctx: Context, c: Choice, one: String?, limit: Int): List<WidgetRow> {
+         val uri = if (one == null) MessagingContentProvider.CONVERSATIONS_URI else MessagingContentProvider.buildConversationMetadataUri(one)
+-        val where = if (one == null) ConversationListData.WHERE_NOT_ARCHIVED else null
++        val where = if (one == null) ConversationListData.whereListed(ctx) else null
+         return ctx.contentResolver.query(uri, ConversationListItemData.PROJECTION, where, null, ConversationListData.SORT_ORDER)?.use { q ->
+             val out = ArrayList<WidgetRow>()
+             while (out.size < limit && q.moveToNext()) {
+diff --git a/src/com/android/messaging/ui/conversation/ConversationFragment.java b/src/com/android/messaging/ui/conversation/ConversationFragment.java
+index c4a0434..d9c5103 100644
+--- a/src/com/android/messaging/ui/conversation/ConversationFragment.java
++++ b/src/com/android/messaging/ui/conversation/ConversationFragment.java
+@@ -828,8 +828,8 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+         final boolean isArchived = data.getIsArchived();
+         menu.findItem(R.id.action_archive).setVisible(!isArchived);
+         // Etesian: Spam is for texts from one sender; what is in it is not "archived"
+-        final boolean spam = participant != null && com.android.messaging.etesian.Spam.from(
+-                getActivity(), participant.getNormalizedDestination());
++        final boolean spam = participant != null && com.android.messaging.etesian.Spam.holds(
++                getActivity(), mConversationId, participant.getNormalizedDestination());
+         menu.findItem(R.id.action_unarchive).setVisible(isArchived && !spam);
+         menu.findItem(R.id.etesian_spam).setVisible(participant != null && !spam);
+         menu.findItem(R.id.etesian_not_spam).setVisible(spam);
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+index 8b1a63e..8f21d00 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -299,7 +299,8 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+             mSpamMode = arguments.getBoolean("etesian_spam", false);
+             mForwardMessageMode = arguments.getBoolean(BUNDLE_FORWARD_MESSAGE_MODE, false);
+         }
+-        mListBinding.bind(DataModel.get().createConversationListData(context, this, mArchiveMode));
++        mListBinding.bind(DataModel.get().createConversationListData(context, this, mArchiveMode)
++                .setSpamMode(mSpamMode));
+     }
+ 
+ 
+@@ -324,8 +325,7 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+         mListBinding.ensureBound(data);
+         final boolean firstLoad = mUnfilteredCursor == null;
+         // Etesian: the chats (etesian/Chats), among the texts (not to forward to)
+-        mTextsCursor = !mArchiveMode ? cursor
+-                : com.android.messaging.etesian.Spam.only(requireContext(), cursor, mSpamMode);
++        mTextsCursor = cursor;
+         applySearchFilter();
+         updateEmptyListUi(mUnfilteredCursor == null || mUnfilteredCursor.getCount() == 0);
+         if (mListState != null && cursor != null && firstLoad) {
+diff --git a/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java b/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java
+index 00066d6..5c8bc53 100644
+--- a/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java
++++ b/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java
+@@ -208,13 +208,12 @@ public class MultiSelectActionModeCallback implements Callback {
+         int spam = 0;
+         int texts = 0;
+         for (final SelectedConversation c : conversations) {
+-            if (c.otherParticipantNormalizedDestination == null
+-                    || com.android.messaging.etesian.Chats.INSTANCE.isChat(c.conversationId)) {
++            if (c.isGroup || com.android.messaging.etesian.Chats.INSTANCE.isChat(c.conversationId)) {
+                 continue;
+             }
+             texts++;
+-            if (com.android.messaging.etesian.Spam.from(com.android.messaging.Factory.get()
+-                    .getApplicationContext(), c.otherParticipantNormalizedDestination)) {
++            if (com.android.messaging.etesian.Spam.holds(com.android.messaging.Factory.get()
++                    .getApplicationContext(), c.conversationId, c.otherParticipantNormalizedDestination)) {
+                 spam++;
+             }
+         }
+diff --git a/src/com/android/messaging/widget/WidgetConversationListService.java b/src/com/android/messaging/widget/WidgetConversationListService.java
+index 096783b..37accb7 100644
+--- a/src/com/android/messaging/widget/WidgetConversationListService.java
++++ b/src/com/android/messaging/widget/WidgetConversationListService.java
+@@ -68,7 +68,7 @@ public class WidgetConversationListService extends RemoteViewsService {
+         protected Cursor doQuery() {
+             return  mContext.getContentResolver().query(MessagingContentProvider.CONVERSATIONS_URI,
+                     ConversationListItemData.PROJECTION,
+-                    ConversationListData.WHERE_NOT_ARCHIVED,
++                    ConversationListData.whereListed(mContext),
+                     null,       // selection args
+                     ConversationListData.SORT_ORDER);
+         }
