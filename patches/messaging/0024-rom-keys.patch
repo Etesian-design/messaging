@@ -1,0 +1,25 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 1fd612e..dcd4c5f 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -90,15 +90,16 @@
+             <action android:name="android.intent.action.MAIN" />
+         </intent>
+     </queries>
+-    <!-- Etesian: the assistant for other Etesian apps (the agents API). Signature: apps signed as this one is -->
++    <!-- Etesian: the assistant for other Etesian apps (the agents API). Signature: apps signed as this one is; and in the
++         Etesian ROM Glance, which has the ROM's key (preinstalled). What an app may do is asked of the user besides (ai's Access). -->
+     <permission
+         android:name="com.bompotis.etesian.permission.AGENTS"
+-        android:protectionLevel="signature" />
++        android:protectionLevel="signature|preinstalled" />
+ 
+-    <!-- Etesian: messages for other Etesian apps' search (etesian/search). Signature: apps signed as this one is -->
++    <!-- Etesian: messages for other Etesian apps' search (etesian/search). As AGENTS above -->
+     <permission
+         android:name="com.bompotis.etesian.permission.SEARCH_MESSAGES"
+-        android:protectionLevel="signature" />
++        android:protectionLevel="signature|preinstalled" />
+ 
+     <!-- Etesian: held by Messaging alone: an app's receiver of new messages (etesian/send/AppCalls) asks for it of whoever
+          sends to it, so that only Messaging can. -->

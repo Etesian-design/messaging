@@ -8,9 +8,9 @@ conversation. The same provider takes messages to send and tells of new ones: [a
 ## Who may use it
 
 Apps holding `com.bompotis.etesian.permission.SEARCH_MESSAGES`. Messaging defines it with protection level
-`signature`, so Android grants it only to apps signed with the key Messaging is signed with: the Etesian app key for
-the standalone apps, the ROM's key in the Etesian ROM (there an app signed with the platform key holds it too).
-Every other app gets a `SecurityException`. Apps by other developers have an entry of their own, when the user turns it
+`signature|preinstalled`, so Android grants it only to apps signed with the key Messaging is signed with, and to apps
+that are part of the phone's system (in the Etesian ROM Glance has the ROM's key). Every other app gets a
+`SecurityException`. A system app that is not Etesian's is treated as an app by another developer. Apps by other developers have an entry of their own, when the user turns it
 on: see [access.md](access.md).
 
 Holding the permission lets an app ask. What it gets is the user's choice, for each app: the texts, the chats from other

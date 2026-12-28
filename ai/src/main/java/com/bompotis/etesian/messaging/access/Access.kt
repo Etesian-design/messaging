@@ -10,14 +10,12 @@ import android.content.ContentProvider
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
-import com.bompotis.etesian.messaging.ai.Agents
 import com.bompotis.etesian.messaging.ai.Workspace
 import java.io.File
 import java.io.FileOutputStream
@@ -46,7 +44,6 @@ class FileKeep(private val file: () -> File) : Keep {
  */
 object Access {
     const val GLANCE = "com.bompotis.etesian.glance"
-    private const val SEARCH_PERMISSION = "com.bompotis.etesian.permission.SEARCH_MESSAGES"
 
     /** What an answer to an app says about its access; none when everything it asked for was allowed. */
     const val EXTRA_ACCESS = "access"
@@ -112,12 +109,13 @@ object Access {
         val ai = i.applicationInfo!!
         val since = if (shared.isEmpty()) i.firstInstallTime
             else pm.getPackagesForUid(ai.uid).orEmpty().minOfOrNull { pm.getPackageInfo(it, 0).firstInstallTime } ?: i.firstInstallTime
-        // one of ours: signed as Messaging is, or let in by Android itself with a permission only such apps get
+        // one of ours: signed as Messaging is, or Glance with the ROM's key where both are part of the system. Any app that a phone's maker put on it can
+        // hold the permissions, so holding them says nothing about whose it is.
         val signed = pm.checkSignatures(ctx.packageName, pkg) == PackageManager.SIGNATURE_MATCH
-        val ours = signed || listOf(SEARCH_PERMISSION, Agents.PERMISSION).any { pm.checkPermission(it, pkg) == PackageManager.PERMISSION_GRANTED }
+        val ours = signed || Kin.may(ctx, pkg, setOf(GLANCE))
         val desktop = pkg == Kin.DESKTOP && shared.isEmpty() && Kin.may(ctx, pkg, setOf(Kin.DESKTOP))
         AppSubject(pkg, cert, since.toString(), shared, foreign = !ours && !desktop, desktop = desktop,
-            glance = pkg == GLANCE && shared.isEmpty() && (signed || (ours && ai.flags and ApplicationInfo.FLAG_SYSTEM != 0)))
+            glance = pkg == GLANCE && shared.isEmpty() && ours)
     }.getOrNull()
 
     // What Android gives an app past Messaging: looked up each time it is shown, and no part of any rule.
