@@ -24,7 +24,8 @@ object Requests {
         val key = b.key.trim()
         // through the Companion app the phone's signature is the sign-in: no key
         if (!b.baseUrl.trim().startsWith(CloudCompanion.SCHEME)) when (b.preset.auth) {
-            Auth.BEARER -> if (key.isNotEmpty()) put("Authorization", "Bearer $key")
+            // a sign-in that no token was taken from yet ([ChatGpt.ready]) is never sent
+            Auth.BEARER -> if (key.isNotEmpty() && !(b.provider == Providers.CHATGPT && key.startsWith("{"))) put("Authorization", "Bearer $key")
             Auth.X_API_KEY -> if (key.isNotEmpty()) put("x-api-key", key)
             Auth.NONE -> {}
         }
@@ -39,7 +40,7 @@ object Requests {
         val system = (listOf(b.systemPrompt) + messages.filter { it.role == Message.SYSTEM }.map { it.content })
             .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
         val turns = messages.filter { it.role != Message.SYSTEM }
-        val body = JSONObject().put("model", model).put("stream", true)
+        var body = JSONObject().put("model", model).put("stream", true)
         when (b.preset.style) {
             ApiStyle.OPENAI_CHAT -> {
                 body.put("messages", JSONArray().apply {
@@ -65,6 +66,7 @@ object Requests {
                     tools.forEach { t -> put(JSONObject().put("name", t.name).put("description", t.description).put("input_schema", t.schema)) }
                 })
             }
+            ApiStyle.OPENAI_RESPONSES -> body = ChatGpt.body(system, turns, model, tools)
             ApiStyle.ON_DEVICE -> throw AiException("A model on the phone takes no HTTP request")
         }
         return Request("POST", base(b) + b.preset.chatPath, headers(b) + ("Accept" to "text/event-stream"), body.toString())
@@ -88,7 +90,7 @@ object Requests {
         put(text("Picture of item ${p.id}:")); put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:$mime;base64,$data"))) } }
     private fun blocks(parts: List<Part>) = JSONArray().apply { for (p in parts) base64(p)?.let { (mime, data) ->
         put(text("Picture of item ${p.id}:")); put(JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64").put("media_type", mime).put("data", data))) } }
-    private fun base64(p: Part): Pair<String, String>? = p.picture?.let { x -> x.load()?.let { x.mime to java.util.Base64.getEncoder().encodeToString(it) } }
+    internal fun base64(p: Part): Pair<String, String>? = p.picture?.let { x -> x.load()?.let { x.mime to java.util.Base64.getEncoder().encodeToString(it) } }
 
     /** Anthropic: tool calls are tool_use blocks of the answer; results are tool_result blocks of one user turn. */
     private fun anthropicMessages(turns: List<Message>): JSONArray {
@@ -120,7 +122,7 @@ object Requests {
         val h = headers(b) - "Content-Type"
         val base = base(b)
         return when (b.preset.models) {
-            ModelListing.OPENAI_MODELS, ModelListing.ANTHROPIC_MODELS -> listOf(Request("GET", "$base/models", h))
+            ModelListing.OPENAI_MODELS, ModelListing.ANTHROPIC_MODELS, ModelListing.CHATGPT_MODELS -> listOf(Request("GET", "$base/models", h))
             ModelListing.OLLAMA_TAGS -> listOf(Request("GET", "$base/api/tags", h), Request("GET", "$base/v1/models", h))
             ModelListing.OPEN_WEBUI_MODELS -> listOf(Request("GET", "$base/api/models", h))
             ModelListing.ON_DEVICE_FILES -> emptyList()
@@ -159,7 +161,8 @@ object Requests {
      * for the models it has loaded (with as much room as it gave them, not as much as they could have).
      */
     fun room(b: Backend): Request? = when (b.preset.models) {
-        ModelListing.ON_DEVICE_FILES -> null
+        // a plan's list does not say it
+        ModelListing.ON_DEVICE_FILES, ModelListing.CHATGPT_MODELS -> null
         ModelListing.OLLAMA_TAGS -> Request("GET", base(b) + "/api/ps", headers(b) - "Content-Type")
         ModelListing.ANTHROPIC_MODELS -> Request("GET", base(b) + "/models/" + java.net.URLEncoder.encode(b.model, "UTF-8"), headers(b) - "Content-Type")
         else -> models(b).first()
@@ -167,7 +170,7 @@ object Requests {
 
     /** Where a service may say whether [Backend.model] sees pictures. */
     fun sight(b: Backend): Request? = when (b.preset.models) {
-        ModelListing.ON_DEVICE_FILES -> null
+        ModelListing.ON_DEVICE_FILES, ModelListing.CHATGPT_MODELS -> null
         ModelListing.OLLAMA_TAGS -> Request("POST", base(b) + "/api/show", headers(b), JSONObject().put("model", b.model).toString())
         else -> room(b)
     }

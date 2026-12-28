@@ -61,6 +61,7 @@ object Client {
     object Http : Engine {
         override fun chat(b: Backend, messages: List<Message>, model: String, call: Call, tools: List<ToolSpec>, onText: (String) -> Unit): Reply {
             if (model.isBlank()) throw AiException("Choose a model first")
+            @Suppress("NAME_SHADOWING") val b = ChatGpt.ready(b)
             val r = Requests.chat(b, messages, model, tools)
             // tool calls by their index in the answer: id, name, the arguments' pieces
             val ids = sortedMapOf<Int, String>(); val names = HashMap<Int, String>(); val args = HashMap<Int, StringBuilder>()
@@ -91,6 +92,8 @@ object Client {
                 }
             }
             error?.let { throw AiException(it) }
+            // here only the last event says that the answer is whole
+            if (b.preset.style == ApiStyle.OPENAI_RESPONSES && !done && !call.cancelled) throw AiException("ChatGPT's answer broke off: try again")
             val calls = ids.mapNotNull { (i, id) ->
                 val name = names[i] ?: return@mapNotNull null
                 ToolCall(id.ifEmpty { "call_$i" }, name, args[i]?.toString().orEmpty().ifBlank { "{}" })
@@ -99,11 +102,12 @@ object Client {
         }
 
         override fun models(b: Backend, call: Call): List<Requests.Model> {
+            @Suppress("NAME_SHADOWING") val b = ChatGpt.ready(b)
             var last: AiException? = null
             for (r in Requests.models(b)) {
                 try {
                     val body = get(b, r, call)
-                    return runCatching { Requests.parseModels(body) }.getOrElse { throw AiException("The server's model list was not understood") }
+                    return runCatching { if (b.preset.models == ModelListing.CHATGPT_MODELS) ChatGpt.models(body) else Requests.parseModels(body) }.getOrElse { throw AiException("The server's model list was not understood") }
                 } catch (e: AiException) { last = e }
             }
             throw last ?: AiException("No models")
@@ -138,7 +142,8 @@ object Client {
                 if (code !in 200..299) {
                     val body = runCatching { c.errorStream?.reader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull().orEmpty()
                     val detail = Requests.errorMessage(body)
-                    throw AiException(httpError(code, detail), code, detail ?: body.take(500))
+                    val said = if (b.provider != Providers.CHATGPT) null else ChatGpt.why(runCatching { org.json.JSONObject(body).optJSONObject("error")?.optString("code") }.getOrNull().orEmpty()) ?: if (code == 401) ChatGpt.Ended().message else null
+                    throw AiException(said ?: httpError(code, detail), code, detail ?: body.take(500))
                 }
                 read(c.inputStream)
             } catch (e: AiException) {

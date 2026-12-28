@@ -4,7 +4,7 @@ package com.bompotis.etesian.messaging.ai
  * How a backend is spoken to. Most servers speak OpenAI's chat completions; Anthropic has its own Messages API.
  * A backend that is not HTTP at all (a model on the phone, later) gets a style of its own and its own [Engine].
  */
-enum class ApiStyle { OPENAI_CHAT, ANTHROPIC_MESSAGES, /** A model file run on the phone ([Local]). */ ON_DEVICE }
+enum class ApiStyle { OPENAI_CHAT, ANTHROPIC_MESSAGES, /** OpenAI's Responses API, as a ChatGPT plan may use it ([ChatGpt]). */ OPENAI_RESPONSES, /** A model file run on the phone ([Local]). */ ON_DEVICE }
 
 /** How the key goes with each request. */
 enum class Auth { NONE, BEARER, X_API_KEY }
@@ -19,6 +19,8 @@ enum class ModelListing {
     OLLAMA_TAGS,
     /** Open WebUI's GET <server>/api/models: {"data": [{"id", "name"}]}, its workspace models included. */
     OPEN_WEBUI_MODELS,
+    /** The models a ChatGPT plan has, in OpenAI's order: {"models": [{"slug", "display_name", "visibility"}]}. */
+    CHATGPT_MODELS,
     /** The model files on the phone ([ModelStore]). */
     ON_DEVICE_FILES,
 }
@@ -49,6 +51,7 @@ data class Preset(
 
 object Providers {
     const val OPENAI = "openai"
+    const val CHATGPT = "chatgpt"
     const val ANTHROPIC = "anthropic"
     const val NOUS = "nous"
     const val OPENROUTER = "openrouter"
@@ -64,6 +67,10 @@ object Providers {
         Preset(OPENAI, "OpenAI", ApiStyle.OPENAI_CHAT, "https://api.openai.com/v1", Auth.BEARER, keyRequired = true,
             models = ModelListing.OPENAI_MODELS, chatPath = "/chat/completions",
             notes = "An API key from platform.openai.com"),
+        // after OpenAI: the same address, whose company is OpenAI. The "key" is what the sign-in left ([ChatGpt.Session])
+        Preset(CHATGPT, "ChatGPT", ApiStyle.OPENAI_RESPONSES, ChatGpt.API, Auth.BEARER, keyRequired = true,
+            models = ModelListing.CHATGPT_MODELS, chatPath = "/responses",
+            notes = "With your ChatGPT account: it needs Plus or Pro, and no key"),
         Preset(ANTHROPIC, "Anthropic (Claude)", ApiStyle.ANTHROPIC_MESSAGES, "https://api.anthropic.com/v1", Auth.X_API_KEY,
             keyRequired = true, models = ModelListing.ANTHROPIC_MODELS, chatPath = "/messages",
             headers = mapOf("anthropic-version" to ANTHROPIC_VERSION),

@@ -17,9 +17,12 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
   at the bottom of the screen.
 - You can talk to AI agents as you talk to anyone else. An agent has a name, a picture and something it is for, and runs
   on an AI service: a server (OpenAI, Claude, Ollama, your own…) or "On this phone", a model downloaded to the phone and
-  run there (LiteRT-LM; arm64 phones and x86_64 PCs) with nothing sent anywhere. Add a service in Settings → Agents, and
-  as many agents as you like, there or in the "To:" screen of a new message. Nothing is sent anywhere before you write to
-  one.
+  run there (LiteRT-LM; arm64 phones and x86_64 PCs) with nothing sent anywhere. "New agent", in Settings →
+  Agents or in the "To:" screen of a new message, asks one thing at a time: which AI, which model, and what the agent is
+  for. Make as many as you like. Nothing is sent anywhere before you write to one.
+- For ChatGPT (Plus or Pro) and OpenRouter you sign in on their own page in the browser, with no key to copy; Messaging
+  never sees your password. OpenAI is told the app's name and a random number that stands for this copy of it. Anthropic
+  does not let other apps sign in to Claude, so that takes a key, and the app opens the page where you make one.
 - Agents are in the list of conversations, in search, notifications and widgets, with "Agent" beside the name. Type a
   name in the "To:" field to write to one. "People & options" in the menu of the conversation has the agent's page.
 - Each agent has one conversation that goes on. When it gets long, the agent sums up the older part for itself; a quiet

@@ -28,20 +28,22 @@ import java.util.concurrent.Executors
  * AI services they run on (address, key, test; Cloud Companion's own page part; the models on the phone), and the MCP
  * servers. The services are shown read-only when Etesian Settings manages them ([EtesianAiConfig]).
  *
- * One fragment per page ([page]: "ai", "ai_new", "ai_agent:<id>", "ai_earlier:<agent>", "ai_group:<chat>" (a conversation of an app, an
+ * One fragment per page ([page]: "ai", "ai_agent:<id>", "ai_earlier:<agent>", "ai_group:<chat>" (a conversation of an app, an
  * agent and the user, or a group of agents) and "ai_group_earlier:<chat>", "ai_beside:<conversation>" (the agents
- * beside one with people, by [Talk.key]), "ai_add" and "ai_add:agent" (an
- * agent with it), "ai_backend:<id>", "ai_mcp:<id>"); the host activity only shows it.
+ * beside one with people, by [Talk.key]), "ai_backend:<id>", "ai_mcp:<id>"); the host activity only shows it.
  */
 class AiSettingsFragment : PreferenceFragmentCompat() {
     companion object {
         private const val PAGE = "page"
         const val MAIN = "ai"
         const val NEW = "ai_new"
+        const val ADD = "ai_add"
         fun agent(id: String) = "ai_agent:$id"
         fun group(chat: Long) = "ai_group:$chat"
         fun beside(key: String) = "ai_beside:$key"
-        fun page(id: String) = AiSettingsFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
+        /** The page of [id]; making an agent or adding a service is asked step by step ([AgentWizard]). */
+        fun page(id: String): androidx.fragment.app.Fragment = if (id == NEW) AgentWizard.of() else if (id.startsWith("$NEW:")) AgentWizard.of(id.substringAfter(':'))
+            else if (id == ADD) AgentWizard.of(agent = false) else AiSettingsFragment().apply { arguments = Bundle().apply { putString(PAGE, id) } }
 
         /** What Cloud Companion last said, by backend: shown on its page. */
         private val ccNotes = HashMap<String, String>()
@@ -78,6 +80,7 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         parentFragmentManager.beginTransaction().replace(this.id, page(id)).addToBackStack(id).commit()
     }
     private fun back() { parentFragmentManager.popBackStack() }
+    private fun browse(url: String) { runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
 
     /** The page again, as it is now. */
     private fun build() {
@@ -86,13 +89,11 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         preferenceScreen = screen
         val p = page
         when {
-            p == NEW -> newAgent(screen)
             p.startsWith("ai_agent:") -> agent(screen, p.substringAfter(':'))
             p.startsWith("ai_earlier:") -> earlier(screen, ChatStore.of(requireContext()).earlier(p.substringAfter(':')))
             p.startsWith("ai_group:") -> group(screen)
             p.startsWith("ai_group_earlier:") -> earlier(screen, chat()?.let { ChatStore.of(requireContext()).earlier(it) }.orEmpty())
             p.startsWith("ai_beside:") -> beside(screen, p.substringAfter(':'))
-            p.startsWith("ai_add") -> aiAdd(screen, agent = p.endsWith(":agent"))
             p.startsWith("ai_backend:") -> aiBackend(screen, p.substringAfter(':'))
             p.startsWith("ai_mcp:") -> aiMcp(screen, p.substringAfter(':'))
             else -> ai(screen)
@@ -104,12 +105,10 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         val config = Ai.config(requireContext())
         val p = page
         return when {
-            p == NEW -> s(R.string.ai_agent_new)
             p.startsWith("ai_agent:") -> AgentStore.get(requireContext(), p.substringAfter(':'))?.name ?: s(R.string.ai_assistants)
             p.startsWith("ai_earlier:") || p.startsWith("ai_group_earlier:") -> s(R.string.ai_earlier)
             p.startsWith("ai_group:") -> chat()?.let { if (it.kind == Chat.GROUP) it.title.ifEmpty { ChatEngine.present(requireContext(), it.id).values.joinToString(", ").ifEmpty { s(R.string.ai_assistants) } } else it.name(AgentStore.get(requireContext(), it.agent)?.name.orEmpty()) } ?: s(R.string.ai_conversation)
             p.startsWith("ai_beside:") -> talk?.name ?: s(R.string.ai_beside)
-            p.startsWith("ai_add") -> s(R.string.ai_add)
             p.startsWith("ai_backend:") -> config.backend(p.substringAfter(':'))?.label ?: s(R.string.ai_assistants)
             p.startsWith("ai_mcp:") -> config.mcpServers().firstOrNull { it.id == p.substringAfter(':') }?.label ?: s(R.string.ai_mcp)
             else -> s(R.string.ai_assistants)
@@ -211,46 +210,6 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
             setOnPreferenceChangeListener { _, v -> if (v as Boolean) turn(true) else confirm(s(R.string.ai_workspace_off_text), s(R.string.ai_workspace_off), s(R.string.ai_workspace_off_q)) { turn(false) }; false }
         })
         if (on) space.row(s(R.string.ai_workspace_open), key = "workspace_open") { io.execute { val chat = Workspace.chat(c.applicationContext); main.post { if (isAdded && chat > 0) Ai.host?.let { startActivity(it.chat(c, chat)) } } } }
-    }
-
-    /** A new agent runs on a service that is there, or on a new one. */
-    private fun newAgent(screen: PreferenceGroup) {
-        val c = requireContext()
-        val config = Ai.config(c)
-        screen.note(s(R.string.ai_agent_new_note))
-        val services = config.backends()
-        services.forEach { b -> screen.row(b.label, Access.words(c).runs(Place.of(b)), key = "with_${b.id}") { make(b) } }
-        if (config is OwnAiConfig) screen.row(s(if (services.isEmpty()) R.string.ai_add else R.string.ai_add_other), s(R.string.ai_add_summary), key = "ai_add") { open("ai_add:agent") }
-    }
-
-    /** An agent on [b], named after it, and its page. */
-    private fun make(b: Backend, then: () -> Unit = {}) {
-        val c = requireContext()
-        val names = AgentStore.all(c).map { it.name }
-        val name = generateSequence(1) { it + 1 }.map { if (it == 1) b.label else "${b.label} $it" }.first { it !in names }
-        val a = Agent(Ai.newId(), name, b.id, b.model, tools = b.tools, created = System.currentTimeMillis())
-        AgentStore.save(c, a)
-        back()
-        open(agent(a.id))
-        then()
-    }
-
-    /** Every preset Messaging can run: picking one sets up a service with its defaults and opens it ([agent]: over the page of a new agent on it). */
-    private fun aiAdd(screen: PreferenceGroup, agent: Boolean) {
-        val own = Ai.config(requireContext()) as? OwnAiConfig ?: return
-        Providers.all.forEach { p ->
-            val local = p.style == ApiStyle.ON_DEVICE
-            // a build without the runtime (the ROM's, until it carries LiteRT-LM) says so instead of offering it
-            if (local && !Local.available()) { screen.row(p.name, s(R.string.ai_local_unavailable), tap = null); return@forEach }
-            screen.row(p.name, p.notes, key = "preset_${p.id}") {
-                val b = Backend(Ai.newId(), p.id, p.name, if (p.ownServer || local) "" else p.defaultUrl, "", tools = !local)
-                // only a service: no agent comes of it by itself
-                ChatStore.of(requireContext()).service(b.id)
-                own.save(b)
-                back()
-                if (agent) make(b) { open("ai_backend:${b.id}") } else open("ai_backend:${b.id}")
-            }
-        }
     }
 
     /** What an agent is: the page People & options leads to from its conversation. */
@@ -520,8 +479,19 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         // a server of the user's own starts empty: the preset's address is only an example (a hint)
         val paired = CloudCompanion.viaBridge(b)
         if (paired) screen.row(s(R.string.ai_url), s(R.string.ai_cc_via_pairing), tap = null)
-        else screen.field("url", s(R.string.ai_url), b.baseUrl, hint = p.defaultUrl, enabled = own != null) { v -> edit { it.copy(baseUrl = v) } }
-        if (p.auth != Auth.NONE && own != null && !paired) {
+        else if (!SignIn.offered(p.id)) screen.field("url", s(R.string.ai_url), b.baseUrl, hint = p.defaultUrl, enabled = own != null) { v -> edit { it.copy(baseUrl = v) } }
+        if (p.id == Providers.CHATGPT) {
+            val who = own?.key(id)?.let { ChatGpt.Session.of(it) }
+            screen.row(s(R.string.ai_signin_account), if (who == null) s(R.string.ai_signin_out) else who.email.ifEmpty { s(R.string.ai_signin_in) }, tap = null)
+            screen.row(s(R.string.ai_signin_usage), s(R.string.ai_signin_usage_summary), key = "usage") { browse(ChatGpt.USAGE) }
+        }
+        if (SignIn.offered(p.id) && own != null) {
+            val st = SignIn.state
+            if (st is SignIn.State.Failed && st.provider == p.id) screen.note(st.why)
+            screen.row(s(R.string.ai_signin_again), if (st is SignIn.State.Waiting && st.provider == p.id) s(R.string.ai_signin_waiting) else null, key = "sign_in") {
+                SignIn.begin(requireContext(), p.id, id); (SignIn.state as? SignIn.State.Waiting)?.let { browse(it.url) }; build()
+            }
+        } else if (p.auth != Auth.NONE && own != null && !paired) {
             screen.field("key", s(R.string.ai_key), "", secret = true, kept = if (own.key(id).isNotEmpty()) s(R.string.ai_key_kept) else null) { v ->
                 if (v.isNotBlank()) own.save(own.backend(id)!!, v)
             }
@@ -543,9 +513,12 @@ class AiSettingsFragment : PreferenceFragmentCompat() {
         val all = AgentStore.all(c).filter { it.service == b.id }
         val group = screen.header(s(R.string.ai_assistants))
         all.forEach { a -> group.row(a.name, Access.words(c).model(b, a.on(b).model), key = "agent_${a.id}", icon = Ai.host?.tile(c, a)) { open(agent(a.id)) } }
-        group.row(s(R.string.ai_agent_new), key = "agent_new") { make(b) }
+        group.row(s(R.string.ai_agent_new), key = "agent_new") { open("$NEW:${b.id}") }
         if (own != null) screen.row(s(R.string.ai_remove), key = "remove") {
-            confirm(s(R.string.ai_remove_q) + (if (all.isEmpty()) "" else "\n\n" + s(R.string.ai_remove_used, all.joinToString(", ") { it.name })), s(R.string.ai_delete)) { own.remove(b.id); AgentStore.touched(); back() }
+            confirm(s(R.string.ai_remove_q) + (if (all.isEmpty()) "" else "\n\n" + s(R.string.ai_remove_used, all.joinToString(", ") { it.name })), s(R.string.ai_delete)) {
+                if (b.provider == Providers.CHATGPT) ChatGpt.leave(own.key(b.id))
+                own.remove(b.id); AgentStore.touched(); back()
+            }
         }
     }
 

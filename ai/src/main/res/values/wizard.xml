@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Making an agent, one question at a time (AgentWizard). -->
+<resources>
+    <color name="ai_wizard_wrong">#c62828</color>
+
+    <string name="ai_wizard_which">Which AI should it use?</string>
+    <string name="ai_wizard_which_text">The AI that answers for your agent. You can change it later.</string>
+    <string name="ai_wizard_ready">Ready to use</string>
+    <string name="ai_wizard_chatgpt">Sign in with your ChatGPT account. Needs Plus or Pro.</string>
+    <string name="ai_wizard_claude">With a key from your Anthropic account</string>
+    <string name="ai_wizard_openrouter">Sign in once and choose from many AIs, Claude and GPT too. You pay OpenRouter for what you use.</string>
+    <string name="ai_wizard_phone">Free and private: it runs on this phone. Slower, with simpler answers.</string>
+    <string name="ai_wizard_companion">The AI services that your Cloud Companion is connected to</string>
+    <string name="ai_wizard_openai_key">OpenAI, with a key</string>
+    <string name="ai_wizard_other">Something else</string>
+    <string name="ai_wizard_other_text">A server of your own, or another service</string>
+
+    <string name="ai_wizard_chatgpt_text">Your browser opens ChatGPT\'s own page. Sign in there and allow Messaging to use your plan. What you ask your agent then counts towards the limits of your plan.</string>
+    <string name="ai_wizard_openrouter_text">Your browser opens OpenRouter\'s own page. Sign in there, and set how much may be spent if you like.</string>
+    <string name="ai_wizard_claude_text">Anthropic doesn\'t let other apps sign in to Claude, so this takes a key:\n\n1. Open the page of your keys and sign in.\n2. Create a key and copy it.\n3. Come back here and paste it.\n\nWhat you use is paid to Anthropic, apart from a Claude subscription.</string>
+    <string name="ai_wizard_key_text">1. Open the page of your keys and sign in.\n2. Create a key and copy it.\n3. Come back here and paste it.</string>
+    <string name="ai_wizard_key_open">Open the page of your keys</string>
+    <string name="ai_wizard_key_optional">API key, if it needs one</string>
+    <string name="ai_wizard_paste">Paste the key</string>
+    <string name="ai_wizard_like">such as %1$s</string>
+    <string name="ai_wizard_signin">Sign in with %1$s</string>
+    <string name="ai_wizard_again">Open the page again</string>
+    <string name="ai_wizard_no_browser">There is no browser on this phone to sign in with.</string>
+    <string name="ai_wizard_refused">The key was refused. Was all of it copied?</string>
+    <string name="ai_wizard_needed">This is needed</string>
+
+    <string name="ai_wizard_model">Which model?</string>
+    <string name="ai_wizard_model_text">If you are not sure, keep the first one.</string>
+    <string name="ai_wizard_model_many">Choose one. Type a part of its name to find it.</string>
+    <string name="ai_wizard_phone_text">It is downloaded once. After that your agent works without a connection.</string>
+    <string name="ai_wizard_search">Search</string>
+    <string name="ai_wizard_more">And %1$d more: type a part of the name</string>
+    <string name="ai_wizard_retry">Try again</string>
+
+    <string name="ai_wizard_who">Who is your agent?</string>
+    <string name="ai_wizard_purpose_hint">In your own words, if you like</string>
+    <string name="ai_wizard_sees">It gets only what you write or give to it, and asks before it reads your messages.</string>
+    <string name="ai_wizard_chosen">Chosen</string>
+    <string name="ai_wizard_next">Next</string>
+    <string name="ai_wizard_done">Start talking</string>
+
+    <!-- The same order in all three. An empty name is that of the AI service. -->
+    <string-array name="ai_wizard_for">
+        <item>Anything</item>
+        <item>Helping me write</item>
+        <item>Translating</item>
+    </string-array>
+    <string-array name="ai_wizard_names">
+        <item />
+        <item>Writer</item>
+        <item>Translator</item>
+    </string-array>
+    <string-array name="ai_wizard_purposes">
+        <item />
+        <item>Help me write messages and other texts. Keep my own tone, keep it short, and give me the text ready to use.</item>
+        <item>Translate what I give you. Say which language it was in, and give me only the translation unless I ask for more.</item>
+    </string-array>
+</resources>

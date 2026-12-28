@@ -93,6 +93,10 @@ object Ai {
         val app = ctx.applicationContext
         com.bompotis.etesian.messaging.access.Access.init(app)
         CloudCompanion.init(app)
+        if (ChatGpt.keep == null) ChatGpt.keep = object : ChatGpt.Keep {
+            override fun get(service: String) = OwnAiConfig(app).key(service)
+            override fun put(service: String, session: String) { OwnAiConfig(app).let { o -> o.backend(service)?.let { o.save(it, session) } } }
+        }
         Local.init(app)
         if (phone == null) phone = GlancePhoneSearch(app)
     }

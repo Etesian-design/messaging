@@ -3,7 +3,7 @@
 <!-- The agents' own words: what a conversation with one says of itself, and their settings pages. -->
 <resources>
     <string name="ai_add">Add a service</string>
-    <string name="ai_add_summary">OpenAI, Claude, Ollama, Open WebUI, Nous Portal, OpenRouter, your own server…</string>
+    <string name="ai_add_summary">ChatGPT, Claude, Ollama, Open WebUI, Nous Portal, OpenRouter, your own server…</string>
     <string name="ai_assistants">Agents</string>
     <string name="ai_backends">AI services</string>
     <string name="ai_cc">Cloud Companion</string>
@@ -93,8 +93,6 @@
     <string name="ai_agent_nameless">Agent</string>
     <string name="ai_agent_new">New agent</string>
     <string name="ai_agent_new_summary">With a purpose, a model and access of its own</string>
-    <string name="ai_agent_new_note">Choose the AI service it runs on. You can change that later.</string>
-    <string name="ai_add_other">Another service</string>
     <string name="ai_agent_gone">This agent was deleted.</string>
     <string name="ai_agent_no_service">No AI service</string>
     <string name="ai_agent_no_service_note">The AI service it ran on is gone. Choose another one.</string>
@@ -428,4 +426,19 @@
     <string name="access_warn_cost">Asking your agents can cost you money with your AI service, and sends that service what the app writes.</string>
     <string name="access_warn_encrypted">Encrypted chats are no longer private once another app reads them.</string>
     <string name="access_save">Save</string>
+    <!-- signing in to an AI service in the browser (SignIn) -->
+    <string name="ai_app_name">Etesian Messaging</string>
+    <string name="ai_signin_channel">Signing in to AI services</string>
+    <string name="ai_signin_waiting">Waiting for you to sign in, in the browser</string>
+    <string name="ai_signin_back">All done here. You can go back to Messaging.</string>
+    <string name="ai_signin_return">Back to Messaging</string>
+    <string name="ai_signin_busy">Another app is in the way of signing in. Close it, or restart the phone, and try again.</string>
+    <string name="ai_signin_late">Nothing came back from the browser. Try again.</string>
+    <string name="ai_signin_failed">Signing in did not work. Try again.</string>
+    <string name="ai_signin_account">Account</string>
+    <string name="ai_signin_in">Signed in</string>
+    <string name="ai_signin_out">Signed out</string>
+    <string name="ai_signin_again">Sign in again</string>
+    <string name="ai_signin_usage">Manage usage</string>
+    <string name="ai_signin_usage_summary">What your agents used of your ChatGPT plan</string>
 </resources>

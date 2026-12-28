@@ -1,0 +1,29 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index dcd4c5f..aa1d393 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -389,6 +389,24 @@
+             android:screenOrientation="user"
+             android:theme="@style/BugleTheme.SettingsActivity"
+             android:windowSoftInputMode="adjustResize" />
++        <!-- Etesian: signing in to an AI service in the browser (etesian-messaging-ai's SignIn): what keeps Messaging awake
++             meanwhile, and the way back from the browser's last page, which brings nothing and only shows the app again. -->
++        <service
++            android:name="com.bompotis.etesian.messaging.ai.SignInService"
++            android:exported="false"
++            android:foregroundServiceType="shortService" />
++        <activity
++            android:name="com.bompotis.etesian.messaging.ai.SignedInActivity"
++            android:excludeFromRecents="true"
++            android:exported="true"
++            android:theme="@android:style/Theme.NoDisplay">
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:host="signed-in" android:scheme="etesian-messaging" />
++            </intent-filter>
++        </activity>
+         <!-- Etesian: the AI workspace for the desktop of Etesian's home screen. No permission guards it, as that app can be
+              signed with another key: the provider looks at who calls each time (etesian-messaging-ai's Kin). -->
+         <provider
