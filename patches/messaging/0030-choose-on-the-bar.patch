@@ -1,0 +1,259 @@
+diff --git a/res/drawable/etesian_ic_spam.xml b/res/drawable/etesian_ic_spam.xml
+new file mode 100644
+index 0000000..2a1f312
+--- /dev/null
++++ b/res/drawable/etesian_ic_spam.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- "alert-octagon-outline" of Material Design Icons (Pictogrammers), Apache License 2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#000000"
++        android:pathData="M8.27,3L3,8.27V15.73L8.27,21H15.73L21,15.73V8.27L15.73,3M9.1,5H14.9L19,9.1V14.9L14.9,19H9.1L5,14.9V9.1M11,15H13V17H11V15M11,7H13V13H11V7" />
++</vector>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 20a5e89..e1a9baf 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -950,6 +950,10 @@
+     <string name="etesian_spam_family">A stranger claiming to be family with a new number</string>
+     <string name="etesian_spam_alike">Like a text that you marked as spam</string>
+     <string name="etesian_spam_marked">You marked this as spam</string>
++    <plurals name="etesian_chosen">
++        <item quantity="one">%d selected</item>
++        <item quantity="other">%d selected</item>
++    </plurals>
+     <plurals name="etesian_spam_put">
+         <item quantity="one">Moved to Spam</item>
+         <item quantity="other">%d moved to Spam</item>
+diff --git a/src/com/android/messaging/etesian/Spam.kt b/src/com/android/messaging/etesian/Spam.kt
+index 0ad56ee..3a53bca 100644
+--- a/src/com/android/messaging/etesian/Spam.kt
++++ b/src/com/android/messaging/etesian/Spam.kt
+@@ -96,9 +96,35 @@ object Spam {
+ 
+     /** Puts these conversations (each with its sender) into Spam or takes them out; [undo] is offered afterwards. */
+     @JvmStatic fun put(a: Activity, conversations: Map<String, String?>, spam: Boolean, at: View, place: SnackBar.Placement?) {
+-        val app = a.applicationContext
++        put(a.applicationContext, conversations, spam)?.let { say(a, it, at, place) }
++    }
++
++    private class Done(val count: Int, val spam: Boolean, val undo: Runnable, val at: Long = android.os.SystemClock.uptimeMillis())
++    private var done: Done? = null
++
++    /** Marks the open conversation, which then closes: the list behind it says so ([tell]); without one a line on the screen does. */
++    @JvmStatic fun putAndLeave(a: Activity, conversation: String, sender: String?) {
++        done = put(a.applicationContext, mapOf(conversation to sender), true)
++        if (done != null && a.isTaskRoot) {
++            android.widget.Toast.makeText(a.applicationContext, a.resources.getQuantityString(R.plurals.etesian_spam_put, 1, 1), android.widget.Toast.LENGTH_SHORT).show()
++            done = null
++        }
++    }
++
++    /** In a list that is back in front: what was marked in the conversation just left. */
++    @JvmStatic fun tell(a: Activity, at: View?) {
++        val d = done ?: return
++        done = null
++        if (at != null && android.os.SystemClock.uptimeMillis() - d.at < 4000) at.post { if (!a.isFinishing && at.isAttachedToWindow) say(a, d, at, null) }
++    }
++
++    private fun say(a: Activity, d: Done, at: View, place: SnackBar.Placement?) =
++        UiUtils.showSnackBarWithCustomAction(a, at, a.resources.getQuantityString(if (d.spam) R.plurals.etesian_spam_put else R.plurals.etesian_spam_taken, d.count, d.count),
++            SnackBar.Action.createUndoAction(d.undo), null, place)
++
++    private fun put(app: Context, conversations: Map<String, String?>, spam: Boolean): Done? {
+         val some = conversations.filterValues { !it.isNullOrEmpty() }.mapValues { it.value!! }
+-        if (some.isEmpty()) return
++        if (some.isEmpty()) return null
+         val p = prefs(app)
+         val before = some.values.flatMap { s -> listOf("spam:$s", "fine:$s", "like:$s") }.associateWith { p.all[it] }
+         note(app, some, spam)
+@@ -115,8 +141,7 @@ object Spam {
+             e.apply()
+             some.keys.forEach { archive(it, !spam) }
+         }
+-        UiUtils.showSnackBarWithCustomAction(a, at, a.resources.getQuantityString(if (spam) R.plurals.etesian_spam_put else R.plurals.etesian_spam_taken, some.size, some.size),
+-            SnackBar.Action.createUndoAction(undo), null, place)
++        return Done(some.size, spam, undo)
+     }
+ 
+     private fun archive(conversation: String, on: Boolean) =
+diff --git a/src/com/android/messaging/ui/conversation/ConversationFragment.java b/src/com/android/messaging/ui/conversation/ConversationFragment.java
+index 4f20248..c4a0434 100644
+--- a/src/com/android/messaging/ui/conversation/ConversationFragment.java
++++ b/src/com/android/messaging/ui/conversation/ConversationFragment.java
+@@ -858,10 +858,15 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+             return true;
+         } else if (itemId == R.id.etesian_spam || itemId == R.id.etesian_not_spam) {
+             final ParticipantData sender = mBinding.getData().getOtherParticipant();
+-            if (sender != null) {
++            if (sender != null && itemId == R.id.etesian_spam) {
++                // it is gone from here, as an archived one is; the list says so and offers to undo it
++                com.android.messaging.etesian.Spam.putAndLeave(getActivity(), mConversationId,
++                        sender.getNormalizedDestination());
++                closeConversation(mConversationId);
++            } else if (sender != null) {
+                 com.android.messaging.etesian.Spam.put(getActivity(), java.util.Collections.singletonMap(
+                         mConversationId, sender.getNormalizedDestination()),
+-                        itemId == R.id.etesian_spam, requireView().getRootView(),
++                        false, requireView().getRootView(),
+                         SnackBar.Placement.above(mComposeMessageView));
+                 invalidateOptionsMenu();
+             }
+diff --git a/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
+index 186768f..35e3904 100644
+--- a/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
+@@ -90,9 +90,82 @@ public abstract class AbstractConversationListActivity extends BugleActionBarAct
+         mConversationListFragment.dismissFab();
+     }
+ 
++    /** Etesian: the bar's buttons of this list when nothing is chosen. */
++    protected void showListToolbar() {
++        com.bompotis.etesian.toolbar.EtesianToolbar.of(this).setBack(true).setItems(
++                java.util.Collections.emptyList(), id -> { });
++    }
++
++    /** Etesian: what can be done with the chosen conversations is on the bar, as on the N9; the rest in its menu. */
++    @Override
++    public boolean onSelectionActions(final android.view.Menu menu, final int count) {
++        if (!com.android.messaging.ui.EtesianUi.isToolbarAvailable(this) || count == 0) {
++            return false;
++        }
++        final ArrayList<com.bompotis.etesian.toolbar.EtesianToolbar.Item> items = new ArrayList<>();
++        final java.util.Set<Integer> rest = new java.util.HashSet<>();
++        final java.util.Set<Integer> onBar = java.util.Set.of(R.id.action_delete, R.id.action_archive,
++                R.id.action_unarchive, R.id.etesian_spam, R.id.etesian_not_spam);
++        for (int i = 0; i < menu.size(); i++) {
++            final android.view.MenuItem m = menu.getItem(i);
++            if (!m.isVisible()) {
++                continue;
++            }
++            final int id = m.getItemId();
++            if (!onBar.contains(id)) {
++                rest.add(id);
++                continue;
++            }
++            final int icon = id == R.id.action_delete ? R.drawable.ic_delete_small_dark
++                    : id == R.id.action_archive ? R.drawable.ic_archive_small_dark
++                    : id == R.id.etesian_spam ? R.drawable.etesian_ic_spam
++                    : R.drawable.ic_archive_undo_small_dark;
++            items.add(com.bompotis.etesian.toolbar.EtesianToolbar.Item.action(
++                    String.valueOf(id), icon, String.valueOf(m.getTitle())));
++        }
++        if (!rest.isEmpty()) {
++            items.add(com.android.messaging.ui.EtesianUi.menuItem(this));
++        }
++        com.bompotis.etesian.toolbar.EtesianToolbar.of(this).setBack(true).setItems(items, id -> {
++            if (com.android.messaging.ui.EtesianUi.ITEM_MENU.equals(id)) {
++                com.android.messaging.ui.EtesianUi.showMenu(this,
++                        R.menu.conversation_list_fragment_select_menu, all -> {
++                            for (int i = 0; i < all.size(); i++) {
++                                all.getItem(i).setVisible(rest.contains(all.getItem(i).getItemId()));
++                            }
++                        }, this::chosen);
++            } else if (id.chars().allMatch(Character::isDigit)) {
++                final android.widget.PopupMenu holder = new android.widget.PopupMenu(this,
++                        getWindow().getDecorView());
++                holder.inflate(R.menu.conversation_list_fragment_select_menu);
++                chosen(holder.getMenu().findItem(Integer.parseInt(id)));
++            }
++        });
++        final androidx.appcompat.app.ActionBar bar = getSupportActionBar();
++        if (bar != null) {
++            bar.setDisplayShowTitleEnabled(true);
++            bar.setTitle(getResources().getQuantityString(R.plurals.etesian_chosen, count, count));
++        }
++        return true;
++    }
++
++    private boolean chosen(final android.view.MenuItem item) {
++        return getActionMode() != null
++                && getActionModeCallback().onActionItemClicked(getActionMode(), item);
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++        com.android.messaging.etesian.Spam.tell(this, findViewById(android.R.id.list));
++    }
++
+     protected void exitMultiSelectState() {
+         mConversationListFragment.showFab();
+         dismissActionMode();
++        if (com.android.messaging.ui.EtesianUi.isToolbarAvailable(this)) {
++            showListToolbar();
++        }
+         mConversationListFragment.updateUi();
+     }
+ 
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+index e138a72..4f3a15f 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+@@ -72,9 +72,14 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+         updateEtesianToolbar();
+     }
+ 
++    @Override
++    protected void showListToolbar() {
++        updateEtesianToolbar();
++    }
++
+     /** N9 look: new message and the view menu on the system toolbar; no Back on the main page. */
+     private void updateEtesianToolbar() {
+-        if (!EtesianUi.isToolbarAvailable(this)) {
++        if (!EtesianUi.isToolbarAvailable(this) || isInConversationListSelectMode()) {
+             return;
+         }
+         EtesianToolbar.of(this).setBack(false).setItems(id -> {
+diff --git a/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java b/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java
+index c7d8e6c..00066d6 100644
+--- a/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java
++++ b/src/com/android/messaging/ui/conversationlist/MultiSelectActionModeCallback.java
+@@ -43,6 +43,8 @@ public class MultiSelectActionModeCallback implements Callback {
+         void onActionBarHome();
+         /** Etesian: into Spam, or out of it. */
+         default void onActionBarSpam(Collection<SelectedConversation> conversations, boolean spam) {}
++        /** Etesian: what can be done with the chosen ones changed; true: it is shown elsewhere, not at the top. */
++        default boolean onSelectionActions(Menu menu, int count) { return false; }
+     }
+ 
+     static class SelectedConversation {
+@@ -74,6 +76,7 @@ public class MultiSelectActionModeCallback implements Callback {
+     private MenuItem mSpamMenuItem;
+     private MenuItem mNotSpamMenuItem;
+     private boolean mHasInflated;
++    private Menu mMenu; // Etesian
+ 
+     public MultiSelectActionModeCallback(final Listener listener) {
+         mListener = listener;
+@@ -90,6 +93,7 @@ public class MultiSelectActionModeCallback implements Callback {
+         mBlockMenuItem = menu.findItem(R.id.action_block);
+         mSpamMenuItem = menu.findItem(R.id.etesian_spam);
+         mNotSpamMenuItem = menu.findItem(R.id.etesian_not_spam);
++        mMenu = menu;
+         mHasInflated = true;
+         updateActionIconsVisiblity();
+         return true;
+@@ -199,6 +203,7 @@ public class MultiSelectActionModeCallback implements Callback {
+             }
+         }
+ 
++        mMenu.findItem(R.id.action_delete).setVisible(true); // Etesian: hidden below when it is on the bar
+         // Etesian: Spam is for texts from one sender; what is in it is not "archived"
+         int spam = 0;
+         int texts = 0;
+@@ -217,5 +222,8 @@ public class MultiSelectActionModeCallback implements Callback {
+         mNotSpamMenuItem.setVisible(texts > 0 && spam == mSelectedConversations.size());
+         mArchiveMenuItem.setVisible(hasCurrentlyUnarchived);
+         mUnarchiveMenuItem.setVisible(hasCurrentlyArchived && spam == 0);
++        if (mListener.onSelectionActions(mMenu, mSelectedConversations.size())) {
++            for (int i = 0; i < mMenu.size(); i++) mMenu.getItem(i).setVisible(false);
++        }
+     }
+ }

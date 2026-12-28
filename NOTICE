@@ -11,6 +11,8 @@ Third-party code under its own licence:
 - ai/src/main/res/drawable/ai_logo_*.xml: signs of AI services from Lobe Icons (https://github.com/lobehub/lobe-icons,
   MIT, Copyright (c) 2023 LobeHub); the signs are trademarks of their owners and only name their services;
 - ai/src/main/res/drawable/ai_wizard_*.xml: Material Icons by Google (Apache-2.0);
+- the spam sign (etesian_ic_spam.xml, added by patches/messaging/0030-choose-on-the-bar.patch): Material Design Icons by
+  Pictogrammers (https://pictogrammers.com, Apache-2.0);
 - the Gradle wrapper (gradlew, gradlew.bat, gradle/wrapper; Apache-2.0).
 
 Fetched at build time and not stored here (upstream.lock names each source and commit): LineageOS Messaging and the
