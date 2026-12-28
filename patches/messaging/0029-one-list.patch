@@ -1,0 +1,80 @@
+diff --git a/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java
+index abe4ead..d40cdb4 100644
+--- a/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java
+@@ -29,12 +29,7 @@ public class ArchivedConversationListActivity extends AbstractConversationListAc
+     protected void onCreate(final Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+ 
+-        mConversationListFragment =
+-                createList();
+-        getSupportFragmentManager()
+-                .beginTransaction()
+-                .add(android.R.id.content, mConversationListFragment)
+-                .commit();
++        mConversationListFragment = ConversationListFragment.show(this, this::createList);
+         invalidateActionBar();
+     }
+ 
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+index 6ecfe2e..e138a72 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+@@ -44,11 +44,8 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+         Trace.beginSection("ConversationListActivity.onCreate");
+         setTheme(R.style.BugleTheme_ConversationListActivity);
+         super.onCreate(savedInstanceState);
+-        mConversationListFragment = ConversationListFragment.createConversationListFragment(null);
+-        getSupportFragmentManager()
+-                .beginTransaction()
+-                .add(android.R.id.content, mConversationListFragment)
+-                .commit();
++        mConversationListFragment = ConversationListFragment.show(this,
++                () -> ConversationListFragment.createConversationListFragment(null));
+         Trace.endSection();
+         invalidateActionBar();
+     }
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+index 703b3a2..8b1a63e 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -124,6 +124,23 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+         return createConversationListFragment(BUNDLE_FORWARD_MESSAGE_MODE);
+     }
+ 
++    /**
++     * Etesian: shows [fresh], or the list Android put back when it made the page again. Adding one
++     * each time left the old list behind the new one: its text stayed while the other scrolled.
++     */
++    static ConversationListFragment show(final androidx.fragment.app.FragmentActivity activity,
++            final java.util.function.Supplier<ConversationListFragment> fresh) {
++        final androidx.fragment.app.Fragment kept = activity.getSupportFragmentManager()
++                .findFragmentById(android.R.id.content);
++        if (kept instanceof ConversationListFragment) {
++            return (ConversationListFragment) kept;
++        }
++        final ConversationListFragment list = fresh.get();
++        activity.getSupportFragmentManager().beginTransaction()
++                .replace(android.R.id.content, list).commit();
++        return list;
++    }
++
+     public static ConversationListFragment createConversationListFragment(String modeKeyName) {
+         final ConversationListFragment fragment = new ConversationListFragment();
+         if (modeKeyName != null) {
+diff --git a/src/com/android/messaging/ui/conversationlist/ForwardMessageActivity.java b/src/com/android/messaging/ui/conversationlist/ForwardMessageActivity.java
+index 8224b14..550f48c 100644
+--- a/src/com/android/messaging/ui/conversationlist/ForwardMessageActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ForwardMessageActivity.java
+@@ -37,9 +37,8 @@ public class ForwardMessageActivity extends BaseBugleActivity
+     @Override
+     protected void onCreate(final Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+-        final ConversationListFragment fragment =
+-                ConversationListFragment.createForwardMessageConversationListFragment();
+-        getSupportFragmentManager().beginTransaction().add(android.R.id.content, fragment).commit();
++        ConversationListFragment.show(this,
++                ConversationListFragment::createForwardMessageConversationListFragment);
+         mDraftMessage = getIntent().getParcelableExtra(UIIntents.UI_INTENT_EXTRA_DRAFT_DATA,
+                 MessageData.class);
+     }
