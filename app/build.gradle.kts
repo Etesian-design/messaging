@@ -74,6 +74,13 @@ android {
     }
 }
 
+// Some tests read the sources themselves (the manifest, the names of databases): without this Gradle would show their last
+// result after a change there.
+tasks.withType<Test>().configureEach {
+    inputs.files(rootProject.fileTree(".") { include("work/messaging/src/**", "work/messaging/res/xml/**", "work/messaging/AndroidManifest.xml", "ai/src/main/**", "chat/src/**") })
+        .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":chips"))
     implementation(project(":photoviewer"))

@@ -25,6 +25,12 @@ android {
     }
 }
 
+// Some tests read the sources themselves (the manifest): without this Gradle would show their last result after a change there.
+tasks.withType<Test>().configureEach {
+    inputs.files(rootProject.fileTree(".") { include("work/messaging/src/**", "work/messaging/AndroidManifest.xml", "ai/src/main/**") })
+        .withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":companion-client"))
     implementation(libs.androidx.appcompat)
