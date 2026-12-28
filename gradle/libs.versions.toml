@@ -20,7 +20,7 @@ guava = "33.4.0-android"
 # the version of AOSP's external/libphonenumber
 libphonenumber = "9.0.24"
 # Etesian's shared UI libraries (github.com/Etesian-design/android-ui)
-etesianUi = "0.3.0"
+etesianUi = "0.4.1"
 junit = "4.13.2"
 # Google AI Edge's on-device runtime (Apache-2.0): Gradle builds only, see ai/src/litert
 litertlm = "0.21.0"
