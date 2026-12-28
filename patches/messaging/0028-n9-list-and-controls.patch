@@ -1,0 +1,996 @@
+diff --git a/res/color/tab_text_color.xml b/res/color/tab_text_color.xml
+index b67c27b..ef3746a 100644
+--- a/res/color/tab_text_color.xml
++++ b/res/color/tab_text_color.xml
+@@ -16,8 +16,8 @@
+ -->
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+     <item
+-        android:color="#FF1C6BC8"
++        android:color="#FFFFFFFF"
+         android:state_selected="true"/>
+     <item
+-        android:color="#FF6E6E73" />
++        android:color="#FF333333" />
+ </selector>
+\ No newline at end of file
+diff --git a/res/drawable/contact_picker_tab_background_selector.xml b/res/drawable/contact_picker_tab_background_selector.xml
+deleted file mode 100644
+index 59bdf95..0000000
+--- a/res/drawable/contact_picker_tab_background_selector.xml
++++ /dev/null
+@@ -1,18 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!--
+-    Copyright (C) 2015 The Android Open Source Project
+-
+-    Licensed under the Apache License, Version 2.0 (the "License");
+-    you may not use this file except in compliance with the License.
+-    You may obtain a copy of the License at
+-
+-         http://www.apache.org/licenses/LICENSE-2.0
+-
+-    Unless required by applicable law or agreed to in writing, software
+-    distributed under the License is distributed on an "AS IS" BASIS,
+-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-    See the License for the specific language governing permissions and
+-    limitations under the License.
+--->
+-<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:color="@color/contact_picker_tab_pressed" />
+\ No newline at end of file
+diff --git a/res/drawable/etesian_banner.xml b/res/drawable/etesian_banner.xml
+new file mode 100644
+index 0000000..9fd6514
+--- /dev/null
++++ b/res/drawable/etesian_banner.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- The design system's banner: dark, 92%, with round corners. -->
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#EB1E1E1E" />
++    <corners android:radius="14dp" />
++</shape>
+diff --git a/res/layout/action_bar_conversation_name.xml b/res/layout/action_bar_conversation_name.xml
+index 586cf83..7775069 100644
+--- a/res/layout/action_bar_conversation_name.xml
++++ b/res/layout/action_bar_conversation_name.xml
+@@ -27,5 +27,17 @@
+             style="@style/ConversationActionBarTitleTextStyle"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_toStartOf="@+id/conversation_picture"
++            android:layout_marginEnd="8dp"
+             android:layout_centerVertical="true" />
++
++      <com.android.messaging.ui.ContactIconView
++            android:id="@id/conversation_picture"
++            android:layout_width="36dp"
++            android:layout_height="36dp"
++            android:layout_marginEnd="7dp"
++            android:layout_alignParentEnd="true"
++            android:layout_centerVertical="true"
++            android:importantForAccessibility="no"
++            app:contactIconSize="normal" />
+ </RelativeLayout>
+\ No newline at end of file
+diff --git a/res/layout/conversation_list_item_view.xml b/res/layout/conversation_list_item_view.xml
+index f2d771f..102e996 100644
+--- a/res/layout/conversation_list_item_view.xml
++++ b/res/layout/conversation_list_item_view.xml
+@@ -67,55 +67,13 @@
+             android:background="?android:attr/selectableItemBackground"
+             android:clipToPadding="false"
+             android:duplicateParentState="true"
+-            android:padding="@dimen/conversation_list_item_view_padding"
++            android:paddingHorizontal="@dimen/conversation_list_item_view_padding"
++            android:paddingVertical="8dp"
+             android:baselineAligned="false">
+ 
+-            <!-- Contact avatar on the left side of the view -->
+-            <FrameLayout
+-                android:layout_width="wrap_content"
+-                android:layout_height="wrap_content"
+-                android:background="@android:color/transparent">
+-                <com.android.messaging.ui.ContactIconView
+-                    android:id="@+id/conversation_icon"
+-                    android:layout_width="@dimen/conversation_list_contact_icon_size"
+-                    android:layout_height="@dimen/conversation_list_contact_icon_size"
+-                    android:importantForAccessibility="no"
+-                    android:contentDescription="@null"
+-                    app:contactIconSize="large"
+-                    android:clickable="true"
+-                    android:background="@android:color/transparent" />
+-                <ImageView
+-                    android:id="@+id/conversation_checkmark"
+-                    android:layout_width="@dimen/conversation_list_contact_icon_size"
+-                    android:layout_height="@dimen/conversation_list_contact_icon_size"
+-                    android:src="@drawable/ic_checkmark_circle_blue"
+-                    android:visibility="gone"
+-                    android:importantForAccessibility="no"
+-                    android:background="@android:color/transparent" />
+-                <ImageView
+-                    android:id="@+id/conversation_failed_status_icon"
+-                    android:layout_width="wrap_content"
+-                    android:layout_height="wrap_content"
+-                    android:layout_gravity="bottom|end"
+-                    android:src="@drawable/ic_failed_status_red"
+-                    android:visibility="gone"
+-                    android:importantForAccessibility="no"
+-                    android:contentDescription="@null"
+-                    android:background="@android:color/transparent" />
+-                <!-- N9-style green unread badge -->
+-                <View
+-                    android:id="@+id/conversation_unread_badge"
+-                    android:layout_width="16dp"
+-                    android:layout_height="16dp"
+-                    android:layout_gravity="top|end"
+-                    android:background="@drawable/n9_unread_badge"
+-                    android:visibility="gone"
+-                    android:importantForAccessibility="no" />
+-            </FrameLayout>
+-
+             <!-- The conversation name, message preview, etc -->
+             <LinearLayout
+-                style="@style/ConversationListItemViewPaddingStyle"
++                android:paddingEnd="@dimen/conversation_list_item_view_padding"
+                 android:orientation="vertical"
+                 android:layout_width="0dp"
+                 android:layout_height="wrap_content"
+@@ -141,16 +99,6 @@
+                             android:layout_gravity="center_vertical"
+                             android:paddingBottom="2dp" />
+                     </LinearLayout>
+-                    <!-- N9 look: small grey time on the right of the name -->
+-                    <TextView
+-                            android:id="@+id/conversation_timestamp"
+-                            style="@style/ConversationListItemViewTextStyle"
+-                            android:layout_width="wrap_content"
+-                            android:layout_height="wrap_content"
+-                            android:layout_gravity="center_vertical"
+-                            android:layout_marginStart="8dp"
+-                            android:singleLine="true"
+-                            android:textSize="12sp" />
+                     <ImageView
+                             android:id="@+id/work_profile_icon"
+                             android:layout_width="wrap_content"
+@@ -177,6 +125,15 @@
+                     android:layout_height="wrap_content"
+                     android:paddingBottom="3dp"
+                     android:ellipsize="end" />
++                <!-- N9: the time, with the service of a chat, under the words -->
++                <TextView
++                    android:id="@+id/conversation_timestamp"
++                    style="@style/ConversationListItemViewTextStyle"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:singleLine="true"
++                    android:ellipsize="end"
++                    android:textSize="13sp" />
+             </LinearLayout>
+ 
+             <!-- The attachment preview on the right side of the view -->
+@@ -204,14 +161,54 @@
+                     android:visibility="gone"
+                     android:background="@android:color/transparent" />
+             </FrameLayout>
++
++            <!-- Contact avatar at the end of the row, as on the N9 -->
++            <FrameLayout
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:layout_gravity="center_vertical"
++                android:background="@android:color/transparent">
++                <com.android.messaging.ui.ContactIconView
++                    android:id="@+id/conversation_icon"
++                    android:layout_width="@dimen/conversation_list_contact_icon_size"
++                    android:layout_height="@dimen/conversation_list_contact_icon_size"
++                    android:importantForAccessibility="no"
++                    android:contentDescription="@null"
++                    app:contactIconSize="large"
++                    android:clickable="true"
++                    android:background="@android:color/transparent" />
++                <ImageView
++                    android:id="@+id/conversation_checkmark"
++                    android:layout_width="@dimen/conversation_list_contact_icon_size"
++                    android:layout_height="@dimen/conversation_list_contact_icon_size"
++                    android:src="@drawable/ic_checkmark_circle_blue"
++                    android:visibility="gone"
++                    android:importantForAccessibility="no"
++                    android:background="@android:color/transparent" />
++                <ImageView
++                    android:id="@+id/conversation_failed_status_icon"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_gravity="bottom|end"
++                    android:src="@drawable/ic_failed_status_red"
++                    android:visibility="gone"
++                    android:importantForAccessibility="no"
++                    android:contentDescription="@null"
++                    android:background="@android:color/transparent" />
++            </FrameLayout>
+         </LinearLayout>
+-    </FrameLayout>
+ 
+-    <!-- N9-style engraved row separator -->
+-    <View
+-        android:layout_width="match_parent"
+-        android:layout_height="2dp"
+-        android:layout_gravity="bottom"
+-        android:background="@drawable/n9_list_rule"
+-        android:importantForAccessibility="no" />
++        <!-- N9: a bar in the app's blue at the start of what nobody has read -->
++        <View
++            android:id="@+id/conversation_unread_badge"
++            android:layout_width="5dp"
++            android:layout_height="match_parent"
++            android:layout_gravity="start"
++            android:layout_marginStart="5dp"
++            android:layout_marginTop="8dp"
++            android:layout_marginBottom="8dp"
++            android:background="@color/n9_messages_blue"
++            android:visibility="gone"
++            android:importantForAccessibility="no" />
++    </FrameLayout>
+ </com.android.messaging.ui.conversationlist.ConversationListItemView>
+diff --git a/res/layout/custom_header_view_pager.xml b/res/layout/custom_header_view_pager.xml
+index 96f8fa8..96d82ea 100644
+--- a/res/layout/custom_header_view_pager.xml
++++ b/res/layout/custom_header_view_pager.xml
+@@ -21,7 +21,9 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:layout_gravity="center"
+-        android:textAllCaps="true"
++        android:textAllCaps="false"
++        android:paddingHorizontal="12dp"
++        android:paddingVertical="8dp"
+         android:orientation="horizontal"
+         style="@style/PagerTabHeader" />
+ 
+diff --git a/res/layout/snack_bar.xml b/res/layout/snack_bar.xml
+index ffcf986..80bd162 100644
+--- a/res/layout/snack_bar.xml
++++ b/res/layout/snack_bar.xml
+@@ -33,7 +33,9 @@
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:orientation="horizontal"
+-        android:background="#323232" >
++        android:layout_margin="8dp"
++        android:gravity="center_vertical"
++        android:background="@drawable/etesian_banner" >
+ 
+         <FrameLayout
+             android:id="@+id/snack_bar_message_wrapper"
+@@ -53,13 +55,18 @@
+         <TextView
+             android:id="@+id/snack_bar_action"
+             style="@style/SnackBarText"
+-            android:paddingStart="@dimen/snack_bar_left_right_margin"
+-            android:paddingEnd="@dimen/snack_bar_left_right_margin"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp"
+             android:layout_width="wrap_content"
+-            android:layout_height="match_parent"
+-            android:gravity="center_vertical"
+-            android:textColor="#EEFF41"
+-            android:textAllCaps="true" />
++            android:layout_height="wrap_content"
++            android:layout_marginVertical="8dp"
++            android:layout_marginEnd="10dp"
++            android:minHeight="40dp"
++            android:gravity="center"
++            android:background="@drawable/n9_cancel_button"
++            android:textColor="#FF111111"
++            android:textStyle="bold"
++            android:textAllCaps="false" />
+     </LinearLayout>
+ 
+ </LinearLayout>
+diff --git a/res/values/colors.xml b/res/values/colors.xml
+index 0ce0685..296d414 100644
+--- a/res/values/colors.xml
++++ b/res/values/colors.xml
+@@ -80,8 +80,6 @@
+     <color name="compose_contact_text">#FF111111</color>
+     <color name="compose_contact_faint_text">#FF9A9A9E</color>
+     <color name="compose_contact_divider">#44000000</color>
+-    <color name="contact_picker_tab_pressed">#ddffffff</color>
+-    <color name="contact_picker_tab_underline">#1C6BC8</color>
+     <color name="contact_list_alphabet_header">#00A5E5</color>
+     <color name="contact_picker_background">#ffffff</color>
+     <color name="chips_dropdown_background_activated">#4285f4</color>
+@@ -138,7 +136,7 @@
+     <color name="list_empty_text">#6d6d6d</color>
+     <color name="unblock_item_text_color">#00A5E5</color>
+     <color name="open_conversation_animation_background_shadow">#40000000</color>
+-    <color name="compose_notification_bar_background">#00A5E5</color>
++    <color name="compose_notification_bar_background">#EEEDEF</color>
+ 
+     <color name="sim_selector_text_primary">#4d4d4d</color>
+     <color name="sim_selector_text_secondary">#999999</color>
+@@ -190,4 +188,7 @@
+     <color name="n9_green_bottom">#55A32A</color>
+     <!-- Etesian: the title bar's bubble in a chat that is not encrypted -->
+     <color name="etesian_chat_badge_off">#FF6E6E73</color>
++    <!-- N9: the Messages header, the bar and time of an unread conversation -->
++    <color name="n9_messages_blue">#09A7CC</color>
++    <color name="n9_messages_blue_text">#0789AA</color>
+ </resources>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index dba668a..20a5e89 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -203,7 +203,7 @@
+     <string name="delete_conversation_decline_button">Cancel</string>
+ 
+     <!-- Hint text for the recipient chips text box when it's empty -->
+-    <string name="recipient_hint">To</string>
++    <string name="recipient_hint">Name, number or agent</string>
+     <!-- Text for showing there are more items in the attachments than is shown (e.g. "+2") -->
+     <string name="attachment_more_items">+<xliff:g id="count">%d</xliff:g></string>
+     <!-- Failed to start recording audio -->
+diff --git a/src/com/android/messaging/BugleApplication.java b/src/com/android/messaging/BugleApplication.java
+index 70a6f4b..67d1027 100644
+--- a/src/com/android/messaging/BugleApplication.java
++++ b/src/com/android/messaging/BugleApplication.java
+@@ -61,6 +61,10 @@ public class BugleApplication extends Application implements UncaughtExceptionHa
+             return;
+         }
+ 
++        // Etesian: the N9's switches, check boxes, fields... in every window, and Back at the bottom of every page
++        com.bompotis.etesian.controls.EtesianControls.install(this, 0xFF1885DE);
++        com.bompotis.etesian.toolbar.EtesianToolbar.backOnEveryPage(this);
++
+         FactoryImpl.register(getApplicationContext(), this);
+         // Etesian: the assistant's search_messages tool reads Messaging's own search in this process, whichever of
+         // the app's screens or providers starts first (nothing is read or opened here)
+diff --git a/src/com/android/messaging/datamodel/media/AvatarRequest.java b/src/com/android/messaging/datamodel/media/AvatarRequest.java
+index d3915fe..1f985c0 100644
+--- a/src/com/android/messaging/datamodel/media/AvatarRequest.java
++++ b/src/com/android/messaging/datamodel/media/AvatarRequest.java
+@@ -123,6 +123,7 @@ public class AvatarRequest extends UriImageRequest<AvatarRequestDescriptor> {
+         final Bitmap bitmap = getBitmapPool().createOrReuseBitmap(width, height,
+                 getBackgroundColor(AvatarUriUtil.getIdentifier(mDescriptor.uri)));
+         final Canvas canvas = new Canvas(bitmap);
++        n9Tile(canvas, width, height);
+         final VectorDrawable defaultPerson = (VectorDrawable) ResourcesCompat.getDrawable(
+                 mContext.getResources(), R.drawable.ic_person_light, mContext.getTheme());
+         float dstWidth = Math.min(defaultPerson.getIntrinsicWidth() * SCALING_FACTOR, width);
+@@ -148,11 +149,16 @@ public class AvatarRequest extends UriImageRequest<AvatarRequestDescriptor> {
+         final float letterToTileRatio = resources.getFraction(R.dimen.letter_to_tile_ratio, 1, 1);
+         paint.setTextSize(letterToTileRatio * minOfWidthAndHeight);
+ 
+-        final String firstCharString = name.substring(0, 1).toUpperCase();
++        final String firstCharString = initials(name);
++        if (firstCharString.length() > 1) {
++            paint.setTextSize(paint.getTextSize() * .8f);
++        }
++        paint.setTypeface(Typeface.DEFAULT_BOLD);
+         final Rect textBound = new Rect();
+-        paint.getTextBounds(firstCharString, 0, 1, textBound);
++        paint.getTextBounds(firstCharString, 0, firstCharString.length(), textBound);
+ 
+         final Canvas canvas = new Canvas(bitmap);
++        n9Tile(canvas, width, height);
+         final float xOffset = halfWidth - textBound.centerX();
+         final float yOffset = halfHeight - textBound.centerY();
+         canvas.drawText(firstCharString, xOffset, yOffset, paint);
+@@ -160,6 +166,26 @@ public class AvatarRequest extends UriImageRequest<AvatarRequestDescriptor> {
+         return bitmap;
+     }
+ 
++    /** N9: people without a picture have a black tile, lit from the top. */
++    private static void n9Tile(final Canvas canvas, final int width, final int height) {
++        final Paint p = new Paint();
++        p.setShader(new android.graphics.LinearGradient(0, 0, 0, height, new int[] {0xFF3A3A3E, 0xFF1E1E21,
++                0xFF0E0E10}, null, android.graphics.Shader.TileMode.CLAMP));
++        canvas.drawRect(0, 0, width, height, p);
++    }
++
++    /** N9: the first letters of the first and the last name ("Elena Virta": EV). */
++    static String initials(final String name) {
++        final String[] words = name.trim().split("\\s+");
++        final StringBuilder out = new StringBuilder();
++        for (int i = 0; i < words.length; i += Math.max(1, words.length - 1)) {
++            if (words[i].isEmpty()) continue;
++            final int c = words[i].codePointAt(0);
++            if (Character.isLetterOrDigit(c)) out.appendCodePoint(Character.toUpperCase(c));
++        }
++        return out.length() > 0 ? out.toString() : name.substring(0, 1).toUpperCase();
++    }
++
+     private int getBackgroundColor(final String identifier) {
+         if (!TextUtils.isEmpty(identifier) &&
+                 mContext.getResources().getBoolean(R.bool.contact_colors)) {
+diff --git a/src/com/android/messaging/etesian/AiSettingsActivity.kt b/src/com/android/messaging/etesian/AiSettingsActivity.kt
+index f8f3d25..9ee207d 100644
+--- a/src/com/android/messaging/etesian/AiSettingsActivity.kt
++++ b/src/com/android/messaging/etesian/AiSettingsActivity.kt
+@@ -23,7 +23,8 @@ class AiSettingsActivity : BugleActionBarActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         AiChats.init(this)
+-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
++        supportActionBar?.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this))
+         if (savedInstanceState == null) {
+             supportFragmentManager.beginTransaction().replace(android.R.id.content, AiSettingsFragment.page(intent.getStringExtra(PAGE) ?: AiSettingsFragment.MAIN)).commit()
+         }
+diff --git a/src/com/android/messaging/etesian/ChatActivity.kt b/src/com/android/messaging/etesian/ChatActivity.kt
+index ce3b63a..4453bf4 100644
+--- a/src/com/android/messaging/etesian/ChatActivity.kt
++++ b/src/com/android/messaging/etesian/ChatActivity.kt
+@@ -310,7 +310,8 @@ class ChatActivity : BugleActionBarActivity() {
+     override fun updateActionBar(actionBar: ActionBar) {
+         super.updateActionBar(actionBar)
+         actionBar.displayOptions = ActionBar.DISPLAY_SHOW_CUSTOM
+-        actionBar.setDisplayHomeAsUpEnabled(true)
++        actionBar.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this))
+         var v = actionBar.customView
+         if (v == null || v.id != R.id.conversation_title_container) {
+             v = LayoutInflater.from(this).inflate(R.layout.etesian_chat_title, null)
+diff --git a/src/com/android/messaging/etesian/OwnChats.kt b/src/com/android/messaging/etesian/OwnChats.kt
+index d16fc41..34c5c01 100644
+--- a/src/com/android/messaging/etesian/OwnChats.kt
++++ b/src/com/android/messaging/etesian/OwnChats.kt
+@@ -219,7 +219,8 @@ class ChatAccountsActivity : BugleActionBarActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         if (!Chat.available) return finish()
+-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
++        supportActionBar?.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this))
+         if (savedInstanceState == null) supportFragmentManager.beginTransaction()
+             .replace(android.R.id.content, AccountsFragment.page(intent.getStringExtra(PAGE) ?: AccountsFragment.ACCOUNTS)).commit()
+     }
+diff --git a/src/com/android/messaging/etesian/Spam.kt b/src/com/android/messaging/etesian/Spam.kt
+index 1f40695..0ad56ee 100644
+--- a/src/com/android/messaging/etesian/Spam.kt
++++ b/src/com/android/messaging/etesian/Spam.kt
+@@ -165,7 +165,9 @@ object Spam {
+         // the bar is a window of its own: it can only be shown once the conversation's is there
+         at.post {
+             if (!a.isFinishing && !a.isDestroyed && at.isAttachedToWindow) UiUtils.showSnackBarWithCustomAction(a, at, a.getString(why),
+-                SnackBar.Action.createCustomAction({ put(a, mapOf(conversation to sender), false, at, place) }, a.getString(R.string.etesian_spam_not)), null, place)
++                SnackBar.Action.createCustomAction({ put(a, mapOf(conversation to sender), false, at, place) }, a.getString(R.string.etesian_spam_not)),
++                // the messages move up for it
++                a.findViewById<View>(android.R.id.list)?.let { listOf(com.android.messaging.ui.SnackBarInteraction.BasicSnackBarInteraction(it)) }, place)
+         }
+     }
+ 
+diff --git a/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt b/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt
+index 53ae1be..0387c91 100644
+--- a/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt
++++ b/src/com/android/messaging/etesian/access/AccessSettingsActivity.kt
+@@ -26,7 +26,8 @@ class AccessSettingsActivity : BugleActionBarActivity() {
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         AiChats.init(this)
+-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
++        supportActionBar?.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this))
+         if (savedInstanceState == null) {
+             supportFragmentManager.beginTransaction().replace(android.R.id.content, AccessFragment.page(intent.getStringExtra(PAGE) ?: AccessFragment.MAIN)).commit()
+         }
+diff --git a/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt b/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt
+index 0df701a..ddd0ce9 100644
+--- a/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt
++++ b/src/com/android/messaging/etesian/widget/WidgetSettingsActivity.kt
+@@ -53,7 +53,8 @@ class WidgetSettingsActivity : BugleActionBarActivity() {
+         val kept = savedInstanceState?.getStringArray(CHOSEN)
+         choice = if (kept == null) Widgets.choice(this, id) else Choice(kept[0] == "1", kept[1] == "1", kept[2])
+         setTitle(if (one) R.string.etesian_widget_conversation else R.string.etesian_widget_messages)
+-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
++        supportActionBar?.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this))
+         setContentView(R.layout.etesian_widget_settings)
+         findViewById<Button>(R.id.widget_done).setOnClickListener { done() }
+         chosen()
+diff --git a/src/com/android/messaging/ui/BlockedParticipantsActivity.java b/src/com/android/messaging/ui/BlockedParticipantsActivity.java
+index 23c1578..8189fb3 100644
+--- a/src/com/android/messaging/ui/BlockedParticipantsActivity.java
++++ b/src/com/android/messaging/ui/BlockedParticipantsActivity.java
+@@ -34,7 +34,8 @@ public class BlockedParticipantsActivity extends BugleActionBarActivity {
+         super.onCreate(savedInstanceState);
+         setContentView(R.layout.blocked_participants_activity);
+ 
+-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
++        getSupportActionBar().setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+     }
+ 
+     @Override
+diff --git a/src/com/android/messaging/ui/VCardDetailActivity.java b/src/com/android/messaging/ui/VCardDetailActivity.java
+index 84ae5c1..1364fbf 100644
+--- a/src/com/android/messaging/ui/VCardDetailActivity.java
++++ b/src/com/android/messaging/ui/VCardDetailActivity.java
+@@ -39,7 +39,8 @@ public class VCardDetailActivity extends BugleActionBarActivity
+         super.onCreate(savedInstanceState);
+         getSupportFragmentManager().addFragmentOnAttachListener(this);
+         setContentView(R.layout.vcard_detail_activity);
+-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
++        getSupportActionBar().setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+     }
+ 
+     @Override
+diff --git a/src/com/android/messaging/ui/ViewPagerTabStrip.java b/src/com/android/messaging/ui/ViewPagerTabStrip.java
+index 8636cf9..df94b9f 100644
+--- a/src/com/android/messaging/ui/ViewPagerTabStrip.java
++++ b/src/com/android/messaging/ui/ViewPagerTabStrip.java
+@@ -18,86 +18,18 @@
+ package com.android.messaging.ui;
+ 
+ import android.content.Context;
+-import android.content.res.Resources;
+-import android.graphics.Canvas;
+-import android.graphics.Paint;
+ import android.util.AttributeSet;
+-import android.view.View;
+ import android.widget.LinearLayout;
+ 
+-import com.android.messaging.R;
+ 
++/** Etesian: the tabs are a row of segments; the chosen one is lit (ViewPagerTabs selects it). */
+ public class ViewPagerTabStrip extends LinearLayout {
+-    private final int mSelectedUnderlineThickness;
+-    private final Paint mSelectedUnderlinePaint;
+-
+-    private int mIndexForSelection;
+-    private float mSelectionOffset;
+-
+     public ViewPagerTabStrip(Context context) {
+         this(context, null);
+     }
+ 
+     public ViewPagerTabStrip(Context context, AttributeSet attrs) {
+         super(context, attrs);
+-
+-        final Resources res = context.getResources();
+-        final Resources.Theme theme = context.getTheme();
+-
+-        mSelectedUnderlineThickness =
+-                res.getDimensionPixelSize(R.dimen.pager_tab_underline_selected);
+-        int underlineColor = res.getColor(R.color.contact_picker_tab_underline, theme);
+-        int backgroundColor = res.getColor(R.color.action_bar_background_color, theme);
+-
+-        mSelectedUnderlinePaint = new Paint();
+-        mSelectedUnderlinePaint.setColor(underlineColor);
+-
+-        setBackgroundColor(backgroundColor);
+-        setWillNotDraw(false);
+-    }
+-
+-    /**
+-     * Notifies this view that view pager has been scrolled. We save the tab index
+-     * and selection offset for interpolating the position and width of selection
+-     * underline.
+-     */
+-    void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
+-        mIndexForSelection = position;
+-        mSelectionOffset = positionOffset;
+-        invalidate();
+-    }
+-
+-    @Override
+-    protected void onDraw(Canvas canvas) {
+-        int childCount = getChildCount();
+-
+-        // Thick colored underline below the current selection
+-        if (childCount > 0) {
+-            View selectedTitle = getChildAt(mIndexForSelection);
+-            int selectedLeft = selectedTitle.getLeft();
+-            int selectedRight = selectedTitle.getRight();
+-            final boolean isRtl = isRtl();
+-            final boolean hasNextTab = isRtl ? mIndexForSelection > 0
+-                    : (mIndexForSelection < (getChildCount() - 1));
+-            if ((mSelectionOffset > 0.0f) && hasNextTab) {
+-                // Draw the selection partway between the tabs
+-                View nextTitle = getChildAt(mIndexForSelection + (isRtl ? -1 : 1));
+-                int nextLeft = nextTitle.getLeft();
+-                int nextRight = nextTitle.getRight();
+-
+-                selectedLeft = (int) (mSelectionOffset * nextLeft +
+-                        (1.0f - mSelectionOffset) * selectedLeft);
+-                selectedRight = (int) (mSelectionOffset * nextRight +
+-                        (1.0f - mSelectionOffset) * selectedRight);
+-            }
+-
+-            int height = getHeight();
+-            canvas.drawRect(selectedLeft, height - mSelectedUnderlineThickness,
+-                    selectedRight, height, mSelectedUnderlinePaint);
+-        }
+-    }
+-
+-    private boolean isRtl() {
+-        return getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
++        setBackground(com.bompotis.etesian.controls.EtesianControls.segments(context));
+     }
+ }
+diff --git a/src/com/android/messaging/ui/ViewPagerTabs.java b/src/com/android/messaging/ui/ViewPagerTabs.java
+index ac3a9b0..d695b90 100644
+--- a/src/com/android/messaging/ui/ViewPagerTabs.java
++++ b/src/com/android/messaging/ui/ViewPagerTabs.java
+@@ -155,7 +155,8 @@ public class ViewPagerTabs extends HorizontalScrollView implements ViewPager.OnP
+     private void addTab(CharSequence tabTitle, final int position) {
+         final TextView textView = new TextView(getContext());
+         textView.setText(tabTitle);
+-        textView.setBackgroundResource(R.drawable.contact_picker_tab_background_selector);
++        textView.setBackground(com.bompotis.etesian.controls.EtesianControls.segment(
++                getContext(), 0xFF1885DE));
+         textView.setGravity(Gravity.CENTER);
+         textView.setOnClickListener(v -> mPager.setCurrentItem(getRtlPosition(position)));
+ 
+@@ -171,7 +172,7 @@ public class ViewPagerTabs extends HorizontalScrollView implements ViewPager.OnP
+         }
+         textView.setAllCaps(mTextAllCaps);
+         textView.setPadding(mSidePadding, 0, mSidePadding, 0);
+-        mTabStrip.addView(textView, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT,
++        mTabStrip.addView(textView, new LinearLayout.LayoutParams(0,
+                 LayoutParams.MATCH_PARENT, 1));
+         // Default to the first child being selected
+         if (position == 0) {
+@@ -188,7 +189,6 @@ public class ViewPagerTabs extends HorizontalScrollView implements ViewPager.OnP
+             return;
+         }
+ 
+-        mTabStrip.onPageScrolled(position, positionOffset, positionOffsetPixels);
+     }
+ 
+     @Override
+diff --git a/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java b/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
+index 83ccb7c..36f7bf4 100644
+--- a/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
++++ b/src/com/android/messaging/ui/appsettings/ApplicationSettingsActivity.java
+@@ -51,7 +51,8 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
+     protected void onCreate(final Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+ 
+-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
++        getSupportActionBar().setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+         final boolean topLevel = getIntent().getBooleanExtra(
+                 UIIntents.UI_INTENT_EXTRA_TOP_LEVEL_SETTINGS, false);
+         if (topLevel) {
+@@ -68,6 +69,13 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
+         if (super.onCreateOptionsMenu(menu)) {
+             return true;
+         }
++        if (com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this)) {
++            com.bompotis.etesian.toolbar.EtesianToolbar.of(this).setBack(true).setItems(
++                    id -> com.bompotis.etesian.toolbar.EtesianMenu.show(this,
++                            R.menu.settings_menu, null, this::onOptionsItemSelected),
++                    com.android.messaging.ui.EtesianUi.menuItem(this));
++            return false;
++        }
+         getMenuInflater().inflate(R.menu.settings_menu, menu);
+         return true;
+     }
+diff --git a/src/com/android/messaging/ui/appsettings/PerSubscriptionSettingsActivity.java b/src/com/android/messaging/ui/appsettings/PerSubscriptionSettingsActivity.java
+index 549b8b4..c687404 100644
+--- a/src/com/android/messaging/ui/appsettings/PerSubscriptionSettingsActivity.java
++++ b/src/com/android/messaging/ui/appsettings/PerSubscriptionSettingsActivity.java
+@@ -47,7 +47,8 @@ public class PerSubscriptionSettingsActivity extends BugleActionBarActivity {
+     protected void onCreate(final Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+ 
+-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
++        getSupportActionBar().setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+         final String title = getIntent().getStringExtra(
+                 UIIntents.UI_INTENT_EXTRA_PER_SUBSCRIPTION_SETTING_TITLE);
+         if (!TextUtils.isEmpty(title)) {
+diff --git a/src/com/android/messaging/ui/appsettings/SettingsActivity.java b/src/com/android/messaging/ui/appsettings/SettingsActivity.java
+index 31b21a0..ec52991 100644
+--- a/src/com/android/messaging/ui/appsettings/SettingsActivity.java
++++ b/src/com/android/messaging/ui/appsettings/SettingsActivity.java
+@@ -59,7 +59,8 @@ public class SettingsActivity extends BugleActionBarActivity {
+     @Override
+     protected void onCreate(final Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
+-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
++        getSupportActionBar().setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+ 
+         // Directly open the detailed settings page as the top-level settings activity if this is
+         // not a multi-SIM device.
+diff --git a/src/com/android/messaging/ui/conversation/ConversationFragment.java b/src/com/android/messaging/ui/conversation/ConversationFragment.java
+index d4d6cbc..4f20248 100644
+--- a/src/com/android/messaging/ui/conversation/ConversationFragment.java
++++ b/src/com/android/messaging/ui/conversation/ConversationFragment.java
+@@ -1585,13 +1585,27 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+         UiUtils.setStatusBarColor(getActivity(), themeColor);
+     }
+ 
++    /** Etesian: who the conversation is with, as the N9 shows it: the picture at the header's end. */
++    private void updatePicture(final com.android.messaging.ui.ContactIconView picture) {
++        final List<ParticipantData> others = new ArrayList<>();
++        for (final ParticipantData p : mBinding.getData().getParticipants()) {
++            if (!p.isSelf()) others.add(p);
++        }
++        picture.setVisibility(others.isEmpty() ? View.INVISIBLE : View.VISIBLE);
++        if (!others.isEmpty()) {
++            picture.setImageResourceUri(
++                    com.android.messaging.util.AvatarUriUtil.createAvatarUri(others));
++        }
++    }
++
+     public void updateActionBar(final ActionBar actionBar) {
+         if (mComposeMessageView == null || !mComposeMessageView.updateActionBar(actionBar)) {
+             updateActionAndStatusBarColor(actionBar);
+             // We update this regardless of whether or not the action bar is showing so that we
+             // don't get a race when it reappears.
+             actionBar.setDisplayOptions(ActionBar.DISPLAY_SHOW_CUSTOM);
+-            actionBar.setDisplayHomeAsUpEnabled(true);
++            actionBar.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(getActivity()));
+             // Reset the back arrow to its default
+             actionBar.setHomeAsUpIndicator(0);
+             View customView = actionBar.getCustomView();
+@@ -1604,6 +1618,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
+             }
+ 
+             final TextView conversationNameView = customView.findViewById(R.id.conversation_title);
++            updatePicture(customView.findViewById(R.id.conversation_picture));
+             final String conversationName = getConversationName();
+             if (!TextUtils.isEmpty(conversationName)) {
+                 // RTL : To format conversation title if it happens to be phone numbers.
+diff --git a/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
+index a1cdeb0..186768f 100644
+--- a/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/AbstractConversationListActivity.java
+@@ -317,4 +317,21 @@ public abstract class AbstractConversationListActivity extends BugleActionBarAct
+             }
+         }
+     }
++
++    /** Etesian: the N9's header of a list of conversations: white words on the messages' blue. */
++    protected void blueHeader(final androidx.appcompat.app.ActionBar actionBar, final String text) {
++        final android.text.SpannableString title = new android.text.SpannableString(text);
++        title.setSpan(new android.text.style.ForegroundColorSpan(android.graphics.Color.WHITE), 0,
++                title.length(), 0);
++        actionBar.setTitle(title);
++        actionBar.setDisplayShowTitleEnabled(true);
++        final int blue = getColor(R.color.n9_messages_blue);
++        actionBar.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(blue));
++        getWindow().setStatusBarColor(blue);
++        final android.view.WindowInsetsController bars = getWindow().getInsetsController();
++        if (bars != null) { // white signs on the blue
++            bars.setSystemBarsAppearance(0,
++                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
++        }
++    }
+ }
+diff --git a/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java
+index 698615e..abe4ead 100644
+--- a/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ArchivedConversationListActivity.java
+@@ -16,7 +16,6 @@
+  */
+ package com.android.messaging.ui.conversationlist;
+ 
+-import android.graphics.drawable.ColorDrawable;
+ import android.os.Bundle;
+ import android.view.MenuItem;
+ 
+@@ -49,12 +48,9 @@ public class ArchivedConversationListActivity extends AbstractConversationListAc
+     }
+ 
+     protected void updateActionBar(ActionBar actionBar) {
+-        actionBar.setTitle(getString(title()));
+-        actionBar.setDisplayShowTitleEnabled(true);
+-        actionBar.setDisplayHomeAsUpEnabled(true);
+-        actionBar.setBackgroundDrawable(new ColorDrawable(
+-                getResources().getColor(
+-                        R.color.archived_conversation_action_bar_background_color_dark)));
++        blueHeader(actionBar, getString(title()));
++        actionBar.setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+         actionBar.show();
+         super.updateActionBar(actionBar);
+     }
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+index f31ef8e..6ecfe2e 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListActivity.java
+@@ -55,13 +55,10 @@ public class ConversationListActivity extends AbstractConversationListActivity {
+ 
+     @Override
+     protected void updateActionBar(final ActionBar actionBar) {
+-        actionBar.setTitle(getString(R.string.n9_messages_title));
+-        actionBar.setDisplayShowTitleEnabled(true);
++        // N9: the app's name in white on its blue
++        blueHeader(actionBar, getString(R.string.n9_messages_title));
+         actionBar.setDisplayHomeAsUpEnabled(false);
+         actionBar.setNavigationMode(ActionBar.NAVIGATION_MODE_STANDARD);
+-        // N9 look: page title over an engraved rule.
+-        actionBar.setBackgroundDrawable(getResources().getDrawable(
+-                R.drawable.n9_action_bar_background, getTheme()));
+         actionBar.show();
+         super.updateActionBar(actionBar);
+     }
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+index cae0e96..703b3a2 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListFragment.java
+@@ -219,6 +219,7 @@ public class ConversationListFragment extends Fragment implements ConversationLi
+         } else {
+             mRecyclerView.setAdapter(mAdapter);
+         }
++        mRecyclerView.addItemDecoration(new ConversationListSections(activity, mAdapter));
+         mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+             int mCurrentState = AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
+ 
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+index c55b225..8fb393b 100644
+--- a/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListItemView.java
+@@ -435,9 +435,11 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
+             mTimestampTextView.setText(resources.getString(
+                     R.string.conversation_list_item_view_draft_message));
+          } else {
+-            mTimestampTextView.setTextColor(mListItemReadColor);
++            // N9: the time of what nobody has read is blue; under "Today" and the like it is the hour alone
++            mTimestampTextView.setTextColor(mData.getIsRead() ? mListItemReadColor
++                    : resources.getColor(R.color.n9_messages_blue_text, getContext().getTheme()));
+             mTimestampTextView.setTypeface(mListItemReadTypeface, typefaceStyle);
+-            final String formattedTimestamp = mData.getFormattedTimestamp();
++            final String formattedTimestamp = ConversationListSections.time(getContext(), mData.getTimestamp());
+             if (mData.getIsSendRequested()) {
+                 mTimestampTextView.setText(R.string.message_status_sending);
+             } else if (com.android.messaging.etesian.Chats.INSTANCE.isChat(mData.getConversationId())) {
+diff --git a/src/com/android/messaging/ui/conversationlist/ConversationListSections.java b/src/com/android/messaging/ui/conversationlist/ConversationListSections.java
+new file mode 100644
+index 0000000..2476342
+--- /dev/null
++++ b/src/com/android/messaging/ui/conversationlist/ConversationListSections.java
+@@ -0,0 +1,131 @@
++/*
++ * Copyright The Etesian Authors
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.messaging.ui.conversationlist;
++
++import android.content.Context;
++import android.database.Cursor;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Rect;
++import android.graphics.Typeface;
++import android.text.format.DateFormat;
++import android.text.format.DateUtils;
++import android.util.TypedValue;
++import android.view.View;
++
++import androidx.annotation.NonNull;
++import androidx.recyclerview.widget.RecyclerView;
++
++import com.android.messaging.R;
++import com.android.messaging.datamodel.data.ConversationListItemData;
++
++import java.util.Calendar;
++
++/**
++ * The N9's sections in the list of conversations: a thin line with the day at its end ("Today", "Yesterday", the day of
++ * the week), and the month for what is older than a week.
++ */
++final class ConversationListSections extends RecyclerView.ItemDecoration {
++    private final ConversationListAdapter mAdapter;
++    private final Paint mText = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Paint mLine = new Paint();
++    private final int mHeight, mSide;
++
++    ConversationListSections(final Context context, final ConversationListAdapter adapter) {
++        mAdapter = adapter;
++        mText.setTextSize(px(context, TypedValue.COMPLEX_UNIT_SP, 14));
++        mText.setTypeface(Typeface.DEFAULT_BOLD);
++        mText.setColor(context.getColor(R.color.conversation_list_item_read));
++        mLine.setColor(context.getColor(R.color.conversation_list_item_read));
++        mLine.setAlpha(90);
++        mHeight = Math.round(px(context, TypedValue.COMPLEX_UNIT_SP, 14) + px(context, TypedValue.COMPLEX_UNIT_DIP, 18));
++        mSide = context.getResources().getDimensionPixelSize(R.dimen.conversation_list_item_view_padding);
++    }
++
++    private static float px(final Context context, final int unit, final float v) {
++        return TypedValue.applyDimension(unit, v, context.getResources().getDisplayMetrics());
++    }
++
++    /** The days from [then] to [now], by the calendar. */
++    static long daysAgo(final long then, final long now) {
++        return Math.round((midnight(now) - midnight(then)) / (double) DateUtils.DAY_IN_MILLIS);
++    }
++
++    private static long midnight(final long at) {
++        final Calendar c = Calendar.getInstance();
++        c.setTimeInMillis(at);
++        c.set(Calendar.HOUR_OF_DAY, 0);
++        c.set(Calendar.MINUTE, 0);
++        c.set(Calendar.SECOND, 0);
++        c.set(Calendar.MILLISECOND, 0);
++        return c.getTimeInMillis();
++    }
++
++    /** The name of the section [at] is in. */
++    static String title(final Context context, final long at, final long now) {
++        final long days = daysAgo(at, now);
++        if (days <= 1) {
++            // "Today" and "Yesterday" in the phone's language
++            final CharSequence s = DateUtils.getRelativeTimeSpanString(midnight(at), midnight(now),
++                    DateUtils.DAY_IN_MILLIS);
++            return days < 0 ? DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE) : s.toString();
++        }
++        if (days < 7) {
++            return DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_WEEKDAY);
++        }
++        return DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_NO_MONTH_DAY);
++    }
++
++    /** What stands under a row: the hour, where its section says the day; else the date. */
++    static String time(final Context context, final long at) {
++        return daysAgo(at, System.currentTimeMillis()) < 7 ? DateFormat.getTimeFormat(context).format(at)
++                : DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
++    }
++
++    /** The section's name when the row [view] is its first, else null. */
++    private String titleAt(final RecyclerView parent, final View view) {
++        final RecyclerView.ViewHolder h = parent.getChildViewHolder(view);
++        if (!(h instanceof ConversationListAdapter.ConversationListViewHolder)) return null;
++        final int at = h.getBindingAdapterPosition();
++        final Cursor c = mAdapter.getCursor();
++        if (at < 0 || c == null || c.isClosed() || at >= c.getCount()) return null;
++        final long now = System.currentTimeMillis();
++        final String own = title(parent.getContext(), timeOf(c, at), now);
++        return at > 0 && own.equals(title(parent.getContext(), timeOf(c, at - 1), now)) ? null : own;
++    }
++
++    private static long timeOf(final Cursor c, final int at) {
++        final int was = c.getPosition();
++        c.moveToPosition(at);
++        final ConversationListItemData d = new ConversationListItemData();
++        d.bind(c);
++        c.moveToPosition(was);
++        return d.getTimestamp();
++    }
++
++    @Override
++    public void getItemOffsets(@NonNull final Rect out, @NonNull final View view, @NonNull final RecyclerView parent,
++            @NonNull final RecyclerView.State state) {
++        out.set(0, titleAt(parent, view) != null ? mHeight : 0, 0, 0);
++    }
++
++    @Override
++    public void onDraw(@NonNull final Canvas canvas, @NonNull final RecyclerView parent,
++            @NonNull final RecyclerView.State state) {
++        final boolean rtl = parent.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
++        for (int i = 0; i < parent.getChildCount(); i++) {
++            final View v = parent.getChildAt(i);
++            final String title = titleAt(parent, v);
++            if (title == null) continue;
++            final float middle = v.getTop() + v.getTranslationY() - mHeight / 2f;
++            final float base = middle - (mText.ascent() + mText.descent()) / 2, w = mText.measureText(title);
++            final float gap = mSide * .75f, right = parent.getWidth() - mSide;
++            canvas.drawText(title, rtl ? mSide : right - w, base, mText);
++            canvas.drawRect(rtl ? mSide + w + gap : mSide, middle, rtl ? right : right - w - gap,
++                    middle + Math.max(1, mSide / 16f), mLine);
++        }
++    }
++}
+diff --git a/src/com/android/messaging/ui/conversationsettings/PeopleAndOptionsActivity.java b/src/com/android/messaging/ui/conversationsettings/PeopleAndOptionsActivity.java
+index d35b31c..900ce29 100644
+--- a/src/com/android/messaging/ui/conversationsettings/PeopleAndOptionsActivity.java
++++ b/src/com/android/messaging/ui/conversationsettings/PeopleAndOptionsActivity.java
+@@ -38,7 +38,8 @@ public class PeopleAndOptionsActivity extends BugleActionBarActivity {
+         super.onCreate(savedInstanceState);
+         setContentView(R.layout.people_and_options_activity);
+ 
+-        getSupportActionBar().setDisplayHomeAsUpEnabled(true);
++        getSupportActionBar().setDisplayHomeAsUpEnabled(
++                    !com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this));
+     }
+ 
+     @Override

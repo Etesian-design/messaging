@@ -20,7 +20,7 @@ guava = "33.4.0-android"
 # the version of AOSP's external/libphonenumber
 libphonenumber = "9.0.24"
 # Etesian's shared UI libraries (github.com/Etesian-design/android-ui)
-etesianUi = "0.1.0"
+etesianUi = "0.3.0"
 junit = "4.13.2"
 # Google AI Edge's on-device runtime (Apache-2.0): Gradle builds only, see ai/src/litert
 litertlm = "0.21.0"
@@ -51,6 +51,7 @@ material = { group = "com.google.android.material", name = "material", version.r
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 libphonenumber = { group = "com.googlecode.libphonenumber", name = "libphonenumber", version.ref = "libphonenumber" }
 etesian-ui-toolbar = { group = "com.bompotis.etesian", name = "ui-toolbar", version.ref = "etesianUi" }
+etesian-ui-controls = { group = "com.bompotis.etesian", name = "ui-controls", version.ref = "etesianUi" }
 etesian-ui-theme = { group = "com.bompotis.etesian", name = "ui-theme", version.ref = "etesianUi" }
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

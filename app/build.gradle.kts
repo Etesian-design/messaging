@@ -106,6 +106,7 @@ dependencies {
     implementation(libs.guava)
     implementation(libs.libphonenumber)
     implementation(libs.etesian.ui.toolbar)
+    implementation(libs.etesian.ui.controls)
     implementation(libs.etesian.ui.theme)
     // Etesian's own parts of the app that need no Android (app/src/test): upstream's code has no unit tests here
     testImplementation(libs.junit)

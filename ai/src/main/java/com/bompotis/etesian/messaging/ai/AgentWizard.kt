@@ -126,15 +126,21 @@ class AgentWizard : Fragment() {
     }
 
     /** A thing to choose: with a [ticked] mark in lists where one stays chosen, else a tap goes on. */
-    private fun LinearLayout.choice(title: String, about: String?, ticked: Boolean? = null, tap: () -> Unit) = LinearLayout(context).apply {
+    private fun LinearLayout.choice(title: String, about: String?, ticked: Boolean? = null, logo: Int = 0, tap: () -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64); setPadding(dp(16), dp(10), dp(16), dp(10))
         TypedValue().let { context.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true); setBackgroundResource(it.resourceId) }
         if (ticked != null) addView(RadioButton(context).apply { isChecked = ticked; isClickable = false; isFocusable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+        // the service's sign, white on a black tile as the pictures of people are
+        if (logo != 0) addView(android.widget.ImageView(context).apply {
+            setImageResource(logo); setColorFilter(android.graphics.Color.WHITE); setPadding(dp(9), dp(9), dp(9), dp(9))
+            background = ButtonFace(0xFF1E1E21.toInt(), resources.displayMetrics.density); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(context).apply { text = title; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); colour(android.R.attr.textColorPrimary)?.let { setTextColor(it) } })
+            addView(TextView(context).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD; text = title; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); colour(android.R.attr.textColorPrimary)?.let { setTextColor(it) } })
             if (!about.isNullOrEmpty()) addView(TextView(context).apply { text = about; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); colour(android.R.attr.textColorSecondary)?.let { setTextColor(it) } })
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (ticked == null) addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.ai_wizard_go); imageTintList = colour(android.R.attr.textColorSecondary) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         if (ticked != null) { isSelected = ticked; stateDescription = if (ticked) s(R.string.ai_wizard_chosen) else null }
         setOnClickListener { tap() }
     }.also { addView(it, LinearLayout.LayoutParams(-1, -2)) }
@@ -183,6 +189,17 @@ class AgentWizard : Fragment() {
     private fun companion() = runCatching { ctx.packageManager.getPackageInfo("com.bompotis.etesian.companion", 0); true }.getOrDefault(false)
 
     private fun name(p: String) = when (p) { Providers.ANTHROPIC -> "Claude"; Providers.OPENAI -> s(R.string.ai_wizard_openai_key); else -> Providers.of(p).name }
+    private fun logo(p: String) = when (p) {
+        Providers.CHATGPT, Providers.OPENAI -> R.drawable.ai_logo_openai
+        Providers.ANTHROPIC -> R.drawable.ai_logo_claude
+        Providers.OPENROUTER -> R.drawable.ai_logo_openrouter
+        Providers.OLLAMA -> R.drawable.ai_logo_ollama
+        Providers.OPEN_WEBUI -> R.drawable.ai_logo_openwebui
+        Providers.NOUS -> R.drawable.ai_logo_nousresearch
+        Providers.ON_DEVICE -> R.drawable.ai_wizard_phone
+        Providers.CLOUD_COMPANION -> R.drawable.ai_wizard_cloud
+        else -> R.drawable.ai_wizard_more
+    }
     private fun about(p: String) = when (p) {
         Providers.CHATGPT -> s(R.string.ai_wizard_chatgpt)
         Providers.ANTHROPIC -> s(R.string.ai_wizard_claude)
@@ -195,16 +212,16 @@ class AgentWizard : Fragment() {
     private fun which() {
         val p = page(s(R.string.ai_wizard_which), s(R.string.ai_wizard_which_text))
         val there = if (agent) Ai.config(ctx).backends() else emptyList()
-        there.forEach { b -> p.body.choice(b.label, s(R.string.ai_wizard_ready) + " · " + Access.words(ctx).runs(Place.of(b))) { service = b.id; model = b.model; models = null; go(Step.MODEL) } }
+        there.forEach { b -> p.body.choice(b.label, s(R.string.ai_wizard_ready) + " · " + Access.words(ctx).runs(Place.of(b)), logo = logo(b.provider)) { service = b.id; model = b.model; models = null; go(Step.MODEL) } }
         if (own == null) return
-        first().filter { f -> there.none { it.provider == f } }.forEach { f -> p.body.choice(name(f), about(f)) { pick(f) } }
-        p.body.choice(s(R.string.ai_wizard_other), s(R.string.ai_wizard_other_text)) { go(Step.OTHERS) }
+        first().filter { f -> there.none { it.provider == f } }.forEach { f -> p.body.choice(name(f), about(f), logo = logo(f)) { pick(f) } }
+        p.body.choice(s(R.string.ai_wizard_other), s(R.string.ai_wizard_other_text), logo = R.drawable.ai_wizard_more) { go(Step.OTHERS) }
     }
 
     private fun others() {
         val p = page(s(R.string.ai_wizard_other), null)
         // a second account of one that is there already is made here too
-        Providers.all.filter { (it.style != ApiStyle.ON_DEVICE) && (it.id !in first() || Ai.config(ctx).backends().any { b -> b.provider == it.id }) }.forEach { f -> p.body.choice(name(f.id), about(f.id)) { pick(f.id) } }
+        Providers.all.filter { (it.style != ApiStyle.ON_DEVICE) && (it.id !in first() || Ai.config(ctx).backends().any { b -> b.provider == it.id }) }.forEach { f -> p.body.choice(name(f.id), about(f.id), logo = logo(f.id)) { pick(f.id) } }
     }
 
     private fun pick(p: String) {

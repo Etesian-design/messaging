@@ -46,6 +46,7 @@ if (providers.gradleProperty("publishedUi").orNull == null && File(uiDir, "setti
     includeBuild(uiDir) {
         dependencySubstitution {
             substitute(module("com.bompotis.etesian:ui-toolbar")).using(project(":toolbar"))
+            substitute(module("com.bompotis.etesian:ui-controls")).using(project(":controls"))
             substitute(module("com.bompotis.etesian:ui-theme")).using(project(":theme"))
         }
     }
