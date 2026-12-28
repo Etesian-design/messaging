@@ -53,8 +53,8 @@ fetches upstream, applies them and makes the app. It holds no copy of upstream.
 - A link in a message opens only after a question that shows the site it leads to, whoever sent it: people, agents and
   contact cards alike. It warns more clearly when the address looks like a trap: it begins with the name of another site, has
   letters that look like others, or leads to a number and not to a name. The phone finds that out by itself; nothing is sent anywhere.
-  It also looks the site up in lists of harmful sites: on your Cloud Companion, or in a small list that the phone downloads
-  once a day ([HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists), GPL-3.0). You can turn that off in Settings.
+  It also looks the site up in lists of harmful sites: on your Cloud Companion, in the firewall of an Etesian phone, or on
+  other phones in a small list that the app downloads once a day ([HaGeZi Threat Intelligence Feeds](https://github.com/hagezi/dns-blocklists), GPL-3.0). You can turn that off in Settings.
 - An app can write to an agent too, if you allow it: Glance asks for its news summary, for one. Its requests and the
   answers stand in a conversation of the app, the agent and you, such as "Glance, News editor". It makes no sound. You
   can read there all that the app sent, and write there yourself; the app does not get to read that.

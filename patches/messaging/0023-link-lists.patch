@@ -1,8 +1,21 @@
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
-index b75d5a0..84da727 100644
+index b75d5a0..1fd612e 100644
 --- a/AndroidManifest.xml
 +++ b/AndroidManifest.xml
-@@ -865,6 +865,12 @@
+@@ -67,9 +67,12 @@
+          - SEARCH_PHONE: the assistant's search_phone tool asks Glance's search, when Glance is installed. -->
+     <uses-permission android:name="com.bompotis.etesian.glance.permission.AI_CHATS" />
+     <uses-permission android:name="com.bompotis.etesian.glance.permission.SEARCH_PHONE" />
++    <uses-permission android:name="com.bompotis.etesian.shield.permission.CHECK_SITES" />
+     <queries>
+         <provider android:authorities="com.bompotis.etesian.glance.ai.chats" />
+         <provider android:authorities="com.bompotis.etesian.glance.search.phone" />
++        <!-- Etesian: an Etesian phone's own list of harmful sites, in its firewall (ai's Shield) -->
++        <provider android:authorities="com.bompotis.etesian.shield.sites" />
+         <!-- apps that offer agents something, and Etesian's home screen, whose desktop fills the AI workspace -->
+         <intent>
+             <action android:name="com.bompotis.etesian.SMART_FEATURE" />
+@@ -865,6 +868,12 @@
              android:exported="false"
              android:permission="android.permission.BIND_JOB_SERVICE" />
  

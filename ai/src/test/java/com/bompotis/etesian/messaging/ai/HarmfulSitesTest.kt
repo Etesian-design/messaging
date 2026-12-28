@@ -85,4 +85,11 @@ class HarmfulSitesTest {
         assertTrue(HarmfulSites.serves("""{"on":true,"lists":[{"name":"One"},{"name":"Two","ts":1800000000}]}"""))
         for (b in listOf("", "{}", """{"on":true,"lists":[{"name":"One"}]}""", """{"on":false,"lists":[{"name":"One","ts":1800000000}]}""")) assertFalse(b, HarmfulSites.serves(b))
     }
+
+    @Test fun shieldsAnswer() {
+        assertNull("no list there yet: the app looks further", Shield.answer(false, false, null))
+        assertEquals(HarmfulSites.Found(true, emptyList()), Shield.answer(true, false, "A list"))
+        assertEquals(HarmfulSites.Found(true, listOf("A list")), Shield.answer(true, true, "A list"))
+        assertEquals(HarmfulSites.Found(true, listOf(HarmfulSites.NAME)), Shield.answer(true, true, null))
+    }
 }

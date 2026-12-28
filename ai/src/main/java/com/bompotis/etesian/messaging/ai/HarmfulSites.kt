@@ -7,7 +7,10 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import java.io.BufferedInputStream
@@ -23,7 +26,8 @@ import org.json.JSONObject
 
 /**
  * Whether the site of a link is on a list of harmful sites. Cloud Companion has such lists for all of the user's devices, and is told
- * the site's name; a phone without it keeps a small list of its own. No link and no name goes to anybody else.
+ * the site's name. Without it an Etesian phone has one in Shield, its firewall, and any other phone keeps a small list here. No link
+ * and no name goes to anybody else.
  */
 object HarmfulSites {
     /** [known]: there was a list to look in. [lists]: the names of those that have the site. */
@@ -46,7 +50,7 @@ object HarmfulSites {
     fun set(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("on", on).apply()
         start(ctx)
-        if (!on) ctx.applicationContext.let { c -> io.execute { list(c).delete() } }
+        if (!on) ctx.applicationContext.let { c -> io.execute { list(c).delete(); Shield.keep(c, false) } }
     }
 
     /** Once a day, also after a restart of the phone's app; Android keeps the job. */
@@ -63,7 +67,10 @@ object HarmfulSites {
         ask(app, "POST", "/phe/linkcheck/check", JSONObject().put("site", site).toString()) { body ->
             val server = body?.let(::parse)
             if (server?.known == true) done(server)
-            else io.execute { val own = list(app).has(site); main.post { done(Found(own != null, if (own == true) listOf(NAME) else emptyList())) } }
+            else io.execute {
+                val found = Shield.check(app, site) ?: list(app).has(site).let { own -> Found(own != null, if (own == true) listOf(NAME) else emptyList()) }
+                main.post { done(found) }
+            }
         }
     }
 
@@ -94,7 +101,10 @@ object HarmfulSites {
     internal fun renew(ctx: Context, done: () -> Unit) = ask(ctx, "GET", "/phe/linkcheck", null) { body ->
         io.execute {
             val own = list(ctx)
-            if (!on(ctx) || body != null && serves(body)) own.delete()
+            val served = body != null && serves(body)
+            // Shield keeps its list while it is asked for one; what it has needs no copy here
+            val shield = Shield.keep(ctx, on(ctx) && !served)
+            if (!on(ctx) || served || shield) own.delete()
             else {
                 // on mobile data once a week is enough
                 val metered = ctx.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
@@ -104,6 +114,29 @@ object HarmfulSites {
             main.post(done)
         }
     }
+}
+
+/** The list of an Etesian phone, in Shield (vendor/etesian/shield, HarmfulSites.kt there). Not on the main thread: Shield may have to start. */
+internal object Shield {
+    const val AUTHORITY = "com.bompotis.etesian.shield.sites"
+    const val PERMISSION = "com.bompotis.etesian.shield.permission.CHECK_SITES"
+
+    /** Only the phone's own Shield, not an app that took its name. */
+    private fun there(ctx: Context) = ctx.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED &&
+        ctx.packageManager.resolveContentProvider(AUTHORITY, 0)?.applicationInfo?.let { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 } == true
+
+    private fun call(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? =
+        if (!there(ctx)) null else runCatching { ctx.contentResolver.call(AUTHORITY, method, arg, extras) }.getOrNull()
+
+    /** null: there is no Shield, or it has no list yet. */
+    fun check(ctx: Context, site: String): HarmfulSites.Found? =
+        call(ctx, "check", site, null)?.let { answer(it.getBoolean("known"), it.getBoolean("harmful"), it.getString("list")) }
+
+    fun answer(known: Boolean, harmful: Boolean, list: String?): HarmfulSites.Found? =
+        if (!known) null else HarmfulSites.Found(true, if (harmful) listOf(list ?: HarmfulSites.NAME) else emptyList())
+
+    /** false: there is no Shield, so the app needs a list of its own. */
+    fun keep(ctx: Context, on: Boolean): Boolean = call(ctx, "keep", null, Bundle().apply { putBoolean("on", on) }) != null
 }
 
 /** The list is renewed. */
