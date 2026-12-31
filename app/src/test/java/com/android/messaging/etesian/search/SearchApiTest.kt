@@ -88,15 +88,23 @@ class SearchApiTest {
 
     @Test fun aRowIsTheContractsColumns() {
         val h = SearchApi.Hit("7", "42", "Maria", "+306900000000", "Dinner\nat 8?", 1000, true, "sms", 1)
-        val row = SearchApi.searchRow(0, h, listOf("dinner"), "com.bompotis.etesian.messaging")
+        val row = SearchApi.searchRow(0, h, listOf("dinner"), "com.bompotis.etesian.messaging", smsApp = true)
         assertEquals(SearchApi.SEARCH_COLUMNS.size, row.size)
-        assertArrayEquals(arrayOf<Any?>(0L, "7", "42", "Maria", "+306900000000", "Dinner at 8?", 1000L, "in", "sms", 1,
+        assertArrayEquals(arrayOf<Any?>(0L, "7", "42", "Maria", "+306900000000", "Dinner at 8?", 1000L, "in", "sms", 1, "copy,share,delete",
             "intent:#Intent;action=com.bompotis.etesian.messaging.OPEN_CONVERSATION;package=com.bompotis.etesian.messaging;" +
                 "S.conversation_id=7;S.message_id=42;end"), row)
         val conv = SearchApi.conversationRow(3, h.copy(message = "", unread = 4), "com.android.messaging")
         assertEquals(SearchApi.CONVERSATION_COLUMNS.size, conv.size)
         assertArrayEquals(arrayOf<Any?>(3L, "7", "Maria", "+306900000000", "Dinner at 8?", 1000L, "in", "sms", 4,
             "intent:#Intent;action=com.bompotis.etesian.messaging.OPEN_CONVERSATION;package=com.android.messaging;S.conversation_id=7;end"), conv)
+    }
+
+    @Test fun onlyATextCanBeActedOnAndDeletedOnlyByTheSmsApp() {
+        val h = SearchApi.Hit("7", "42", "Maria", "+306900000000", "x", 1, true, "sms", 1)
+        assertEquals("copy,share,delete", SearchApi.can(h, true))
+        assertEquals("copy,share", SearchApi.can(h, false))
+        assertEquals("", SearchApi.can(h.copy(kind = ChatKind.CHAT), true))
+        assertEquals("", SearchApi.can(h.copy(message = ""), true))
     }
 
     @Test fun aChatsIdSurvivesTheIntentUri() {

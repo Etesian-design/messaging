@@ -1,0 +1,162 @@
+diff --git a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
+index 2223f73..af0e5b1 100644
+--- a/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
++++ b/src/com/android/messaging/etesian/access/AccessOpenActivity.kt
+@@ -10,6 +10,7 @@ import android.os.Bundle
+ import android.widget.Toast
+ import com.android.messaging.etesian.AiSettingsActivity
+ import com.android.messaging.etesian.ChatActivity
++import com.android.messaging.etesian.search.SearchApi
+ import com.android.messaging.etesian.search.SearchOpenActivity
+ import com.bompotis.etesian.messaging.access.Access
+ import com.bompotis.etesian.messaging.access.AppSubject
+@@ -46,6 +47,8 @@ class AccessOpenActivity : Activity() {
+         val on = when (action) {
+             Doors.OPEN_CONVERSATION -> Intent(this, SearchOpenActivity::class.java).also {
+                 listOf("conversation_id", "message_id").forEach { n -> intent.getStringExtra(n)?.let { v -> it.putExtra(n, if (foreign) Access.ids.back(v) else v) } }
++                // Etesian's own apps may also ask for something to be done with the message, from their search's menu
++                if (!foreign) intent.getStringExtra(SearchApi.EXTRA_DO)?.let { v -> it.putExtra(SearchApi.EXTRA_DO, v) }
+                 it.putExtra(SearchOpenActivity.ORIGIN, (who as? AppSubject)?.toJson())
+             }
+             Agents.ACTION_CHAT -> id(Agents.EXTRA_CHAT).let { chat ->
+diff --git a/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt b/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
+index 37037ed..69cb1b0 100644
+--- a/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/OtherAppsSearchProvider.kt
+@@ -14,5 +14,7 @@ import com.bompotis.etesian.messaging.access.Doors
+  */
+ class OtherAppsSearchProvider : SearchProvider() {
+     override fun openUri(uri: String) = Doors.forOthersUri(uri)
++    /** Other developers' apps have the access API for this, where the user decides what each may do. */
++    override val acts get() = false
+     override fun ids(h: SearchApi.Hit) = h.copy(conversation = Access.ids.out(h.conversation), message = Access.ids.out(h.message))
+ }
+diff --git a/src/com/android/messaging/etesian/search/SearchApi.kt b/src/com/android/messaging/etesian/search/SearchApi.kt
+index 35f02db..2e43cce 100644
+--- a/src/com/android/messaging/etesian/search/SearchApi.kt
++++ b/src/com/android/messaging/etesian/search/SearchApi.kt
+@@ -26,9 +26,18 @@ object SearchApi {
+     const val ACTION_OPEN = "com.bompotis.etesian.messaging.OPEN_CONVERSATION"
+     const val EXTRA_CONVERSATION = "conversation_id"
+     const val EXTRA_MESSAGE = "message_id"
++    /** Something to do with the message in place of opening it, one of a row's `can` ([SearchOpenActivity]). */
++    const val EXTRA_DO = "do"
++    const val DO_COPY = "copy"
++    const val DO_SHARE = "share"
++    const val DO_DELETE = "delete"
++
++    /** What Messaging does with a message found, for the `can` column: texts only, and deleting only as the phone's SMS app. */
++    fun can(h: Hit, smsApp: Boolean) = if (h.kind != ChatKind.TEXT || h.message.isEmpty()) "" else
++        listOfNotNull(DO_COPY, DO_SHARE, DO_DELETE.takeIf { smsApp }).joinToString(",")
+ 
+     val SEARCH_COLUMNS = arrayOf("_id", "conversation_id", "message_id", "name", "address", "snippet", "timestamp",
+-        "direction", "protocol", "unread", "open")
++        "direction", "protocol", "unread", "can", "open")
+     val CONVERSATION_COLUMNS = arrayOf("_id", "conversation_id", "name", "address", "snippet", "timestamp",
+         "direction", "protocol", "unread", "open")
+ 
+@@ -141,9 +150,9 @@ object SearchApi {
+     /** Both kinds together, newest first. */
+     fun merge(a: List<Hit>, b: List<Hit>, limit: Int) = (a + b).sortedByDescending { it.timestamp }.take(limit)
+ 
+-    fun searchRow(n: Int, h: Hit, words: List<String>, pkg: String): Array<Any?> = arrayOf(n.toLong(), h.conversation,
++    fun searchRow(n: Int, h: Hit, words: List<String>, pkg: String, smsApp: Boolean = false): Array<Any?> = arrayOf(n.toLong(), h.conversation,
+         h.message, h.name, h.address, snippet(h.text, words), h.timestamp, if (h.incoming) "in" else "out", h.protocol,
+-        h.unread, openUri(pkg, h.conversation, h.message))
++        h.unread, can(h, smsApp), openUri(pkg, h.conversation, h.message))
+ 
+     fun conversationRow(n: Int, h: Hit, pkg: String): Array<Any?> = arrayOf(n.toLong(), h.conversation, h.name, h.address,
+         snippet(h.text, emptyList()), h.timestamp, if (h.incoming) "in" else "out", h.protocol, h.unread,
+diff --git a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+index 81546e8..5cdf8ad 100644
+--- a/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
++++ b/src/com/android/messaging/etesian/search/SearchOpenActivity.kt
+@@ -5,13 +5,20 @@
+ package com.android.messaging.etesian.search
+ 
+ import android.app.Activity
++import android.content.ClipData
++import android.content.ClipboardManager
+ import android.content.Intent
+ import android.os.Bundle
+ import android.util.Log
++import android.view.ContextThemeWrapper
++import androidx.appcompat.app.AlertDialog
++import com.android.messaging.R
+ import com.android.messaging.datamodel.DataModel
++import com.android.messaging.datamodel.action.DeleteMessageAction
+ import com.android.messaging.etesian.Chats
+ import com.android.messaging.etesian.access.MessageKinds
+ import com.android.messaging.ui.UIIntents
++import com.android.messaging.util.PhoneUtils
+ import com.bompotis.etesian.messaging.access.AppSubject
+ 
+ /**
+@@ -39,6 +46,8 @@ class SearchOpenActivity : Activity() {
+         Chats.of(conversation)?.takeIf { it.searched }?.let { open(it.intent(this, conversation)); return }
+         val id = conversation.toLongOrNull()
+         if (id == null) { open(null); return }
++        val what = intent?.getStringExtra(SearchApi.EXTRA_DO)
++        if (what != null && message != null) { act(what, id, message); return }
+         // The database is never read on the main thread.
+         Thread {
+             val position = runCatching {
+@@ -58,6 +67,34 @@ class SearchOpenActivity : Activity() {
+         }.start()
+     }
+ 
++    /** Copies, shares or, after a yes, deletes one text: for the menu of another app's search. That app gets nothing of it. */
++    private fun act(what: String, conversation: Long, message: Long) {
++        Thread {
++            val text = runCatching {
++                DataModel.get().database.rawQuery("SELECT p.text FROM parts p JOIN messages m ON m._id=p.message_id" +
++                    " WHERE m._id=? AND m.conversation_id=? AND p.content_type='text/plain' AND p.text IS NOT NULL ORDER BY p._id",
++                    arrayOf(message.toString(), conversation.toString())).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) }.joinToString("\n") }
++            }.onFailure { Log.w(TAG, "act: $it") }.getOrNull().orEmpty()
++            runOnUiThread {
++                if (isFinishing || isDestroyed) return@runOnUiThread
++                if (text.isEmpty()) { finish(); return@runOnUiThread }
++                when (what) {
++                    SearchApi.DO_COPY -> { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text)); finish() }
++                    SearchApi.DO_SHARE -> open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
++                    SearchApi.DO_DELETE -> AlertDialog.Builder(ContextThemeWrapper(this, R.style.BugleTheme))
++                        .setTitle(R.string.delete_message_confirmation_dialog_title)
++                        .setMessage(SearchApi.snippet(text, emptyList(), 300) + "\n\n" + getString(R.string.delete_message_confirmation_dialog_text))
++                        .setPositiveButton(R.string.delete_message_confirmation_button) { _, _ ->
++                            if (PhoneUtils.getDefault().isDefaultSmsApp) DeleteMessageAction.deleteMessage(message.toString())
++                        }
++                        .setNegativeButton(android.R.string.cancel, null)
++                        .setOnDismissListener { finish() }.show()
++                    else -> finish()
++                }
++            }
++        }.start()
++    }
++
+     /** [target], or the conversation list when the conversation is not there any more. */
+     private fun open(target: Intent?) {
+         if (!isFinishing && !isDestroyed) runCatching {
+diff --git a/src/com/android/messaging/etesian/search/SearchProvider.kt b/src/com/android/messaging/etesian/search/SearchProvider.kt
+index d3ac632..eeaf265 100644
+--- a/src/com/android/messaging/etesian/search/SearchProvider.kt
++++ b/src/com/android/messaging/etesian/search/SearchProvider.kt
+@@ -40,6 +40,8 @@ open class SearchProvider : ContentProvider() {
+ 
+     /** A row's open column, for the apps this provider is for. */
+     protected open fun openUri(uri: String) = uri
++    /** Whether these apps may have Messaging copy, share or delete a message ([SearchApi.EXTRA_DO]). */
++    protected open val acts get() = true
+     /** A row's ids, likewise. */
+     protected open fun ids(h: SearchApi.Hit) = h
+     private fun row(r: Array<Any?>) = r.also { it[it.size - 1] = openUri(it.last() as String) }
+@@ -59,8 +61,9 @@ open class SearchProvider : ContentProvider() {
+                 Access.used(ctx, who, v)
+                 // what is allowed is searched; that there is more to ask for goes beside it
+                 Access.told(ctx, who, v)?.let { out.extras = it }
++                val smsApp = com.android.messaging.util.PhoneUtils.getDefault().isDefaultSmsApp
+                 if (v.allowed.isNotEmpty()) find(ctx, words, since, limit, MessageKinds.scope(who, v.allowed))
+-                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.searchRow(n, ids(h), words, ctx.packageName))) }
++                    .forEachIndexed { n, h -> out.addRow(row(SearchApi.searchRow(n, ids(h), words, ctx.packageName, smsApp).also { r -> if (!acts) r[r.size - 2] = "" })) }
+                 out
+             }
+             SearchApi.PATH_CONVERSATIONS -> {

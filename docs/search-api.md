@@ -74,6 +74,7 @@ A `q` under two characters gives no rows.
 | `direction` | `in` or `out` |
 | `protocol` | `sms`, `mms`, or for a chat from another network through Cloud Companion the network: `irc`, `xmpp`, `matrix`, `signal`, `telegram`, `nctalk`, `sip` |
 | `unread` | 1 for a received message not read yet, else 0. A chat's messages have no mark of their own: 1 for a received one while its conversation has unread messages |
+| `can` | what Messaging does with this message when asked, separated by commas: `copy`, `share`, `delete`; empty for a chat, and for apps by other developers (see below) |
 | `open` | an intent URI that opens the conversation at this message (see below) |
 
 Drafts are not searched. Chats from other networks are searched only while they show in Messaging (Cloud Companion
@@ -106,3 +107,11 @@ intent:#Intent;action=com.bompotis.etesian.messaging.OPEN_CONVERSATION;package=c
 
 When the user is to be asked first, Messaging does so and goes on after a yes. A conversation that is gone, or of someone whose
 messages the app does not get, opens the conversation list. A chat from another network opens at its end.
+
+### Doing something with a message
+
+For the menu of a message in its search, an Etesian app can put the string extra `do` in a row's `open` intent, with one
+of the words in the row's `can`. In place of opening the conversation Messaging then copies the whole text (`copy`),
+offers it to other apps (`share`), or deletes the message (`delete`), which it always asks the user first, with the
+message in the question. The app that asked gets nothing back, and is held to the same rules as for opening the
+conversation. Search again when your screen is back in front.
