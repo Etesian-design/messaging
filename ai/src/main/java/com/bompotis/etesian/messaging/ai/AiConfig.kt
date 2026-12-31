@@ -1,6 +1,7 @@
 package com.bompotis.etesian.messaging.ai
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -109,12 +110,13 @@ object Ai {
 }
 
 /**
- * Messaging's own AI settings, in its private preferences: the backends as JSON (no keys), the keys apart, encrypted
- * with a key in the Android Keystore ([Secrets]).
+ * Messaging's own AI settings, in its private preferences: the backends as JSON (no keys), the keys in a file of their
+ * own, encrypted with a key in the Android Keystore ([Secrets]). Backups take the first file and never the second.
  */
 class OwnAiConfig(private val ctx: Context) : AiConfig {
     companion object {
         private const val FILE = "messaging_ai"
+        internal const val KEYS = "messaging_ai_keys"
         private const val BACKENDS = "backends"
         private const val DEFAULT = "default"
         private const val ASK_AS_YOU_TYPE = "ask_as_you_type"
@@ -122,6 +124,17 @@ class OwnAiConfig(private val ctx: Context) : AiConfig {
         private const val MCP = "mcp_servers"
         private fun keyName(id: String) = "key_$id"
         private fun tokenName(id: String) = "mcp_token_$id"
+
+        /** Until 0.5.2 the keys lay between the settings: they are written to [to] first, and only then leave [from]. */
+        internal fun move(from: SharedPreferences, to: SharedPreferences) {
+            val keys = from.all.filter { (k, v) -> v is String && (k.startsWith(keyName("")) || k.startsWith(tokenName(""))) }
+            if (keys.isEmpty()) return
+            if (to.edit().apply { keys.forEach { (k, v) -> if (!to.contains(k)) putString(k, v as String) } }.commit())
+                from.edit().apply { keys.keys.forEach { remove(it) } }.commit()
+        }
+
+        /** Before a backup: no key is left between the settings, also when Messaging was not used since it was updated. */
+        fun keysApart(ctx: Context) { OwnAiConfig(ctx).keys }
 
         fun mcpToJson(l: List<McpServer>): String = JSONArray().apply {
             l.forEach { put(JSONObject().put("id", it.id).put("label", it.label).put("url", it.url).put("enabled", it.enabled)) }
@@ -153,14 +166,15 @@ class OwnAiConfig(private val ctx: Context) : AiConfig {
     }
 
     private val prefs get() = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val keys get() = ctx.getSharedPreferences(KEYS, Context.MODE_PRIVATE).also { k -> synchronized(OwnAiConfig) { move(prefs, k) } }
     override val readOnly = false
     override fun backends() = fromJson(prefs.getString(BACKENDS, "[]")!!)
     override fun defaultId(): String? = prefs.getString(DEFAULT, null)
-    override fun key(id: String): String = prefs.getString(keyName(id), null)?.let { Secrets.decrypt(it) }.orEmpty()
+    override fun key(id: String): String = keys.getString(keyName(id), null)?.let { Secrets.decrypt(it) }.orEmpty()
     override fun askAsYouType() = prefs.getBoolean(ASK_AS_YOU_TYPE, false)
     override fun chatsInSearch() = prefs.getBoolean(CHATS_IN_SEARCH, true)
     override fun mcpServers() = mcpFromJson(prefs.getString(MCP, "[]")!!)
-    override fun mcpToken(id: String): String = prefs.getString(tokenName(id), null)?.let { Secrets.decrypt(it) }.orEmpty()
+    override fun mcpToken(id: String): String = keys.getString(tokenName(id), null)?.let { Secrets.decrypt(it) }.orEmpty()
     fun mcpServer(id: String) = mcpServers().firstOrNull { it.id == id }
 
     /** Adds or replaces [m] (by id); its token only when [token] is given (empty removes it). */
@@ -168,27 +182,30 @@ class OwnAiConfig(private val ctx: Context) : AiConfig {
         val l = mcpServers().toMutableList()
         val i = l.indexOfFirst { it.id == m.id }
         if (i >= 0) l[i] = m.copy(token = "") else l += m.copy(token = "")
-        prefs.edit().putString(MCP, mcpToJson(l)).apply {
+        prefs.edit().putString(MCP, mcpToJson(l)).apply()
+        keys.edit().apply {
             if (token != null) { if (token.isEmpty()) remove(tokenName(m.id)) else putString(tokenName(m.id), Secrets.encrypt(token)) }
         }.apply()
     }
 
-    fun removeMcp(id: String) = prefs.edit().putString(MCP, mcpToJson(mcpServers().filter { it.id != id })).remove(tokenName(id)).apply()
+    fun removeMcp(id: String) = prefs.edit().putString(MCP, mcpToJson(mcpServers().filter { it.id != id })).apply().also { keys.edit().remove(tokenName(id)).apply() }
 
     /** Adds or replaces [b] (by id); its key only when [key] is given (null keeps the stored one). */
     fun save(b: Backend, key: String? = null) {
         val l = backends().toMutableList()
         val i = l.indexOfFirst { it.id == b.id }
         if (i >= 0) l[i] = b.copy(key = "") else l += b.copy(key = "")
-        prefs.edit().putString(BACKENDS, toJson(l)).apply {
+        prefs.edit().putString(BACKENDS, toJson(l)).apply()
+        keys.edit().apply {
             if (key != null) { if (key.isEmpty()) remove(keyName(b.id)) else putString(keyName(b.id), Secrets.encrypt(key)) }
         }.apply()
     }
 
     fun remove(id: String) {
-        prefs.edit().putString(BACKENDS, toJson(backends().filter { it.id != id })).remove(keyName(id)).apply {
+        prefs.edit().putString(BACKENDS, toJson(backends().filter { it.id != id })).apply {
             if (defaultId() == id) remove(DEFAULT)
         }.apply()
+        keys.edit().remove(keyName(id)).apply()
     }
 
     fun setDefault(id: String) = prefs.edit().putString(DEFAULT, id).apply()

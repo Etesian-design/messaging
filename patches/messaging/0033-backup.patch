@@ -1,0 +1,169 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 42c06a5..c152545 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -139,7 +139,9 @@
+ 
+     <application
+         android:name="com.android.messaging.BugleApplication"
+-        android:allowBackup="false"
++        android:allowBackup="true"
++        android:backupAgent="com.android.messaging.etesian.MovingAgent"
++        android:fullBackupOnly="true"
+         android:dataExtractionRules="@xml/etesian_data_extraction_rules"
+         android:appCategory="social"
+         android:icon="@mipmap/ic_launcher"
+diff --git a/res/xml/etesian_data_extraction_rules.xml b/res/xml/etesian_data_extraction_rules.xml
+index c26ac40..0883baa 100644
+--- a/res/xml/etesian_data_extraction_rules.xml
++++ b/res/xml/etesian_data_extraction_rules.xml
+@@ -3,59 +3,31 @@
+     SPDX-FileCopyrightText: 2026 Etesian
+     SPDX-License-Identifier: Apache-2.0
+ -->
+-<!-- Etesian: what never leaves this phone, neither for a new phone nor into a backup (allowBackup is off, but Android
+-     moves apps to a new phone all the same). The keys of encrypted chats belong to one device: two phones with the same
+-     keys break each other's chats. The chat accounts and their chats stay with the keys: they carry this phone's own
+-     name at the server, a password only this phone can open, and messages still waiting, which both phones would send;
+-     what was begun in them (etesian_drafts.db) stays as well.
+-     And the user's rules for apps and AI models, with their history: they are given anew on a new phone. -->
++<!-- Etesian: what a backup takes, and what Android carries to a new phone: only what is named here, so that a new file
++     never leaves the phone because it was forgotten. The settings, the senders in Spam, and the agents with their
++     conversations. The texts are not here: Android backs them up itself, and Messaging reads them again from there.
++     Everything else stays. The keys of encrypted chats belong to one device: two phones with the same keys break each
++     other's chats. The chat accounts and their chats stay with the keys: they carry this phone's own name at the server,
++     a password only this phone can open, and messages still waiting, which both phones would send. The keys of AI
++     services (messaging_ai_keys.xml) and the user's rules for apps and AI models: they are given anew on a new phone.
++     What was begun in a conversation goes by its number here, and another phone numbers them anew. -->
+ <data-extraction-rules>
+-    <cloud-backup>
+-        <exclude domain="file" path="access.json" />
+-        <exclude domain="file" path="access.json.new" />
+-        <exclude domain="file" path="access_history.json" />
+-        <exclude domain="file" path="access_history.json.new" />
+-        <exclude domain="file" path="access_ids" />
+-        <exclude domain="file" path="access_ids.new" />
+-        <exclude domain="file" path="access_runs.json" />
+-        <exclude domain="file" path="access_runs.json.new" />
+-        <exclude domain="file" path="access_sends.json" />
+-        <exclude domain="file" path="access_sends.json.new" />
+-        <exclude domain="database" path="etesian_chat_keys.db" />
+-        <exclude domain="database" path="etesian_chat_keys.db-journal" />
+-        <exclude domain="database" path="etesian_chat_keys.db-wal" />
+-        <exclude domain="database" path="etesian_chat_keys.db-shm" />
+-        <exclude domain="database" path="etesian_chats.db" />
+-        <exclude domain="database" path="etesian_chats.db-journal" />
+-        <exclude domain="database" path="etesian_chats.db-wal" />
+-        <exclude domain="database" path="etesian_chats.db-shm" />
+-        <exclude domain="database" path="etesian_drafts.db" />
+-        <exclude domain="database" path="etesian_drafts.db-journal" />
+-        <exclude domain="database" path="etesian_drafts.db-wal" />
+-        <exclude domain="database" path="etesian_drafts.db-shm" />
++    <cloud-backup disableIfNoEncryptionCapabilities="true">
++        <include domain="sharedpref" path="bugle.xml" />
++        <include domain="sharedpref" path="etesian_spam.xml" />
++        <include domain="sharedpref" path="messaging_ai.xml" />
++        <include domain="database" path="chats.db" />
++        <include domain="database" path="chats.db-journal" />
++        <include domain="database" path="chats.db-wal" />
++        <include domain="file" path="agents" />
+     </cloud-backup>
+     <device-transfer>
+-        <exclude domain="file" path="access.json" />
+-        <exclude domain="file" path="access.json.new" />
+-        <exclude domain="file" path="access_history.json" />
+-        <exclude domain="file" path="access_history.json.new" />
+-        <exclude domain="file" path="access_ids" />
+-        <exclude domain="file" path="access_ids.new" />
+-        <exclude domain="file" path="access_runs.json" />
+-        <exclude domain="file" path="access_runs.json.new" />
+-        <exclude domain="file" path="access_sends.json" />
+-        <exclude domain="file" path="access_sends.json.new" />
+-        <exclude domain="database" path="etesian_chat_keys.db" />
+-        <exclude domain="database" path="etesian_chat_keys.db-journal" />
+-        <exclude domain="database" path="etesian_chat_keys.db-wal" />
+-        <exclude domain="database" path="etesian_chat_keys.db-shm" />
+-        <exclude domain="database" path="etesian_chats.db" />
+-        <exclude domain="database" path="etesian_chats.db-journal" />
+-        <exclude domain="database" path="etesian_chats.db-wal" />
+-        <exclude domain="database" path="etesian_chats.db-shm" />
+-        <exclude domain="database" path="etesian_drafts.db" />
+-        <exclude domain="database" path="etesian_drafts.db-journal" />
+-        <exclude domain="database" path="etesian_drafts.db-wal" />
+-        <exclude domain="database" path="etesian_drafts.db-shm" />
++        <include domain="sharedpref" path="bugle.xml" />
++        <include domain="sharedpref" path="etesian_spam.xml" />
++        <include domain="sharedpref" path="messaging_ai.xml" />
++        <include domain="database" path="chats.db" />
++        <include domain="database" path="chats.db-journal" />
++        <include domain="database" path="chats.db-wal" />
++        <include domain="file" path="agents" />
+     </device-transfer>
+ </data-extraction-rules>
+diff --git a/src/com/android/messaging/etesian/MovingAgent.kt b/src/com/android/messaging/etesian/MovingAgent.kt
+new file mode 100644
+index 0000000..5f8fc03
+--- /dev/null
++++ b/src/com/android/messaging/etesian/MovingAgent.kt
+@@ -0,0 +1,43 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Etesian
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.messaging.etesian
++
++import android.app.backup.BackupAgent
++import android.app.backup.BackupDataInput
++import android.app.backup.BackupDataOutput
++import android.app.backup.FullBackupDataOutput
++import android.content.Context
++import android.os.ParcelFileDescriptor
++import com.android.messaging.util.BuglePrefs
++import com.android.messaging.util.BuglePrefsKeys
++import com.bompotis.etesian.messaging.ai.OwnAiConfig
++
++/**
++ * Android backs the files up by itself (res/xml/etesian_data_extraction_rules.xml), the AI services' keys apart. After a restore this takes out what
++ * was true on the other phone only: until when its texts were read (the older ones would be missing here), and the
++ * conversations in Spam that are noted by number (another conversation has that number here). Senders in Spam stay.
++ */
++class MovingAgent : BackupAgent() {
++    override fun onBackup(old: ParcelFileDescriptor?, data: BackupDataOutput?, new: ParcelFileDescriptor?) {}
++    override fun onRestore(data: BackupDataInput?, version: Int, new: ParcelFileDescriptor?) {}
++
++    override fun onFullBackup(data: FullBackupDataOutput) {
++        OwnAiConfig.keysApart(this)
++        super.onFullBackup(data)
++    }
++
++    override fun onRestoreFinished() {
++        for ((file, keys) in listOf(BuglePrefs.SHARED_PREFERENCES_NAME to TIMES, Spam.FILE to setOf(Spam.CONVERSATION))) {
++            val p = getSharedPreferences(file, Context.MODE_PRIVATE)
++            val e = p.edit()
++            p.all.keys.filter { k -> keys.any { k.startsWith(it) } }.forEach { e.remove(it) }
++            e.commit()
++        }
++    }
++
++    private companion object {
++        val TIMES = setOf(BuglePrefsKeys.LAST_SYNC_TIME, BuglePrefsKeys.LAST_FULL_SYNC_TIME, BuglePrefsKeys.LATEST_NOTIFICATION_MESSAGE_TIMESTAMP)
++    }
++}
+diff --git a/src/com/android/messaging/etesian/Spam.kt b/src/com/android/messaging/etesian/Spam.kt
+index 9885c83..a75ddfd 100644
+--- a/src/com/android/messaging/etesian/Spam.kt
++++ b/src/com/android/messaging/etesian/Spam.kt
+@@ -35,9 +35,12 @@ import java.util.concurrent.TimeUnit
+ object Spam {
+     private const val TAG = "EtesianSpam"
+     private const val MARKED = "USER"
++    internal const val FILE = "etesian_spam"
++    /** A conversation noted by its number, which holds on this phone only. */
++    internal const val CONVERSATION = "conv:"
+     private val io = Executors.newSingleThreadExecutor()
+ 
+-    private fun prefs(ctx: Context): SharedPreferences = ctx.applicationContext.getSharedPreferences("etesian_spam", Context.MODE_PRIVATE)
++    private fun prefs(ctx: Context): SharedPreferences = ctx.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+     fun on(ctx: Context): Boolean = prefs(ctx).getBoolean("on", true)
+     fun set(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("on", on).apply()
+ 
