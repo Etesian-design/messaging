@@ -111,7 +111,13 @@ open class AgentsProvider : ContentProvider() {
         val v = Access.gate.check(who, setOf(Doors.call(method) ?: return null))
         // whether there is an agent is asked at every keystroke and is no use of it
         if (method != Agents.ENABLED && method != Agents.AGENTS) Access.used(app, who, v)
+        fun asked() = AgentStore.find(app, extras?.getString(Agents.EXTRA_BACKEND), null)?.let { AgentStore.offered(app, it) }
         Access.told(app, who, v)?.let { told ->
+            // nothing to allow while there is no agent to ask
+            if (method == Agents.ENABLED && told.getString(Access.EXTRA_ACCESS) == Access.ASK) {
+                GlanceImport.runIfDue(app)
+                if (asked() == null) return Bundle().apply { putBoolean("enabled", false) }
+            }
             // the words an app that knows nothing of access already understands
             when (method) {
                 Agents.ENABLED -> told.putBoolean("enabled", false)
@@ -127,7 +133,7 @@ open class AgentsProvider : ContentProvider() {
         val out = Bundle()
         when (method) {
             Agents.ENABLED -> {
-                val b = AgentStore.find(app, extras?.getString(Agents.EXTRA_BACKEND), null)?.let { AgentStore.on(app, it) }
+                val b = asked()
                 out.putBoolean("enabled", b != null)
                 if (b != null) {
                     out.putString("backend", b.agent); out.putString("backend_label", b.label); out.putString("model", b.model)
@@ -137,7 +143,7 @@ open class AgentsProvider : ContentProvider() {
                 }
             }
             // an app gets to know their names, and nothing else of them
-            Agents.AGENTS -> AgentStore.all(app).filter { AgentStore.on(app, it) != null }.let { l ->
+            Agents.AGENTS -> AgentStore.all(app).filter { AgentStore.offered(app, it) != null }.let { l ->
                 out.putStringArray("agents", l.map { it.id }.toTypedArray()); out.putStringArray("names", l.map { it.name }.toTypedArray())
             }
             Agents.ANSWER -> {

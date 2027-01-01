@@ -10,6 +10,26 @@ import org.junit.Test
 class CloudCompanionTest {
     private val fresh = Backend("c1", Providers.CLOUD_COMPANION, "Cloud Companion", "", "")
 
+    @Test fun offeredOnlyOnceItIsSetUp() {
+        var paired: Boolean? = false
+        CloudCompanion.bridge = object : CcBridge {
+            override fun ai(ctx: android.content.Context, done: (CcAi?, String?) -> Unit) = done(null, null)
+            override fun open(ctx: android.content.Context, method: String, path: String, body: String?, call: Call) = throw AiException("not asked")
+            override fun paired(ctx: android.content.Context) = paired
+        }
+        val ctx = android.content.ContextWrapper(null)
+        val bridged = fresh.copy(baseUrl = "companion:/phe/ai/v1")
+        try {
+            assertFalse(CloudCompanion.offered(ctx, bridged) { "" })
+            paired = true; assertTrue(CloudCompanion.offered(ctx, bridged) { "" })
+            paired = null; assertTrue(CloudCompanion.offered(ctx, bridged) { "" })   // not known: not hidden
+            paired = false
+            assertFalse(CloudCompanion.offered(ctx, fresh) { "" })   // chosen once, never set up
+            assertTrue(CloudCompanion.offered(ctx, fresh.copy(baseUrl = "https://cc.example/phe/ai/v1")) { "key" })
+            assertTrue(CloudCompanion.offered(ctx, Backend("c2", Providers.OLLAMA, "Home", "http://h:11434", "m")) { "" })
+        } finally { CloudCompanion.bridge = null }
+    }
+
     @Test fun notConfigured() {
         val ai = CloudCompanion.parse("""{"configured":false}""")
         assertFalse(ai.configured)

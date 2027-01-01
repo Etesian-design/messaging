@@ -29,6 +29,9 @@ class CcResponse(val status: Int, val body: InputStream)
 
 /** Cloud Companion through the Companion app (Messaging links its client library). */
 interface CcBridge {
+    /** Whether the phone is paired with Cloud Companion; null: not known. May wait a moment, so never on the main thread. */
+    fun paired(ctx: Context): Boolean? = null
+
     /** Asks for /phe/ai; [done] runs on the main thread with the answer, or a readable error. */
     fun ai(ctx: Context, done: (CcAi?, String?) -> Unit)
 
@@ -100,6 +103,16 @@ object CloudCompanion {
 
     /** Whether [b] goes through the Companion app. */
     fun viaBridge(b: Backend) = b.baseUrl.trim().startsWith(SCHEME)
+
+    /**
+     * Whether [b] can be offered to the user: always, but for a Cloud Companion that is not set up, neither by pairing the
+     * phone with it nor with an address and [key] of its own. Not known counts as yes. Never on the main thread.
+     */
+    fun offered(ctx: Context, b: Backend, key: () -> String): Boolean = when {
+        viaBridge(b) -> bridge?.paired(ctx) != false
+        b.provider == Providers.CLOUD_COMPANION -> key().isNotBlank()
+        else -> true
+    }
 
     /** The path of a request URL made for a [viaBridge] backend ("companion:/phe/ai/v1/models" → "/phe/ai/v1/models"). */
     fun path(url: String) = url.removePrefix(SCHEME)

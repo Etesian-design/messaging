@@ -44,6 +44,9 @@ object AgentStore {
     /** The service [a] runs on, ready for its requests but for the key; null when it has none, or it is gone. */
     fun on(ctx: Context, a: Agent): Backend? = Ai.config(ctx).backend(a.service)?.let { a.on(it) }
 
+    /** As [on], and null too when its service is a Cloud Companion that is not set up: nothing to offer. Never on the main thread. */
+    fun offered(ctx: Context, a: Agent): Backend? = on(ctx, a)?.takeIf { b -> CloudCompanion.offered(ctx, b) { Ai.config(ctx).key(b.id) } }
+
     /**
      * The agent an app means with a [backend] (an agent's id, or a service's) and a [model]: the one that has just that
      * model. An agent has one model and what it may do is for that one, so it is never made to use another.

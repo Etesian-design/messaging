@@ -65,7 +65,7 @@ All are `ContentResolver.call(authority, method, arg, extras)` and return a `Bun
 
 | Method | In | Out |
 |---|---|---|
-| `enabled` | optional extra `backend` | `enabled` (boolean): an agent is set up. Then also `agent` (the id of the agent that would answer: the one asked for, or the user's main agent), `agent_name` (its name, for "Ask …" rows), `model`, and `on_phone` (boolean): that agent runs on the phone itself, which takes seconds to load: do not ask it at every pause in typing |
+| `enabled` | optional extra `backend` | `enabled` (boolean): an agent is set up, and the Cloud Companion it runs on, if it does, is too. Then also `agent` (the id of the agent that would answer: the one asked for, or the user's main agent), `agent_name` (its name, for "Ask …" rows), `model`, and `on_phone` (boolean): that agent runs on the phone itself, which takes seconds to load: do not ask it at every pause in typing |
 | `agents` | | `agents` and `names` (two `String[]` of the same length): the id and the name of each agent that can be asked, for a choice in the app's settings. Nothing else is told about them. No `agents` in the result: an older Messaging, which has no such call |
 | `answer` | extras `text`; optional `title`, `backend`, `model`, `typing` | `request` (an id), `stream` (a content URI, see below), `backend`, `backend_label`, `model`, and `chat` and `open` (below) for the conversation it stands in. Or `error` (words for a person) |
 | `cancel` | arg: a `request` id | `cancelled` (boolean): false when it had ended already |

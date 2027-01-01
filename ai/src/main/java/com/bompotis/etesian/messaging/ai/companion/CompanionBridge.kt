@@ -3,6 +3,7 @@ package com.bompotis.etesian.messaging.ai.companion
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.bompotis.etesian.companion.client.Companion
 import com.bompotis.etesian.messaging.ai.AiException
 import com.bompotis.etesian.messaging.ai.Call
@@ -21,6 +22,27 @@ import java.util.concurrent.TimeUnit
  * signed as this phone: the bridge is bound only for each request and let go after.
  */
 class CompanionBridge : CcBridge {
+    /** What the Companion app said last, and when: search asks at every letter. */
+    @Volatile private var known: Pair<Boolean, Long>? = null
+
+    override fun paired(ctx: Context): Boolean? {
+        known?.let { (p, at) -> if (SystemClock.elapsedRealtime() - at < PAIRED_MS) return p }
+        if (Looper.myLooper() == Looper.getMainLooper()) return known?.first
+        val told = CountDownLatch(1)
+        var answer: Boolean? = null
+        val main = Handler(Looper.getMainLooper())
+        main.post {
+            val c = Companion(ctx.applicationContext)
+            var open = true
+            fun end(p: Boolean?) { if (open) { open = false; answer = p; c.unbind(); told.countDown() } }
+            c.onState = { end(c.device != null) }
+            // no Companion app, or one that does not let this app in
+            if (!runCatching { c.bind() }.getOrDefault(false)) end(false) else main.postDelayed({ end(null) }, STATE_TIMEOUT_MS)
+        }
+        told.await(STATE_TIMEOUT_MS + 500, TimeUnit.MILLISECONDS)
+        return answer?.also { known = it to SystemClock.elapsedRealtime() } ?: known?.first
+    }
+
     override fun ai(ctx: Context, done: (CcAi?, String?) -> Unit) {
         val c = Companion(ctx.applicationContext)
         val main = Handler(Looper.getMainLooper())
@@ -109,6 +131,8 @@ class CompanionBridge : CcBridge {
 
     companion object {
         const val TIMEOUT_MS = 15_000L
+        const val STATE_TIMEOUT_MS = 1_500L
+        const val PAIRED_MS = 10_000L
         /** Until the answer starts: a model at home may load first. */
         const val START_TIMEOUT_MS = 120_000L
         /** A model may think long between pieces. */
